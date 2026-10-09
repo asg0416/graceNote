@@ -3,19 +3,16 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:grace_note/core/providers/data_providers.dart';
 
-enum AIIndicatorType {
-  number,
-  custom
-}
+enum AIIndicatorType { number, custom }
 
 enum AIEndingStyle {
-  pray,      // ~하기를 기도합니다
-  desire,    // ~하기를 소망합니다
-  wish,      // ~하길 원합니다
-  to,        // ~하도록
-  doing,     // ~하기를
-  simple,    // ~하기
-  custom     // 직접 입력
+  pray, // ~하기를 기도합니다
+  desire, // ~하기를 소망합니다
+  wish, // ~하길 원합니다
+  to, // ~하도록
+  doing, // ~하기를
+  simple, // ~하기
+  custom // 직접 입력
 }
 
 class AISettings {
@@ -77,18 +74,29 @@ class AISettingsNotifier extends StateNotifier<AISettings> {
 
   void _loadSettings() {
     final typeIndex = _prefs.getInt(_getKey('ai_indicator_type')) ?? 0;
-    final customIndicator = _prefs.getString(_getKey('ai_custom_indicator')) ?? '🌱';
+    final customIndicator =
+        _prefs.getString(_getKey('ai_custom_indicator')) ?? '🌱';
     final endingStyleIndex = _prefs.getInt(_getKey('ai_ending_style')) ?? 0;
-    final customEndingStyle = _prefs.getString(_getKey('ai_custom_ending_style')) ?? '';
+    final customEndingStyle =
+        _prefs.getString(_getKey('ai_custom_ending_style')) ?? '';
     final showDateInShare = _prefs.getBool(_getKey('share_show_date')) ?? true;
-    final showFamilyInShare = _prefs.getBool(_getKey('share_show_family')) ?? true;
-    final shareHeaderIcon = _prefs.getString(_getKey('share_header_icon')) ?? '❤️';
-    final alwaysGroupFamily = _prefs.getBool(_getKey('share_always_group_family')) ?? false;
+    final showFamilyInShare =
+        _prefs.getBool(_getKey('share_show_family')) ?? true;
+    final shareHeaderIcon =
+        _prefs.getString(_getKey('share_header_icon')) ?? '❤️';
+    final alwaysGroupFamily =
+        _prefs.getBool(_getKey('share_always_group_family')) ?? false;
 
     state = AISettings(
-      indicatorType: AIIndicatorType.values[typeIndex],
+      indicatorType: AIIndicatorType.values[
+          typeIndex >= 0 && typeIndex < AIIndicatorType.values.length
+              ? typeIndex
+              : 0],
       customIndicator: customIndicator,
-      endingStyle: AIEndingStyle.values[endingStyleIndex < AIEndingStyle.values.length ? endingStyleIndex : 0],
+      endingStyle: AIEndingStyle.values[endingStyleIndex >= 0 &&
+              endingStyleIndex < AIEndingStyle.values.length
+          ? endingStyleIndex
+          : 0],
       customEndingStyle: customEndingStyle,
       showDateInShare: showDateInShare,
       showFamilyInShare: showFamilyInShare,
@@ -142,10 +150,11 @@ final sharedPreferencesProvider = Provider<SharedPreferences>((ref) {
   throw UnimplementedError();
 });
 
-final aiSettingsProvider = StateNotifierProvider<AISettingsNotifier, AISettings>((ref) {
+final aiSettingsProvider =
+    StateNotifierProvider<AISettingsNotifier, AISettings>((ref) {
   // Rebuild on auth changes
   ref.watch(authStateProvider);
-  
+
   final prefs = ref.watch(sharedPreferencesProvider);
   final userId = Supabase.instance.client.auth.currentUser?.id;
   return AISettingsNotifier(prefs, userId);

@@ -1,0 +1,54 @@
+{
+  "date": "2026-09-22",
+  "scope": "isolated local replay tail; not an operational deployment command",
+  "base_manifest": {
+    "path": "supabase/candidates/person-replay-local-chain-20260914.json",
+    "sha256": "bfbe37b17598133417a3f8f65502f1aced2eb13dae8ba9c29a9cd8a5d9966171",
+    "previous_steps": 110
+  },
+  "sequence": [
+    {
+      "order": 111,
+      "path": "supabase/candidates/account_erasure_private_media.sql",
+      "sha256": "b12d4d9d2556c17ea89002426dd9c931abac51936c62aa168bbddfdce61afcd8",
+      "dev_action": "already applied before this turn"
+    },
+    {
+      "order": 112,
+      "path": "supabase/candidates/canonical_private_media_erasure.sql",
+      "sha256": "8383632579308613690f05c9eba9be5eeb8c7ec4fcc9791c4472b9979c6963e3",
+      "dev_action": "applied to DEV this turn"
+    },
+    {
+      "order": 113,
+      "path": "supabase/candidates/canonical_profile_sync_snapshot_20260922.sql",
+      "sha256": "55571fe59bd36feaf775e2426306c43cc772d04e7ad444b48328ceddedbe0a9f",
+      "dev_action": "local snapshot only; already matches DEV"
+    },
+    {
+      "order": 114,
+      "path": "supabase/candidates/canonical_profile_nested_identity.sql",
+      "sha256": "7e6db445a898d2de2045bd8f7a546325bee26546d9b732da195dc24e06353139",
+      "dev_action": "applied to DEV this turn"
+    },
+    {
+      "order": 115,
+      "path": "supabase/candidates/membership_group_context_complete.sql",
+      "sha256": "9712599b74550655e793d770158652128460d4ccd56b2a90d2d5d674413e40de",
+      "dev_action": "applied to DEV this turn"
+    },
+    {
+      "order": 116,
+      "path": "supabase/candidates/dev_public_acl_local_snapshot_20260922.sql",
+      "sha256": "835d4336b9dbdb717a2847b864b265459f96f30df5748e8a3f418660ba8c0e72",
+      "dev_action": "local ACL parity only; exact snapshot already read from DEV"
+    },
+    {
+      "order": 117,
+      "path": "supabase/candidates/dev_local_owners_columns_snapshot_20260922.sql",
+      "sha256": "54a500da730b1b6b1782ceb77156a0da7d38223995b87a5883b7442d44b71471",
+      "dev_action": "local parity only; exact DEV function/table owners and column ACL snapshot"
+    }
+  ],
+  "verification": "The tail was applied to the existing isolated 110-step replay target, not replayed from a new empty container on this date. Function snapshot restores the canonical DEV profile writers omitted by the older chain."
+}

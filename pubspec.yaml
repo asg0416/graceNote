@@ -67,8 +67,11 @@ dependencies:
   go_router: ^17.1.0
   expandable_page_view: ^1.3.0
   video_player: ^2.11.1
+  home_widget: ^0.10.0
 
 dev_dependencies:
+  integration_test:
+    sdk: flutter
   flutter_test:
     sdk: flutter
 
@@ -96,8 +99,12 @@ flutter:
 
   assets:
     - assets/images/
+    - assets/brand/groo-app-192.png
+    - assets/brand/groo-original-wordmark.png
+    - assets/brand/rudi.png
     - assets/fonts/
-    - .env
+    - assets/licenses/
+    - assets/legal/
 
   # To add assets to your application, add an assets section, like this:
   # assets:

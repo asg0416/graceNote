@@ -1,0 +1,2440 @@
+{
+  "status": "authorized_isolated_local_replay_only",
+  "purpose": "Fresh local restore and forward replay through the 2026-09-25 notification migrations. This manifest does not certify a complete code-level rollback or production readiness.",
+  "created_at": "2026-09-26",
+  "allowed_container": "groo-release-replay-20260926-v1",
+  "database": "postgres",
+  "local_replay_authorized": true,
+  "execution_ready": false,
+  "network_mode": "none",
+  "port_bindings": "none",
+  "source_backup": {
+    "path": ".local-backups/2026-09-07/prod-full-readonly.dump",
+    "sha256": "3c41184e0ef4ac41271f37a70ce2480589df946c5225dfa57fb5f691af2c79dc",
+    "size_bytes": 2040416
+  },
+  "restore": {
+    "image": "public.ecr.aws/supabase/postgres:17.6.1.063",
+    "image_id": "sha256:178f0976b54a39237096bfa310c1a352dbc82fb1b08dda45cdb8acb5d40c1426",
+    "network_mode": "none",
+    "port_bindings": "none",
+    "restore_database": "postgres",
+    "restore_result": "success",
+    "restore_adjustment": "Dropped the image-preinstalled pg_graphql extension in this disposable target only so the backup TOC could recreate its graphql schema objects; source dump unchanged.",
+    "baseline_public_table_count": 38,
+    "baseline_schema_migrations_count": 115,
+    "baseline_latest_migration": "20260720025127"
+  },
+  "source_manifests": [
+    {
+      "path": "supabase/candidates/person-replay-local-chain-20260914.json",
+      "sha256": "bfbe37b17598133417a3f8f65502f1aced2eb13dae8ba9c29a9cd8a5d9966171",
+      "candidate_count": 110
+    },
+    {
+      "path": "supabase/candidates/person-replay-tail-20260922.json",
+      "sha256": "8bc41e321be879a647ce0f08551c0855f934bfa9f1f1a5f4cad357d51fd2d63b",
+      "candidate_count": 7
+    },
+    {
+      "path": "supabase/candidates/person-replay-followup-manifest-20260914.json",
+      "sha256": "f6cd26b1a35afeb718c48fed4bd634bb149988028e87eb5e43473e7aa35c96a4",
+      "review_artifact_count": 93
+    }
+  ],
+  "local_replay_stages": {
+    "person_baseline_42": {
+      "start_order": 1,
+      "end_order": 42,
+      "count": 42
+    },
+    "legacy_rpc_retirement": {
+      "start_order": 43,
+      "end_order": 43,
+      "count": 1
+    },
+    "storage_candidates": {
+      "start_order": 44,
+      "end_order": 45,
+      "count": 2
+    },
+    "account_erasure_stages": {
+      "start_order": 46,
+      "end_order": 48,
+      "count": 3
+    },
+    "followup_migrations_1_to_57": {
+      "start_order": 49,
+      "end_order": 105,
+      "count": 57
+    },
+    "shared_media_handoff": {
+      "start_order": 106,
+      "end_order": 106,
+      "count": 1
+    },
+    "current_dev_lifecycle_snapshot": {
+      "start_order": 107,
+      "end_order": 107,
+      "count": 1
+    },
+    "current_dev_erasure_prepare_snapshot": {
+      "start_order": 108,
+      "end_order": 108,
+      "count": 1
+    },
+    "identity_retirement_drop_only": {
+      "start_order": 109,
+      "end_order": 109,
+      "count": 1
+    },
+    "followup_migration_58_retire_member_directory": {
+      "start_order": 110,
+      "end_order": 110,
+      "count": 1
+    },
+    "local_tail_20260922": {
+      "start_order": 111,
+      "end_order": 117,
+      "count": 7
+    },
+    "notification_migrations_20260925": {
+      "start_order": 118,
+      "end_order": 120,
+      "count": 3
+    }
+  },
+  "expected_followup_count": 120,
+  "prerequisites": [
+    {
+      "path": "supabase/candidates/person-replay-local-chain-20260914.json",
+      "sha256": "bfbe37b17598133417a3f8f65502f1aced2eb13dae8ba9c29a9cd8a5d9966171"
+    },
+    {
+      "path": "supabase/candidates/person-replay-tail-20260922.json",
+      "sha256": "8bc41e321be879a647ce0f08551c0855f934bfa9f1f1a5f4cad357d51fd2d63b"
+    },
+    {
+      "path": "supabase/candidates/person-replay-followup-manifest-20260914.json",
+      "sha256": "f6cd26b1a35afeb718c48fed4bd634bb149988028e87eb5e43473e7aa35c96a4"
+    },
+    {
+      "kind": "storage_candidate",
+      "path": "supabase/candidates/inquiry_image_owner_cleanup.sql",
+      "sha256": "59ae62798a0dbc7667a10103ccff8aeaac67bccde80a700c961b886248b08d8f",
+      "apply_required_for_local_replay": true
+    },
+    {
+      "kind": "storage_candidate",
+      "path": "supabase/candidates/iam_media_delete_boundary.sql",
+      "sha256": "2c4295bbbe9ad98e2737936eb6fc02ca5c9ccdb556344190fc124554dc92b248",
+      "apply_required_for_local_replay": true
+    },
+    {
+      "kind": "account_erasure_stage",
+      "path": "supabase/candidates/account-erasure-stages/01_internal_disabled.sql",
+      "sha256": "a43a5f1dbe3e09a80604125533e022ac0e143a6f7e637f4653bae024184a72db",
+      "apply_required_for_local_replay": true
+    },
+    {
+      "kind": "account_erasure_stage",
+      "path": "supabase/candidates/account-erasure-stages/02_access_guards.sql",
+      "sha256": "a7f393c197b795f6c852aaebf8ee460f1819f6a1ebeb4d8feb54e2d7069670e9",
+      "apply_required_for_local_replay": true
+    },
+    {
+      "kind": "account_erasure_stage",
+      "path": "supabase/candidates/account-erasure-stages/03_completion_enable.sql",
+      "sha256": "12821419056deaaecedee6423e8028e05aa983b4bc7ce32fe8cde460dcd05af7",
+      "apply_required_for_local_replay": true
+    },
+    {
+      "kind": "shared_media_handoff",
+      "path": "supabase/candidates/account_erasure_shared_media_handoff.sql",
+      "sha256": "605a45ee92f57ddc0009562233ebc2c0b2ad9fa7621b38bdf6845486fcbf0e94",
+      "apply_required_for_local_replay": true
+    }
+  ],
+  "review_artifacts": [
+    {
+      "kind": "rollback",
+      "path": "supabase/rollback/anon_public_access_boundary.sql",
+      "sha256": "f375fe799a63d16823d8dcf742a9508a73d529303b300a4ccc132f9c8c9c8220",
+      "applies_to_orders": [
+        55
+      ],
+      "hash_basis": "same_stem_local_file_20260914"
+    },
+    {
+      "kind": "rollback",
+      "path": "supabase/rollback/canonical_account_backlink_integrity.sql",
+      "sha256": "c62defada795a253d178bcbaa3c0157794abda3aa1b89ab9d16c348f192df018",
+      "applies_to_orders": [
+        29
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "rollback",
+      "path": "supabase/rollback/canonical_account_directory_person_consistency.sql",
+      "sha256": "1aef3b0f2026d6acdd2dfa09f7c75286f8363f8efaa99654d728a34330fa825e",
+      "applies_to_orders": [
+        43
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "rollback",
+      "path": "supabase/rollback/canonical_account_erasure_people.sql",
+      "sha256": "3234b73e87691b30952dc5dcd45bc7d7ab08db957c5684ed5cd3220c8e7846b2",
+      "applies_to_orders": [
+        34
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "rollback",
+      "path": "supabase/rollback/canonical_account_link_person_proof.sql",
+      "sha256": "f2fd4d06e04631794ab9ffc267f14ccc43cd6e3a8949547b451d9a6ad3057210",
+      "applies_to_orders": [
+        35
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "rollback",
+      "path": "supabase/rollback/canonical_apply_regrouping_memberships.sql",
+      "sha256": "741a9bb7781c221e373e26972b4c92f331b965d3376c7ba8c80d7e7646e1b81e",
+      "applies_to_orders": [
+        57
+      ],
+      "hash_basis": "same_stem_local_file_20260914"
+    },
+    {
+      "kind": "rollback",
+      "path": "supabase/rollback/canonical_attendance_snapshot_people.sql",
+      "sha256": "303ecc00ef8d6bc6c988b697d9c5402517c91ec567e279956f25eaca604913e7",
+      "applies_to_orders": [
+        26
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "rollback",
+      "path": "supabase/rollback/canonical_future_membership_cancellation.sql",
+      "sha256": "53bad29a279b8b155b81b81f9111783c1ef4947e6225376a707fbcb3ee018cf3",
+      "applies_to_orders": [
+        16
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "rollback",
+      "path": "supabase/rollback/canonical_graduation_account_erasure.sql",
+      "sha256": "b81e38f0c60ed18588602490a0320cc8f019887989378652bac35109865f1517",
+      "applies_to_orders": [
+        28
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "rollback",
+      "path": "supabase/rollback/canonical_group_scheduled_end.sql",
+      "sha256": "3536db442a8d25e9051f7133d9c554363b2f89e785bbceaa7756c8061369fea6",
+      "applies_to_orders": [
+        51
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "rollback",
+      "path": "supabase/rollback/canonical_lifecycle_direct_membership.sql",
+      "sha256": "4589ee4d14546e7036c8597167e5f82751ede7032beaa6887e78fe951b0962f4",
+      "applies_to_orders": [
+        48
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "rollback",
+      "path": "supabase/rollback/canonical_lifecycle_period_end.sql",
+      "sha256": "39ba65ea9149d5bbab97a84083805daa029171a244160325a4bb8044576d00c7",
+      "applies_to_orders": [
+        14
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "rollback",
+      "path": "supabase/rollback/canonical_lifecycle_restore_memberships.sql",
+      "sha256": "8922992da03c5a8bb20d2b1f201f676e78c6ebdc6b6b56b707e6a270c650fbf3",
+      "applies_to_orders": [
+        39
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "rollback",
+      "path": "supabase/rollback/canonical_link_person_account.sql",
+      "sha256": "6c27563015c1c816b423b2a3bd078c09ea76a648709154244ad5cd0fd4b9c88b",
+      "applies_to_orders": [
+        38
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "rollback",
+      "path": "supabase/rollback/canonical_link_person_current_church.sql",
+      "sha256": "0a405ce99c9955055cd6210817687cfb4202d188c81906daf7569e3534ed1089",
+      "applies_to_orders": [
+        44
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "rollback",
+      "path": "supabase/rollback/canonical_member_deactivation_period.sql",
+      "sha256": "89584a5021a5299a387e3d7a2002b1d7be43ccc4706abcc4ada3aeca095b74cf",
+      "applies_to_orders": [
+        52
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "rollback",
+      "path": "supabase/rollback/canonical_membership_period_uniqueness.sql",
+      "sha256": "9fd3a8604a4a96246cd5864a3e603a0397a5be24f518408cfbd5f04f94a60ca2",
+      "applies_to_orders": [
+        53
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "rollback",
+      "path": "supabase/rollback/canonical_membership_season_sync.sql",
+      "sha256": "0b2e659e45532dfeaee3ae77fe08f304479cbcd73d772469afebc7ac50ebc227",
+      "applies_to_orders": [
+        37
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "rollback",
+      "path": "supabase/rollback/canonical_organization_relationships.sql",
+      "sha256": "89ae98daff4efc20702b5d2d92ad20d12dd27e6279539e5dfd404a7b75197632",
+      "applies_to_orders": [
+        2
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "rollback",
+      "path": "supabase/rollback/canonical_people_read_scope.sql",
+      "sha256": "505ef20bc4c7d28fb151dbfa294d3dc966efbd5e78cbaecbfac8a5ea870aec81",
+      "applies_to_orders": [
+        19
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "rollback",
+      "path": "supabase/rollback/canonical_person_account_link_scope.sql",
+      "sha256": "09313bdba7bcdcd997500a607d0be3a138017e063f627af0c81acd325ae25c38",
+      "applies_to_orders": [
+        33
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "rollback",
+      "path": "supabase/rollback/canonical_person_membership_writer.sql",
+      "sha256": "42076e42eca4b779d65f42c05e19fa284560c4fc2011ee0b6d569483328e1b3a",
+      "applies_to_orders": [
+        45
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "rollback",
+      "path": "supabase/rollback/canonical_person_reference_helpers.sql",
+      "sha256": "aac8f4ddcc54a274a776a49ab8f90f3bced95154d86391add61e323e246ce823",
+      "applies_to_orders": [
+        22
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "rollback",
+      "path": "supabase/rollback/canonical_preserve_closed_membership.sql",
+      "sha256": "8cef5c9a68b41408af1a00328d09519c91577f2a7ff966b89a4b2b060109cff4",
+      "applies_to_orders": [
+        21
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "rollback",
+      "path": "supabase/rollback/canonical_preserve_scheduled_membership.sql",
+      "sha256": "833c88950b3ba9529b2a5619b9306640089b11556dec2f0d43dbe462bd7fac74",
+      "applies_to_orders": [
+        17
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "rollback",
+      "path": "supabase/rollback/canonical_projection_trigger_retirement.sql",
+      "sha256": "841f4f1190b3772689c5d6edc761869d5ee79c2610ada3563bf63d612716260f",
+      "applies_to_orders": [
+        49
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "rollback",
+      "path": "supabase/rollback/canonical_read_membership_resolvers.sql",
+      "sha256": "667889b15c771c7952b605d113738d65b55829b4e341f7bc1c2501443d5ddac6",
+      "applies_to_orders": [
+        30
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "rollback",
+      "path": "supabase/rollback/canonical_record_relationship_integrity.sql",
+      "sha256": "34e73eba7017888e23a79a109d2379f8e4ffba02d72629e22cfa3c7183da2ed1",
+      "applies_to_orders": [
+        27
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "rollback",
+      "path": "supabase/rollback/canonical_record_relationships.sql",
+      "sha256": "1c3caf5c1eb64d7bdfd6b213fa4d4a49068d6a8935c7639006c680e9a9161254",
+      "applies_to_orders": [
+        1
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "rollback",
+      "path": "supabase/rollback/canonical_record_writer_keys.sql",
+      "sha256": "0956a3273eb667151ec117884e5209fbd6f90e7ce5f6d9dd4730ba3b96fa1f43",
+      "applies_to_orders": [
+        10
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "rollback",
+      "path": "supabase/rollback/canonical_register_current_season_people.sql",
+      "sha256": "e6d544a30e63b7e19fbd31f907b51949710ed3bab01018849f4d6581807b71ce",
+      "applies_to_orders": [
+        31
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "rollback",
+      "path": "supabase/rollback/canonical_regrouping_membership_direct.sql",
+      "sha256": "b09b624479143fdd6647435344aaf55e674547472346a0321e951c94e07df3fc",
+      "applies_to_orders": [
+        56
+      ],
+      "hash_basis": "same_stem_local_file_20260914"
+    },
+    {
+      "kind": "rollback",
+      "path": "supabase/rollback/canonical_regrouping_membership_people.sql",
+      "sha256": "d4a0a2a6b602a4e7c9dd06955c7c2a3fd8f556ba0e589fb834a1d3aa6c002269",
+      "applies_to_orders": [
+        46
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "rollback",
+      "path": "supabase/rollback/canonical_transfer_direct_membership.sql",
+      "sha256": "82951fd8011ce73b2505d92d82aed0b29e6b762c1af6142d135ef803a2e32cfe",
+      "applies_to_orders": [
+        47
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "rollback",
+      "path": "supabase/rollback/canonical_transfer_person_to_church.sql",
+      "sha256": "63706ee21b8a1d2015e94fb84dca29a41c1cdae120d321fd2e7c8ccd8849e88c",
+      "applies_to_orders": [
+        54
+      ],
+      "hash_basis": "same_stem_local_file_20260914"
+    },
+    {
+      "kind": "rollback",
+      "path": "supabase/rollback/canonical_weekly_joint_record_people.sql",
+      "sha256": "cf1d1b2672e613a8370aee52bb793900291128dc7d37475ecff64ec0f7f963ef",
+      "applies_to_orders": [
+        36
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "rollback",
+      "path": "supabase/rollback/consolidate_canonical_foreign_keys.sql",
+      "sha256": "f0b9c1a3860bff30e8126a12269b42e368f9693f38966c7e9e271fa64978a84a",
+      "applies_to_orders": [
+        6
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "rollback",
+      "path": "supabase/rollback/consolidate_feature_relationships.sql",
+      "sha256": "97e75df51d9bc2e97648b6e6e0d5988bad31d162d6c2d39aefff4bdd50e6445a",
+      "applies_to_orders": [
+        18
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "rollback",
+      "path": "supabase/rollback/department_transfers.sql",
+      "sha256": "f804990d1718cd68d60dfc86ad9f45f503f7a3a66982e3e420265ded2729719c",
+      "applies_to_orders": [
+        3
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "rollback",
+      "path": "supabase/rollback/isolate_department_profile_details.sql",
+      "sha256": "5b4e098977494887ccb29713b586e7d90ccf6cdc153bf060e02481cbfb997ede",
+      "applies_to_orders": [
+        20
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "rollback",
+      "path": "supabase/rollback/move_person_membership_to_group.sql",
+      "sha256": "20f1e607a84ab76f1b1c3bb4358aa47e5a29a9e23c7003f088d35d1b628f2c78",
+      "applies_to_orders": [
+        50
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "rollback",
+      "path": "supabase/rollback/new_feature_erasure_guards.sql",
+      "sha256": "9ec0afdbfdfbfa5f8a653ddcdaeabe996f6fd85e72b71e48773ee5505ea1b334",
+      "applies_to_orders": [
+        8
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "rollback",
+      "path": "supabase/rollback/personal_devotion.sql",
+      "sha256": "fc6a9a80a9191a1f8100257abf68bc74316c5bd1c927d59d4aeb6ac0e50466cd",
+      "applies_to_orders": [
+        4
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "rollback",
+      "path": "supabase/rollback/prayer_draft_column_privacy.sql",
+      "sha256": "08d2eaa38125ac4b0709eb9dd0fc2f1c2e2dad1fad218da1c22eaa35521fcae3",
+      "applies_to_orders": [
+        41
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "rollback",
+      "path": "supabase/rollback/prayer_draft_privacy_api.sql",
+      "sha256": "008d4501139f8e4622d6eb512e2d5da1bc2a878a901ebc6b6af1ca6d777decfa",
+      "applies_to_orders": [
+        15
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "rollback",
+      "path": "supabase/rollback/retire_legacy_record_keys.sql",
+      "sha256": "11230e00d8b1fa3a249552c513c581c803b26bceff9b7e308d3b1039ae0fb178",
+      "applies_to_orders": [
+        40
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "rollback",
+      "path": "supabase/rollback/retire_member_directory.sql",
+      "sha256": "f077c919561350dc97ea38ffcf7af6d0222f26194d4072f7dddc2f1db7a61e1c",
+      "applies_to_orders": [
+        58
+      ],
+      "hash_basis": "same_stem_local_file_20260914"
+    },
+    {
+      "kind": "rollback",
+      "path": "supabase/rollback/retire_membership_legacy_ids_current.sql",
+      "sha256": "ae83cc66b06f6663b44055abbd29bf23dd518fc62f096481c7ab4a6fb260053b",
+      "applies_to_orders": [
+        42
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "test",
+      "path": "supabase/tests/anon_public_access_boundary.sql",
+      "sha256": "faad7010f8bbe4a40816c2d240a7e2a9daced9dacba74c2bc7e10780f2f18112",
+      "applies_to_orders": [
+        55
+      ],
+      "hash_basis": "same_stem_local_file_20260914"
+    },
+    {
+      "kind": "test",
+      "path": "supabase/tests/canonical_account_backlink_integrity.sql",
+      "sha256": "0e1b26b91bb939a117565982ea123f8442f340f01a6409044d88e144e804d716",
+      "applies_to_orders": [
+        29
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "test",
+      "path": "supabase/tests/canonical_account_directory_person_consistency.sql",
+      "sha256": "548c853a1797cc861f500edafbbfb78e0baff7e50598daa0485c915c27a6588c",
+      "applies_to_orders": [
+        43
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "test",
+      "path": "supabase/tests/canonical_account_erasure_people.sql",
+      "sha256": "eb42f4302b2ae75162ddfa20617f751c23edf891fe2d11bbbb91df6ef763b976",
+      "applies_to_orders": [
+        34
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "test",
+      "path": "supabase/tests/canonical_account_link_person_proof.sql",
+      "sha256": "72baef843609b8f18bcc56bf41f0ba8d348a1ab2cd23c4522a2829133d68812a",
+      "applies_to_orders": [
+        35
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "test",
+      "path": "supabase/tests/canonical_account_lookup.sql",
+      "sha256": "1202928ff0b3fe0f4e3a1fd2e99f20250275ddec4db3eb6a3160a1db890826c2",
+      "applies_to_orders": [
+        23
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "test",
+      "path": "supabase/tests/canonical_account_projection.sql",
+      "sha256": "efe4ef761dbffa84f204939087d39ab7e6170c424a7d57e7997626fc7d61b917",
+      "applies_to_orders": [
+        12
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "test",
+      "path": "supabase/tests/canonical_apply_regrouping_memberships.sql",
+      "sha256": "09142c278bd59dbac9c901b5defc3fb2b58fe72300a1f8950ef831032c00ea14",
+      "applies_to_orders": [
+        57
+      ],
+      "hash_basis": "same_stem_local_file_20260914"
+    },
+    {
+      "kind": "test",
+      "path": "supabase/tests/canonical_attendance_snapshot_people.sql",
+      "sha256": "54a3e0746faeefe9a17a8b8b35917b98a717d9a433dc3fc3b22f6007c131b929",
+      "applies_to_orders": [
+        26
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "test",
+      "path": "supabase/tests/canonical_graduation_account_erasure.sql",
+      "sha256": "3db201cd3f5bc48aaa531bc439bb848d0441452194fbdaf209ca583e69ceb951",
+      "applies_to_orders": [
+        28
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "test",
+      "path": "supabase/tests/canonical_group_scheduled_end.sql",
+      "sha256": "3cec31b53574d9da6526aee018a09d61417923149a89ce3e7bc3610a7dff148f",
+      "applies_to_orders": [
+        51
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "test",
+      "path": "supabase/tests/canonical_lifecycle_direct_membership.sql",
+      "sha256": "c324e50d4c15dd99e2f23d5cc9d7fa6dc5e2f8fbdf2e0609e77bf61b09195685",
+      "applies_to_orders": [
+        48
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "test",
+      "path": "supabase/tests/canonical_lifecycle_period_end.sql",
+      "sha256": "8b4640a84b870e985387251014d7a9ed64579ad66cead244b9f64ed23b485e6e",
+      "applies_to_orders": [
+        14
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "test",
+      "path": "supabase/tests/canonical_lifecycle_restore_memberships.sql",
+      "sha256": "fd73e1f949788614de502a08a0475b4f5398043f854066646ca4b26dbf46b4de",
+      "applies_to_orders": [
+        39
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "test",
+      "path": "supabase/tests/canonical_link_person_account.sql",
+      "sha256": "a82aa061990be34de149b97444b2793455bb53e8d5e1d3bdd28404266ccd7734",
+      "applies_to_orders": [
+        38
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "test",
+      "path": "supabase/tests/canonical_member_deactivation_period.sql",
+      "sha256": "0391f45c50dba7d479a75865b36391068f4f90ba4c76ffc6b5afd2bd712b4afb",
+      "applies_to_orders": [
+        52
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "test",
+      "path": "supabase/tests/canonical_membership_period_uniqueness.sql",
+      "sha256": "c1fb048db1da574935a5d86fa93bec248d806fe10082233022efae295be05f9d",
+      "applies_to_orders": [
+        53
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "test",
+      "path": "supabase/tests/canonical_membership_permissions.sql",
+      "sha256": "b399349ea144ab9ea0523991d811f306c5f108a3cad27c5e598c16657420e6d3",
+      "applies_to_orders": [
+        11
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "test",
+      "path": "supabase/tests/canonical_membership_season_sync.sql",
+      "sha256": "9e9b748d3d657a72659f71b9fc186d8622915eaff5e34c5c5ff31831964026f7",
+      "applies_to_orders": [
+        37
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "test",
+      "path": "supabase/tests/canonical_organization_relationships.sql",
+      "sha256": "cb5e7b5857ee304effccde3323dc325d5da09b01410b037d95a23270625753d8",
+      "applies_to_orders": [
+        2
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "test",
+      "path": "supabase/tests/canonical_people_read_scope.sql",
+      "sha256": "c9156f41273311c6cfbfee14f150e9902d032b13dd1ac2af154d2e52738becae",
+      "applies_to_orders": [
+        19
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "test",
+      "path": "supabase/tests/canonical_person_membership_writer.sql",
+      "sha256": "4bd17b510650b95c4f6b238f2fc361a0df0a52b3bc3056847be1d44bdc775a2b",
+      "applies_to_orders": [
+        45
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "test",
+      "path": "supabase/tests/canonical_person_reference_helpers.sql",
+      "sha256": "49fd5b454f4e6b2bd3cb6dc427db922f16799684809066c38a83a87e525abb3f",
+      "applies_to_orders": [
+        22
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "test",
+      "path": "supabase/tests/canonical_preserve_closed_membership.sql",
+      "sha256": "545c0812e52a1b3de30ccb06cc053a4d2b805a13f8e4be3e837d1c72d9f81dbf",
+      "applies_to_orders": [
+        21
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "test",
+      "path": "supabase/tests/canonical_preserve_scheduled_membership.sql",
+      "sha256": "0920e6d96674cfd6da31b83b123724935f17e53373a3616add6005a5bd968181",
+      "applies_to_orders": [
+        17
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "test",
+      "path": "supabase/tests/canonical_read_membership_resolvers.sql",
+      "sha256": "31b3f498bde5a83fe1a4ddf94d246f70703917ec66200b794a43ba5836b9cfae",
+      "applies_to_orders": [
+        30
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "test",
+      "path": "supabase/tests/canonical_record_keys.sql",
+      "sha256": "da52834572fa00dc4c7a5b32d42a9c56d498f47d0df8d7b4341b808360a938bf",
+      "applies_to_orders": [
+        9,
+        10
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "test",
+      "path": "supabase/tests/canonical_record_relationship_integrity.sql",
+      "sha256": "2ecb0d922b762f930dd5110dfb2635c5600f61fb834c65d7244a6e97a1c4776e",
+      "applies_to_orders": [
+        27
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "test",
+      "path": "supabase/tests/canonical_record_relationships.sql",
+      "sha256": "03beb0fc917883d25f55e0d846aa24755713a18dc0ea88e3549f173b915f8ea8",
+      "applies_to_orders": [
+        1
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "test",
+      "path": "supabase/tests/canonical_register_current_season_people.sql",
+      "sha256": "cf3a488d34de0cb90bfcd8b70df731c66e25a85098bb3982c7ce4ec7b65e0b6f",
+      "applies_to_orders": [
+        31
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "test",
+      "path": "supabase/tests/canonical_regrouping_membership_direct.sql",
+      "sha256": "113d1161e2f84437602807b94d442cd7092958ec62bb61eca7c2b206b7475919",
+      "applies_to_orders": [
+        56
+      ],
+      "hash_basis": "same_stem_local_file_20260914"
+    },
+    {
+      "kind": "test",
+      "path": "supabase/tests/canonical_regrouping_membership_people.sql",
+      "sha256": "a5cac7eb55c13006216b1c32b2b06d5cb1830ceb25dce9b8f644f657d4d8fc3a",
+      "applies_to_orders": [
+        46
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "test",
+      "path": "supabase/tests/canonical_transfer_direct_membership.sql",
+      "sha256": "60c56703eee8968ac600fdee6d199ef90a7760f9152d7d655677a1623801330e",
+      "applies_to_orders": [
+        47
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "test",
+      "path": "supabase/tests/canonical_transfer_person_to_church.sql",
+      "sha256": "1294b645c2be62e37fdd4099a51c7dc0c34cf312b92cfa5f8d18ce8ddb38cd3d",
+      "applies_to_orders": [
+        54
+      ],
+      "hash_basis": "same_stem_local_file_20260914"
+    },
+    {
+      "kind": "test",
+      "path": "supabase/tests/canonical_weekly_joint_record_people.sql",
+      "sha256": "d74f98651fbdd745b5842fc6f6237168da9581186adc5291f01185df7a8445cd",
+      "applies_to_orders": [
+        36
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "test",
+      "path": "supabase/tests/consolidate_canonical_foreign_keys.sql",
+      "sha256": "af8a6fbc8cee5722df5db432d54f7af37416a3fce839dba43e5467d355fe16f4",
+      "applies_to_orders": [
+        6
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "test",
+      "path": "supabase/tests/department_transfers.sql",
+      "sha256": "cb3b93ae08934bc6ec43d34d68031322bbf8119268fbc83e151fb4a163344edf",
+      "applies_to_orders": [
+        3
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "test",
+      "path": "supabase/tests/isolate_department_profile_details.sql",
+      "sha256": "c99419e77183512a23c56eafbe0b95996e3073a8137fd80eb785b5cd7db85bfe",
+      "applies_to_orders": [
+        20
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "test",
+      "path": "supabase/tests/move_person_membership_to_group.sql",
+      "sha256": "0460548f09dc7e4b56ad10c64e4752c110fd1b34d5b457c5f25b5a2acaf941c8",
+      "applies_to_orders": [
+        50
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "test",
+      "path": "supabase/tests/new_feature_erasure_guards.sql",
+      "sha256": "d9ccb7fc5039857bfe3284885a25e6174bdd495c22dcaf49c785013db967250c",
+      "applies_to_orders": [
+        8
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "test",
+      "path": "supabase/tests/personal_devotion.sql",
+      "sha256": "6731ed767e39d6ac8aca49f224bbed257489b344ad7de9d0531d8bb530153374",
+      "applies_to_orders": [
+        4
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "test",
+      "path": "supabase/tests/prayer_draft_privacy.sql",
+      "sha256": "046c06dc6deb2f10b0034e5b211689334c26a71b2f5ee0eb408c5cc33355f9ed",
+      "applies_to_orders": [
+        15,
+        41
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "test",
+      "path": "supabase/tests/repair_person_primary_account_cache.sql",
+      "sha256": "eaf7c77c56e7653ca52bcdca178d8521314cf7059bb6b626dda82cc60b6c4914",
+      "applies_to_orders": [
+        7
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "test",
+      "path": "supabase/tests/retired_group_members.sql",
+      "sha256": "a829dc4937fb832b5aed2a9fc28c1075e7c50ce372e675b88cb6c647332054f1",
+      "applies_to_orders": [
+        13
+      ],
+      "hash_basis": "20260909_inventory"
+    },
+    {
+      "kind": "test",
+      "path": "supabase/tests/weekly_joint_groups.sql",
+      "sha256": "34b4e119ff30033b2883d3ca71acef4a6a8b4844a7852daa14fd074e27df9181",
+      "applies_to_orders": [
+        5
+      ],
+      "hash_basis": "20260909_inventory"
+    }
+  ],
+  "rollback_review": {
+    "status": "partial_unverified_for_full_chain",
+    "hash_verified_artifacts": 93,
+    "hash_verified_rollback_artifacts": 48,
+    "hash_verified_test_artifacts": 45,
+    "unresolved_support": [
+      {
+        "kind": "rollback",
+        "order": 5,
+        "version": "20260908141438",
+        "migration_name": "weekly_joint_group_delegated_records",
+        "expected_path": "supabase/rollback/weekly_joint_groups.sql",
+        "status": "exact_expected_path_absent"
+      },
+      {
+        "kind": "rollback",
+        "order": 7,
+        "version": "20260908145907",
+        "migration_name": "repair_person_primary_account_cache",
+        "expected_path": "supabase/rollback/repair_person_primary_account_cache.sql",
+        "status": "exact_expected_path_absent"
+      },
+      {
+        "kind": "rollback",
+        "order": 9,
+        "version": "20260908155454",
+        "migration_name": "canonical_record_keys",
+        "expected_path": "supabase/rollback/canonical_record_keys.sql",
+        "status": "exact_expected_path_absent"
+      },
+      {
+        "kind": "rollback",
+        "order": 11,
+        "version": "20260908160038",
+        "migration_name": "canonical_membership_permissions",
+        "expected_path": "supabase/rollback/canonical_membership_permissions.sql",
+        "status": "exact_expected_path_absent"
+      },
+      {
+        "kind": "rollback",
+        "order": 12,
+        "version": "20260908161849",
+        "migration_name": "canonical_account_projection",
+        "expected_path": "supabase/rollback/canonical_account_projection.sql",
+        "status": "exact_expected_path_absent"
+      },
+      {
+        "kind": "rollback",
+        "order": 13,
+        "version": "20260908163433",
+        "migration_name": "retire_group_members_canonical_bundle",
+        "expected_path": "supabase/rollback/retire_group_members_canonical_bundle.sql",
+        "status": "exact_expected_path_absent"
+      },
+      {
+        "kind": "test",
+        "order": 16,
+        "version": "20260908170710",
+        "migration_name": "canonical_future_membership_cancellation",
+        "expected_path": "supabase/tests/canonical_future_membership_cancellation.sql",
+        "status": "exact_expected_path_absent"
+      },
+      {
+        "kind": "test",
+        "order": 18,
+        "version": "20260908173418",
+        "migration_name": "consolidate_feature_relationships",
+        "expected_path": "supabase/tests/consolidate_feature_relationships.sql",
+        "status": "exact_expected_path_absent"
+      },
+      {
+        "kind": "rollback",
+        "order": 23,
+        "version": "20260908183725",
+        "migration_name": "canonical_account_lookup",
+        "expected_path": "supabase/rollback/canonical_account_lookup.sql",
+        "status": "exact_expected_path_absent"
+      },
+      {
+        "kind": "rollback",
+        "order": 24,
+        "version": "20260908184309",
+        "migration_name": "canonical_person_department_details_bundle",
+        "expected_path": "supabase/rollback/canonical_person_department_details_bundle.sql",
+        "status": "exact_expected_path_absent"
+      },
+      {
+        "kind": "test",
+        "order": 24,
+        "version": "20260908184309",
+        "migration_name": "canonical_person_department_details_bundle",
+        "expected_path": "supabase/tests/canonical_person_department_details_bundle.sql",
+        "status": "exact_expected_path_absent"
+      },
+      {
+        "kind": "rollback",
+        "order": 25,
+        "version": "20260908192956",
+        "migration_name": "canonical_admin_scope_bundle",
+        "expected_path": "supabase/rollback/canonical_admin_scope_bundle.sql",
+        "status": "exact_expected_path_absent"
+      },
+      {
+        "kind": "test",
+        "order": 25,
+        "version": "20260908192956",
+        "migration_name": "canonical_admin_scope_bundle",
+        "expected_path": "supabase/tests/canonical_admin_scope_bundle.sql",
+        "status": "exact_expected_path_absent"
+      },
+      {
+        "kind": "rollback",
+        "order": 32,
+        "version": "20260908201057",
+        "migration_name": "canonical_snapshot_legacy_input_compat",
+        "expected_path": "supabase/rollback/canonical_snapshot_legacy_input_compat.sql",
+        "status": "exact_expected_path_absent"
+      },
+      {
+        "kind": "test",
+        "order": 32,
+        "version": "20260908201057",
+        "migration_name": "canonical_snapshot_legacy_input_compat",
+        "expected_path": "supabase/tests/canonical_snapshot_legacy_input_compat.sql",
+        "status": "exact_expected_path_absent"
+      },
+      {
+        "kind": "test",
+        "order": 33,
+        "version": "20260908201602",
+        "migration_name": "canonical_person_account_link_scope",
+        "expected_path": "supabase/tests/canonical_person_account_link_scope.sql",
+        "status": "exact_expected_path_absent"
+      },
+      {
+        "kind": "test",
+        "order": 40,
+        "version": "20260908205920",
+        "migration_name": "retire_legacy_record_keys",
+        "expected_path": "supabase/tests/retire_legacy_record_keys.sql",
+        "status": "exact_expected_path_absent"
+      },
+      {
+        "kind": "test",
+        "order": 42,
+        "version": "20260908210250",
+        "migration_name": "retire_membership_legacy_ids_current",
+        "expected_path": "supabase/tests/retire_membership_legacy_ids_current.sql",
+        "status": "exact_expected_path_absent"
+      },
+      {
+        "kind": "test",
+        "order": 44,
+        "version": "20260908210936",
+        "migration_name": "canonical_link_person_current_church",
+        "expected_path": "supabase/tests/canonical_link_person_current_church.sql",
+        "status": "exact_expected_path_absent"
+      },
+      {
+        "kind": "test",
+        "order": 49,
+        "version": "20260908215055",
+        "migration_name": "canonical_projection_trigger_retirement",
+        "expected_path": "supabase/tests/canonical_projection_trigger_retirement.sql",
+        "status": "exact_expected_path_absent"
+      },
+      {
+        "kind": "test",
+        "order": 58,
+        "version": "20260908225530",
+        "migration_name": "retire_member_directory",
+        "expected_path": "supabase/tests/retire_member_directory.sql",
+        "status": "exact_expected_path_absent"
+      }
+    ],
+    "unverified_filename_alternatives": [
+      {
+        "kind": "rollback",
+        "order": 7,
+        "migration_name": "repair_person_primary_account_cache",
+        "expected_path": "supabase/rollback/repair_person_primary_account_cache.sql",
+        "possible_filename_matches": [
+          {
+            "path": "supabase/candidates/repair_person_primary_account_cache_rollback.sql",
+            "stem_similarity": 0.886
+          }
+        ],
+        "equivalence_verified": false
+      },
+      {
+        "kind": "rollback",
+        "order": 9,
+        "migration_name": "canonical_record_keys",
+        "expected_path": "supabase/rollback/canonical_record_keys.sql",
+        "possible_filename_matches": [
+          {
+            "path": "supabase/rollback/canonical_record_writer_keys.sql",
+            "stem_similarity": 0.864
+          },
+          {
+            "path": "supabase/candidates/canonical_record_keys_rollback.sql",
+            "stem_similarity": 0.826
+          },
+          {
+            "path": "supabase/rollback/canonical_record_relationships.sql",
+            "stem_similarity": 0.723
+          }
+        ],
+        "equivalence_verified": false
+      },
+      {
+        "kind": "rollback",
+        "order": 11,
+        "migration_name": "canonical_membership_permissions",
+        "expected_path": "supabase/rollback/canonical_membership_permissions.sql",
+        "possible_filename_matches": [
+          {
+            "path": "supabase/candidates/canonical_membership_permissions_rollback.sql",
+            "stem_similarity": 0.882
+          },
+          {
+            "path": "supabase/rollback/canonical_membership_season_sync.sql",
+            "stem_similarity": 0.814
+          },
+          {
+            "path": "supabase/rollback/canonical_membership_period_uniqueness.sql",
+            "stem_similarity": 0.769
+          }
+        ],
+        "equivalence_verified": false
+      },
+      {
+        "kind": "rollback",
+        "order": 12,
+        "migration_name": "canonical_account_projection",
+        "expected_path": "supabase/rollback/canonical_account_projection.sql",
+        "possible_filename_matches": [
+          {
+            "path": "supabase/candidates/canonical_account_projection_rollback.sql",
+            "stem_similarity": 0.867
+          },
+          {
+            "path": "supabase/rollback/canonical_account_lookup_dev_definition.sql",
+            "stem_similarity": 0.721
+          }
+        ],
+        "equivalence_verified": false
+      },
+      {
+        "kind": "rollback",
+        "order": 13,
+        "migration_name": "retire_group_members_canonical_bundle",
+        "expected_path": "supabase/rollback/retire_group_members_canonical_bundle.sql",
+        "possible_filename_matches": [
+          {
+            "path": "supabase/rollback/retire_group_members_table.sql",
+            "stem_similarity": 0.786
+          }
+        ],
+        "equivalence_verified": false
+      },
+      {
+        "kind": "rollback",
+        "order": 23,
+        "migration_name": "canonical_account_lookup",
+        "expected_path": "supabase/rollback/canonical_account_lookup.sql",
+        "possible_filename_matches": [
+          {
+            "path": "supabase/candidates/canonical_account_lookup_rollback.sql",
+            "stem_similarity": 0.846
+          },
+          {
+            "path": "supabase/rollback/canonical_account_lookup_dev_definition.sql",
+            "stem_similarity": 0.772
+          }
+        ],
+        "equivalence_verified": false
+      },
+      {
+        "kind": "test",
+        "order": 24,
+        "migration_name": "canonical_person_department_details_bundle",
+        "expected_path": "supabase/tests/canonical_person_department_details_bundle.sql",
+        "possible_filename_matches": [
+          {
+            "path": "supabase/tests/person_department_details.sql",
+            "stem_similarity": 0.754
+          }
+        ],
+        "equivalence_verified": false
+      },
+      {
+        "kind": "rollback",
+        "order": 25,
+        "migration_name": "canonical_admin_scope_bundle",
+        "expected_path": "supabase/rollback/canonical_admin_scope_bundle.sql",
+        "possible_filename_matches": [
+          {
+            "path": "supabase/rollback/canonical_season_admin_scope.sql",
+            "stem_similarity": 0.76
+          },
+          {
+            "path": "supabase/rollback/canonical_people_admin_scope.sql",
+            "stem_similarity": 0.76
+          },
+          {
+            "path": "supabase/rollback/canonical_leader_admin_scope.sql",
+            "stem_similarity": 0.76
+          },
+          {
+            "path": "supabase/rollback/canonical_transfer_admin_scope.sql",
+            "stem_similarity": 0.731
+          }
+        ],
+        "equivalence_verified": false
+      },
+      {
+        "kind": "test",
+        "order": 25,
+        "migration_name": "canonical_admin_scope_bundle",
+        "expected_path": "supabase/tests/canonical_admin_scope_bundle.sql",
+        "possible_filename_matches": [
+          {
+            "path": "supabase/tests/canonical_season_admin_scope.sql",
+            "stem_similarity": 0.76
+          },
+          {
+            "path": "supabase/tests/canonical_leader_admin_scope.sql",
+            "stem_similarity": 0.76
+          },
+          {
+            "path": "supabase/tests/canonical_transfer_admin_scope.sql",
+            "stem_similarity": 0.731
+          }
+        ],
+        "equivalence_verified": false
+      },
+      {
+        "kind": "test",
+        "order": 33,
+        "migration_name": "canonical_person_account_link_scope",
+        "expected_path": "supabase/tests/canonical_person_account_link_scope.sql",
+        "possible_filename_matches": [
+          {
+            "path": "supabase/tests/canonical_link_person_account.sql",
+            "stem_similarity": 0.772
+          },
+          {
+            "path": "supabase/tests/canonical_person_context.sql",
+            "stem_similarity": 0.755
+          },
+          {
+            "path": "supabase/tests/canonical_season_admin_scope.sql",
+            "stem_similarity": 0.75
+          }
+        ],
+        "equivalence_verified": false
+      },
+      {
+        "kind": "test",
+        "order": 42,
+        "migration_name": "retire_membership_legacy_ids_current",
+        "expected_path": "supabase/tests/retire_membership_legacy_ids_current.sql",
+        "possible_filename_matches": [
+          {
+            "path": "supabase/tests/retire_membership_legacy_ids.sql",
+            "stem_similarity": 0.877
+          }
+        ],
+        "equivalence_verified": false
+      },
+      {
+        "kind": "test",
+        "order": 44,
+        "migration_name": "canonical_link_person_current_church",
+        "expected_path": "supabase/tests/canonical_link_person_current_church.sql",
+        "possible_filename_matches": [
+          {
+            "path": "supabase/tests/canonical_link_person_account.sql",
+            "stem_similarity": 0.793
+          },
+          {
+            "path": "supabase/tests/canonical_transfer_person_to_church.sql",
+            "stem_similarity": 0.73
+          }
+        ],
+        "equivalence_verified": false
+      }
+    ],
+    "note": "Unmatched or merely similar rollback names are not treated as equivalent. The latest 2026-09-25 notification migrations have no rollback SQL in this replay package; this remains a blocker to claiming a complete SQL rollback."
+  },
+  "resolved_source_comparisons": [
+    "docs/release/evidence/dev-followup-source-comparison-20260922.json",
+    "docs/release/evidence/db-integrity-20260922.json"
+  ],
+  "execution_blockers": [
+    "This is an isolated forward replay only. Missing and unverified rollback/test artifacts remain; no full SQL rollback claim is made.",
+    "The three 2026-09-25 notification migrations add trigger/scheduler wiring; local network isolation and the development dry-run guards are required. No external delivery may occur.",
+    "The 2026-09-22 local tail was previously applied to an existing 110-step database only; this run must replay the full 120-step sequence from the archived backup."
+  ],
+  "candidates": [
+    {
+      "path": "supabase/dev-fixtures/disable-local-event-delivery.sql",
+      "scope": "local_fixture_never_production",
+      "sha256": "bf7f24cffaa6a5ca89b94774d6b87e3637b73c28b1e28282545a938884f45514",
+      "source_group": "person_baseline_42",
+      "source_order": 1,
+      "order": 1
+    },
+    {
+      "path": "supabase/migrations/20260907062037_guard_ai_request_quota.sql",
+      "scope": "existing_migration",
+      "sha256": "b1506273e670b54f94b4583d229d5c1f3cfdc1e3c52c884f40c22afe4ca00fe6",
+      "source_group": "person_baseline_42",
+      "source_order": 2,
+      "order": 2
+    },
+    {
+      "path": "supabase/candidates/verified_phone_identity.sql",
+      "sha256": "a25b9cfbd9407b32dc2a33c1b076558ca78f4fe72234d917caa94d3778408776",
+      "source_group": "person_baseline_42",
+      "source_order": 3,
+      "order": 3
+    },
+    {
+      "path": "supabase/candidates/protect_person_write_boundaries.sql",
+      "sha256": "9b082e99fe6a89c456293b9d5630d9832d80463fa3ae2b88d97e800cbc195623",
+      "source_group": "person_baseline_42",
+      "source_order": 4,
+      "order": 4
+    },
+    {
+      "path": "supabase/candidates/attendance_snapshot_authority.sql",
+      "sha256": "44029ac7b01386c11fe1b33ffc96274f92b9c3d94f751691f7cdde8a21df6e97",
+      "source_group": "person_baseline_42",
+      "source_order": 5,
+      "order": 5
+    },
+    {
+      "path": "supabase/candidates/current_season_midweek_member.sql",
+      "sha256": "cd6b4511b329ace9c08e08735b4264015c41d20ff335d8f901d45b6bc90d0fb5",
+      "source_group": "person_baseline_42",
+      "source_order": 6,
+      "order": 6
+    },
+    {
+      "path": "supabase/candidates/restrict_unused_legacy_rpcs.sql",
+      "sha256": "f51de037f41bdbea5fad17d38e0d23715c77b552fbcf0b61539309cc9141fd16",
+      "source_group": "person_baseline_42",
+      "source_order": 7,
+      "order": 7
+    },
+    {
+      "path": "supabase/candidates/document_database_domains.sql",
+      "sha256": "cb1474819e55279de28ad62ec97e5210cdc5b08a981864c56167de5ab0d9aed7",
+      "source_group": "person_baseline_42",
+      "source_order": 8,
+      "order": 8
+    },
+    {
+      "path": "supabase/candidates/preserve_legacy_membership_history.sql",
+      "sha256": "e512324d3b8e3527c874a19645ea9c6829e372bdcd048b2757ed96870d55283a",
+      "source_group": "person_baseline_42",
+      "source_order": 9,
+      "order": 9
+    },
+    {
+      "path": "supabase/candidates/detach_ended_legacy_directory_links.sql",
+      "sha256": "0fab78d8563bf99e2cabbcef49bc5669d180ea8dac9390a5c3b2063237cc5cfb",
+      "source_group": "person_baseline_42",
+      "source_order": 10,
+      "order": 10
+    },
+    {
+      "path": "supabase/candidates/validate_person_references.sql",
+      "sha256": "62494fcc7f073f0e9b14430aca081fc8d283128769b857f06f3b1d05e9c12fb2",
+      "source_group": "person_baseline_42",
+      "source_order": 11,
+      "order": 11
+    },
+    {
+      "path": "supabase/candidates/enforce_single_church_period.sql",
+      "sha256": "c13f2aedf80ce62269aa2eff9f374846f924263b00cfe4fd26575a5e769f3890",
+      "source_group": "person_baseline_42",
+      "source_order": 12,
+      "order": 12
+    },
+    {
+      "path": "supabase/candidates/validate_legacy_directory_reference.sql",
+      "sha256": "6aedafbeb4027ba5d5ecf43660006afa74bf943a2d2de4004b49021b7394aedd",
+      "source_group": "person_baseline_42",
+      "source_order": 13,
+      "order": 13
+    },
+    {
+      "path": "supabase/candidates/protect_profile_person_identity.sql",
+      "sha256": "443afae6262459f3d8adb0252373cc05162bfd871db24dda0f79994e56364dc0",
+      "source_group": "person_baseline_42",
+      "source_order": 14,
+      "order": 14
+    },
+    {
+      "path": "supabase/candidates/scope_person_context_by_church.sql",
+      "sha256": "b88be5b49732e7a0f0cac44c33c37e73d945aa0145f1e5d6be60276d1526345d",
+      "source_group": "person_baseline_42",
+      "source_order": 15,
+      "order": 15
+    },
+    {
+      "path": "supabase/candidates/protect_cross_church_account_claim.sql",
+      "sha256": "7ed6c1b968801f88c5855cd955309ec9bb3eb3da8a5194364baf79c64f6013a1",
+      "source_group": "person_baseline_42",
+      "source_order": 16,
+      "order": 16
+    },
+    {
+      "path": "supabase/candidates/scope_legacy_person_linkage.sql",
+      "sha256": "3c1260f0d5ee6d46cf9d70a7a7cf352659d1364625e0ba85f375779171b0a579",
+      "source_group": "person_baseline_42",
+      "source_order": 17,
+      "order": 17
+    },
+    {
+      "path": "supabase/candidates/decouple_person_church_identity.sql",
+      "sha256": "56f6c9aec7e2feaa7e2f1f9a52d85d917b2d6440a7290b90511dd38b9e4a62a4",
+      "source_group": "person_baseline_42",
+      "source_order": 18,
+      "order": 18
+    },
+    {
+      "path": "supabase/candidates/transfer_person_church.sql",
+      "sha256": "4c79fe51868d01c4b69ff1d3ec2e39cb540c57afafad65fb93a74307cfdfd706",
+      "source_group": "person_baseline_42",
+      "source_order": 19,
+      "order": 19
+    },
+    {
+      "path": "supabase/candidates/retire_legacy_identity_inference.sql",
+      "sha256": "2aa8ea33486a9a17f328439658cda567a1fe0fdff7fae91e1c7f787d656fe037",
+      "source_group": "person_baseline_42",
+      "source_order": 20,
+      "order": 20
+    },
+    {
+      "path": "supabase/candidates/scope_week_creation.sql",
+      "sha256": "8d8bdc264eaa6258893e7392027f47fdb05ef8326ec701fdb312ffb2fbe3a00d",
+      "source_group": "person_baseline_42",
+      "source_order": 21,
+      "order": 21
+    },
+    {
+      "path": "supabase/candidates/preserve_explicit_person_identity.sql",
+      "sha256": "6043f6e737596981a9ad4f2ce42002354838ec9987060d8e2ca27a8fb0dff719",
+      "source_group": "person_baseline_42",
+      "source_order": 22,
+      "order": 22
+    },
+    {
+      "path": "supabase/candidates/require_explicit_person_for_directory_reuse.sql",
+      "sha256": "a322f899e4550c1032be92432753cca5090e922800fe27ff86d8c3011dd6eef0",
+      "source_group": "person_baseline_42",
+      "source_order": 23,
+      "order": 23
+    },
+    {
+      "path": "supabase/candidates/require_verified_account_lookup.sql",
+      "sha256": "5cfb7bf820804d3713accc960e1be1617b1c8ee8393d71b1cb1106fa2e148f6a",
+      "source_group": "person_baseline_42",
+      "source_order": 24,
+      "order": 24
+    },
+    {
+      "path": "supabase/candidates/service_policy_consents.sql",
+      "sha256": "3dd80693a0f9e84414f743830f285c9406e4b3df8485da618254e1fc5437e968",
+      "source_group": "person_baseline_42",
+      "source_order": 25,
+      "order": 25
+    },
+    {
+      "path": "supabase/candidates/require_consents_for_onboarding.sql",
+      "sha256": "5ce6ebe656f6b0b9a4269ca756972268c49fc8acde5ea11231ae2464813c3a78",
+      "source_group": "person_baseline_42",
+      "source_order": 26,
+      "order": 26
+    },
+    {
+      "path": "supabase/candidates/account_deletion_requests.sql",
+      "sha256": "6ce6a7f4b897d1dff252c433459a60f7d9dc805c6e52127d66f35eab1cbfa8fe",
+      "source_group": "person_baseline_42",
+      "source_order": 27,
+      "order": 27
+    },
+    {
+      "path": "supabase/candidates/backfill_explicit_profile_person_links.sql",
+      "sha256": "6ef23304b5746d78f2d084653bcef2aa885d1b6691ee087546c59b2d15471cf7",
+      "source_group": "person_baseline_42",
+      "source_order": 28,
+      "order": 28
+    },
+    {
+      "path": "supabase/candidates/atomic_member_account_link.sql",
+      "sha256": "133070c4a5e37adbe1a86a63f4d14000207947c56a411e4ac8fac4c2aa366a70",
+      "source_group": "person_baseline_42",
+      "source_order": 29,
+      "order": 29
+    },
+    {
+      "path": "supabase/candidates/restrict_trigger_function_execution.sql",
+      "sha256": "22988c8cadae0b5621b262398e0e5e6520a36f077bf02d21470ebdaf574aba57",
+      "source_group": "person_baseline_42",
+      "source_order": 30,
+      "order": 30
+    },
+    {
+      "path": "supabase/candidates/scope_profile_sync_to_current_directories.sql",
+      "sha256": "f37416d796f2daee2061e826b6940a84ebddd212c163e9c1222f54a6d546cd3b",
+      "source_group": "person_baseline_42",
+      "source_order": 31,
+      "order": 31
+    },
+    {
+      "path": "supabase/candidates/resolve_person_write_church.sql",
+      "sha256": "66fdd74e36c0f292a37db28b4be117f06149001fbf584aa49ad9f0f53c5965e1",
+      "source_group": "person_baseline_42",
+      "source_order": 32,
+      "order": 32
+    },
+    {
+      "path": "supabase/candidates/restore_write_rpc_execution_boundaries.sql",
+      "scope": "candidate",
+      "sha256": "b743f4749c4f1bdbf850e5cf39f14eaf5910a9637400b0c1d2a4df106eb443d1",
+      "source_group": "person_baseline_42",
+      "source_order": 33,
+      "order": 33
+    },
+    {
+      "path": "supabase/candidates/canonical_person_edit.sql",
+      "sha256": "a527335fd55ad0411bfc8a068e376a74c31020081ce066c77791b06b4ddee857",
+      "scope": "candidate",
+      "source_group": "person_baseline_42",
+      "source_order": 34,
+      "order": 34
+    },
+    {
+      "path": "supabase/candidates/canonical_person_creation.sql",
+      "sha256": "1c45329ed1eb94a5d92e73a718906f2892eb8c994f8348f3442009f6eafbe1a7",
+      "scope": "candidate",
+      "source_group": "person_baseline_42",
+      "source_order": 35,
+      "order": 35
+    },
+    {
+      "path": "supabase/candidates/atomic_group_rename.sql",
+      "sha256": "522d10deee5f64a6a58b9edfc78cc236953e54173e29e858ab6978d0f6f4d802",
+      "scope": "candidate",
+      "source_group": "person_baseline_42",
+      "source_order": 36,
+      "order": 36
+    },
+    {
+      "path": "supabase/candidates/own_person_prayer_history.sql",
+      "sha256": "7aa076df0511fc19062cf29c65c964cbc7c9f19fbd19755613fe681150c3c668",
+      "scope": "candidate",
+      "source_group": "person_baseline_42",
+      "source_order": 37,
+      "order": 37
+    },
+    {
+      "path": "supabase/candidates/public_lookup_readonly.sql",
+      "sha256": "8708d6bbca379bad84641bcff50a0dbd37a3a361762536a156970829fcf98d90",
+      "scope": "candidate",
+      "source_group": "person_baseline_42",
+      "source_order": 38,
+      "order": 38
+    },
+    {
+      "path": "supabase/candidates/canonical_membership_deactivation.sql",
+      "sha256": "006cdbc237c96abf7deed0524b29a34bb47b61955b4c43aa78f4b1d5c8f0d303",
+      "scope": "candidate",
+      "source_group": "person_baseline_42",
+      "source_order": 39,
+      "order": 39
+    },
+    {
+      "path": "supabase/candidates/person_lifecycle_authority.sql",
+      "sha256": "d8b5c3997699bd44f097365bba1d29b35962efaef12456f3b7e22ed895b25513",
+      "scope": "candidate",
+      "source_group": "person_baseline_42",
+      "source_order": 40,
+      "order": 40
+    },
+    {
+      "path": "supabase/candidates/unambiguous_verified_person_claim.sql",
+      "sha256": "d41460a5cb6f91b62ec6c64e0b69e2b9e67f3593cb78112a85f13c8d45e44993",
+      "scope": "candidate",
+      "source_group": "person_baseline_42",
+      "source_order": 41,
+      "order": 41
+    },
+    {
+      "path": "supabase/candidates/person_based_directory_assignment.sql",
+      "sha256": "8a897bbb2a82d66293198739bf83e9e12fba7032b75a423c942722942358965c",
+      "scope": "candidate",
+      "source_group": "person_baseline_42",
+      "source_order": 42,
+      "order": 42
+    },
+    {
+      "path": "supabase/candidates/drop_unused_legacy_rpcs.sql",
+      "sha256": "e3c871d7595b4583458b6acc57b7d18c5b804c04f8058cf3ca4c45a9238fe724",
+      "source_group": "post_42_legacy_rpc",
+      "order": 43
+    },
+    {
+      "path": "supabase/candidates/inquiry_image_owner_cleanup.sql",
+      "sha256": "59ae62798a0dbc7667a10103ccff8aeaac67bccde80a700c961b886248b08d8f",
+      "source_group": "post_42_storage",
+      "order": 44
+    },
+    {
+      "path": "supabase/candidates/iam_media_delete_boundary.sql",
+      "sha256": "2c4295bbbe9ad98e2737936eb6fc02ca5c9ccdb556344190fc124554dc92b248",
+      "source_group": "post_42_storage",
+      "order": 45
+    },
+    {
+      "path": "supabase/candidates/account-erasure-stages/01_internal_disabled.sql",
+      "sha256": "a43a5f1dbe3e09a80604125533e022ac0e143a6f7e637f4653bae024184a72db",
+      "source_group": "post_42_erasure_stage",
+      "stage_order": 1,
+      "order": 46
+    },
+    {
+      "path": "supabase/candidates/account-erasure-stages/02_access_guards.sql",
+      "sha256": "a7f393c197b795f6c852aaebf8ee460f1819f6a1ebeb4d8feb54e2d7069670e9",
+      "source_group": "post_42_erasure_stage",
+      "stage_order": 2,
+      "order": 47
+    },
+    {
+      "path": "supabase/candidates/account-erasure-stages/03_completion_enable.sql",
+      "sha256": "12821419056deaaecedee6423e8028e05aa983b4bc7ce32fe8cde460dcd05af7",
+      "source_group": "post_42_erasure_stage",
+      "stage_order": 3,
+      "order": 48
+    },
+    {
+      "order": 49,
+      "version": "20260908131401",
+      "migration_name": "canonical_record_relationships",
+      "path": "supabase/candidates/canonical_record_relationships.sql",
+      "sha256": "2d48489ac2ef53aa6deb280ef6fcd7397552b97882ae3a95f3594237aec3fbb6",
+      "source_group": "followup_migrations",
+      "source_order": 1
+    },
+    {
+      "order": 50,
+      "version": "20260908131720",
+      "migration_name": "canonical_organization_relationships",
+      "path": "supabase/candidates/canonical_organization_relationships.sql",
+      "sha256": "873487d8b1eb2810b676826dbf7178e72cb31520956937824212f2dcd79ce5f0",
+      "source_group": "followup_migrations",
+      "source_order": 2
+    },
+    {
+      "order": 51,
+      "version": "20260908135628",
+      "migration_name": "department_graduation_and_handoff",
+      "path": "supabase/candidates/department_transfers.sql",
+      "sha256": "8695579e68778ded8f795c3c81b4591df1d69e8e1481654d26bc264d1b0f6d6f",
+      "source_group": "followup_migrations",
+      "source_order": 3
+    },
+    {
+      "order": 52,
+      "version": "20260908140652",
+      "migration_name": "private_devotions_and_daily_prayer_marks",
+      "path": "supabase/candidates/personal_devotion.sql",
+      "sha256": "767b55fbe7155d5d7234a6f7894f3417714170063de1237a4ba6f4dc154d65d9",
+      "source_group": "followup_migrations",
+      "source_order": 4
+    },
+    {
+      "order": 53,
+      "version": "20260908141438",
+      "migration_name": "weekly_joint_group_delegated_records",
+      "path": "supabase/candidates/weekly_joint_groups.sql",
+      "sha256": "21bc227643814d6cffa8ece2c578c3177f6c7b804ef3fd7a2fb3e729fc5b962d",
+      "source_group": "followup_migrations",
+      "source_order": 5
+    },
+    {
+      "order": 54,
+      "version": "20260908144658",
+      "migration_name": "consolidate_canonical_foreign_keys",
+      "path": "supabase/candidates/consolidate_canonical_foreign_keys.sql",
+      "sha256": "44c5992ff15cf8b9f2b32cf44a7d4c71f1ee2fc64c772d41f5c47ab81028964d",
+      "source_group": "followup_migrations",
+      "source_order": 6
+    },
+    {
+      "order": 55,
+      "version": "20260908145907",
+      "migration_name": "repair_person_primary_account_cache",
+      "path": "supabase/candidates/repair_person_primary_account_cache.sql",
+      "sha256": "51f4e53633a39f0b768db77e81edc08127444ceab3e5815a540f821d367b7f9e",
+      "source_group": "followup_migrations",
+      "source_order": 7
+    },
+    {
+      "order": 56,
+      "version": "20260908154609",
+      "migration_name": "new_feature_erasure_guards",
+      "path": "supabase/candidates/new_feature_erasure_guards.sql",
+      "sha256": "bb9df03d174048e31f132e22a3ca21884d2ab8f5fc8d117f433abe62c5e29a07",
+      "source_group": "followup_migrations",
+      "source_order": 8
+    },
+    {
+      "order": 57,
+      "version": "20260908155454",
+      "migration_name": "canonical_record_keys",
+      "path": "supabase/candidates/canonical_record_keys.sql",
+      "sha256": "ccbff8ba882456f933a1a1f543a3b804ef2a679ba93eacd37317e203a7ec61c3",
+      "source_group": "followup_migrations",
+      "source_order": 9
+    },
+    {
+      "order": 58,
+      "version": "20260908155507",
+      "migration_name": "canonical_record_writer_keys",
+      "path": "supabase/candidates/canonical_record_writer_keys.sql",
+      "sha256": "2789f561578f3092d92de799c0f8fcd8f2a10799536dd23d3b8b3de8d2d6ba7c",
+      "source_group": "followup_migrations",
+      "source_order": 10
+    },
+    {
+      "order": 59,
+      "version": "20260908160038",
+      "migration_name": "canonical_membership_permissions",
+      "path": "supabase/candidates/canonical_membership_permissions.sql",
+      "sha256": "05ad604057e625e4cd41f2cc1f07e3ad6138ba1ac3e25b9a40621225cb2fa384",
+      "source_group": "followup_migrations",
+      "source_order": 11
+    },
+    {
+      "order": 60,
+      "version": "20260908161849",
+      "migration_name": "canonical_account_projection",
+      "path": "supabase/candidates/canonical_account_projection.sql",
+      "sha256": "f9ef9457419cabaf90071d0eac916bccbf607a215ff4159bdc5215907da1975e",
+      "source_group": "followup_migrations",
+      "source_order": 12
+    },
+    {
+      "order": 61,
+      "version": "20260908163433",
+      "migration_name": "retire_group_members_canonical_bundle",
+      "path": "supabase/candidates/retire_group_members_bundle.sql",
+      "sha256": "4adef8bccdf1fe069450e6d1a162089607228b3fc221f8f51a4760363e989811",
+      "source_group": "followup_migrations",
+      "source_order": 13
+    },
+    {
+      "order": 62,
+      "version": "20260908165835",
+      "migration_name": "canonical_lifecycle_period_end",
+      "path": "supabase/candidates/canonical_lifecycle_period_end.sql",
+      "sha256": "e49f364309963bb6511954478756829f79affe279387b95aebb52a867a568e29",
+      "source_group": "followup_migrations",
+      "source_order": 14
+    },
+    {
+      "order": 63,
+      "version": "20260908170447",
+      "migration_name": "prayer_draft_privacy_api",
+      "path": "supabase/candidates/prayer_draft_privacy_api.sql",
+      "sha256": "3bfe856badb8c2c41024acb8df2bcd45f061f7062a7f63baef37b5a64f9aee61",
+      "source_group": "followup_migrations",
+      "source_order": 15
+    },
+    {
+      "order": 64,
+      "version": "20260908170710",
+      "migration_name": "canonical_future_membership_cancellation",
+      "path": "supabase/candidates/canonical_future_membership_cancellation.sql",
+      "sha256": "0138797edc274f13120eb872f8bf54c06586cd892f449470d716458a3f53be03",
+      "source_group": "followup_migrations",
+      "source_order": 16
+    },
+    {
+      "order": 65,
+      "version": "20260908172327",
+      "migration_name": "canonical_preserve_scheduled_membership",
+      "path": "supabase/candidates/canonical_preserve_scheduled_membership.sql",
+      "sha256": "8cef5c9a68b41408af1a00328d09519c91577f2a7ff966b89a4b2b060109cff4",
+      "source_group": "followup_migrations",
+      "source_order": 17
+    },
+    {
+      "order": 66,
+      "version": "20260908173418",
+      "migration_name": "consolidate_feature_relationships",
+      "path": "supabase/candidates/consolidate_feature_relationships.sql",
+      "sha256": "8aa321eabf1b58f1dd878f7cde99dcdc60fe3bdc5472ece4f69dbcb74b50c5fa",
+      "source_group": "followup_migrations",
+      "source_order": 18
+    },
+    {
+      "order": 67,
+      "version": "20260908174934",
+      "migration_name": "canonical_people_read_scope",
+      "path": "supabase/candidates/canonical_people_read_scope.sql",
+      "sha256": "2f30d44cd4a660a4e5c4fde22363a57563e3e3d9b4160150cac3a2f665ae21c7",
+      "source_group": "followup_migrations",
+      "source_order": 19
+    },
+    {
+      "order": 68,
+      "version": "20260908175435",
+      "migration_name": "isolate_department_profile_details",
+      "path": "supabase/candidates/isolate_department_profile_details.sql",
+      "sha256": "0778174122ca3e2bd67888905fa25ab49a35867f8f464f2229fa599b70fb8a10",
+      "source_group": "followup_migrations",
+      "source_order": 20
+    },
+    {
+      "order": 69,
+      "version": "20260908181426",
+      "migration_name": "canonical_preserve_closed_membership",
+      "path": "supabase/candidates/canonical_preserve_closed_membership.sql",
+      "sha256": "60812c8424dc2cdd4cb924b0b9f23d2a6c919f47157de780678592641713810b",
+      "source_group": "followup_migrations",
+      "source_order": 21
+    },
+    {
+      "order": 70,
+      "version": "20260908182212",
+      "migration_name": "canonical_person_reference_helpers",
+      "path": "supabase/candidates/canonical_person_reference_helpers.sql",
+      "sha256": "997b5c32abfa009a88e502619eebb95024a2f4ddd7e97437720c09d95d1f47f8",
+      "source_group": "followup_migrations",
+      "source_order": 22
+    },
+    {
+      "order": 71,
+      "version": "20260908183725",
+      "migration_name": "canonical_account_lookup",
+      "path": "supabase/candidates/canonical_account_lookup.sql",
+      "sha256": "6dd7d9cf210311d13d321538248ee93bccb2115ca834877411c321455335421d",
+      "source_group": "followup_migrations",
+      "source_order": 23
+    },
+    {
+      "order": 72,
+      "version": "20260908184309",
+      "migration_name": "canonical_person_department_details_bundle",
+      "path": "supabase/candidates/canonical_person_department_details_bundle.sql",
+      "sha256": "e27c57c8bc655dfeeacee3cd2ffc7f936b831caa3747c56a30127f9be470f7c4",
+      "source_group": "followup_migrations",
+      "source_order": 24
+    },
+    {
+      "order": 73,
+      "version": "20260908192956",
+      "migration_name": "canonical_admin_scope_bundle",
+      "path": "supabase/candidates/canonical_admin_scope_bundle.sql",
+      "source_sha256": "ab15723c572462737f49dfd08bb221d3f96f03f25fd52c7b238ab76cf1229f8a",
+      "sha256": "32ddfc5cae09cc1a3fe1225a798fab38b1a45bf0e13d8c5f684bbfe5042934d4",
+      "local_replay_adaptation": {
+        "reason": "The restored baseline candidate at order 5 leaves member_profiles references in exactly the two attendance snapshot functions this bundle replaces. The local guard permits only those known inputs when member_directory is also present and group_members is absent; other snapshot functions still reject either retired dependency.",
+        "catalog_evidence": [
+          {
+            "function": "public.ensure_attendance_roster_snapshot(uuid,uuid)",
+            "member_profiles": true,
+            "group_members": false,
+            "member_directory": true
+          },
+          {
+            "function": "public.load_group_roster_into_attendance_snapshot(uuid,uuid)",
+            "member_profiles": true,
+            "group_members": false,
+            "member_directory": true
+          },
+          {
+            "function": "other_four_snapshot_functions",
+            "member_profiles": false,
+            "group_members": false
+          }
+        ],
+        "postcondition": "The bundle replaces all six snapshot functions; follow-up source order 26 then verifies and removes member_directory reads from the two canonical people functions."
+      },
+      "source_group": "followup_migrations",
+      "source_order": 25
+    },
+    {
+      "order": 74,
+      "version": "20260908193801",
+      "migration_name": "canonical_attendance_snapshot_people",
+      "path": "supabase/candidates/canonical_attendance_snapshot_people.sql",
+      "sha256": "a3de6258735e05e4984f5589f35ee84ae2302ba2c95d21aa95fcf970573fc333",
+      "source_group": "followup_migrations",
+      "source_order": 26
+    },
+    {
+      "order": 75,
+      "version": "20260908194636",
+      "migration_name": "canonical_record_relationship_integrity",
+      "path": "supabase/candidates/canonical_record_relationship_integrity.sql",
+      "sha256": "367859822c31cfb06bd8c7b3252154a22d809270d0f0cf637f88ef2eb1855e4e",
+      "source_group": "followup_migrations",
+      "source_order": 27
+    },
+    {
+      "order": 76,
+      "version": "20260908195457",
+      "migration_name": "canonical_graduation_account_erasure",
+      "path": "supabase/candidates/canonical_graduation_account_erasure.sql",
+      "sha256": "a8803fc888ed1e31c0957825c3313529addfe97b960d164ffe9267b90a5b1abf",
+      "source_group": "followup_migrations",
+      "source_order": 28
+    },
+    {
+      "order": 77,
+      "version": "20260908200559",
+      "migration_name": "canonical_account_backlink_integrity",
+      "path": "supabase/candidates/canonical_account_backlink_integrity.sql",
+      "sha256": "3b730c247d2f08129aefbdd2c9c51d179725dc93c4ba70122b22a9d3f551bf6b",
+      "source_group": "followup_migrations",
+      "source_order": 29
+    },
+    {
+      "order": 78,
+      "version": "20260908200701",
+      "migration_name": "canonical_read_membership_resolvers",
+      "path": "supabase/candidates/canonical_read_membership_resolvers.sql",
+      "source_sha256": "15cf7da85224dbf86103e24849f0482906e3db8c2dbdc71f005385cb4b67b320",
+      "sha256": "5ee08c7bc452093f507fc3ecc45a1c1d093a08bbf415df826ea5cc3ac72a81ba",
+      "local_replay_adaptation": {
+        "reason": "The restored backup has the exact pre-canonical phase3 resolver state this candidate replaces: a stable invoker function that reads member_profiles, but not group_members or member_directory. The local guard allows only that named function and exact reference pattern; all other function states remain rejected.",
+        "catalog_evidence": [
+          {
+            "function": "public.get_weekly_joint_group_roster(uuid)",
+            "volatility": "stable",
+            "security_definer": false,
+            "member_profiles": false,
+            "group_members": false,
+            "member_directory": true
+          },
+          {
+            "function": "public.phase3_resolve_membership_snapshot(uuid,uuid,uuid,uuid)",
+            "volatility": "stable",
+            "security_definer": false,
+            "member_profiles": true,
+            "group_members": false,
+            "member_directory": false
+          }
+        ],
+        "postcondition": "The candidate replaces both functions with people/memberships reads and verifies no direct member_directory, member_profiles, or group_members references remain."
+      },
+      "source_group": "followup_migrations",
+      "source_order": 30
+    },
+    {
+      "order": 79,
+      "version": "20260908200722",
+      "migration_name": "canonical_register_current_season_people",
+      "path": "supabase/candidates/canonical_register_current_season_people.sql",
+      "sha256": "a56f17dfc187e45266001dbff3c2bf24b67ea7de4fd66c622a670170ac3d7616",
+      "source_group": "followup_migrations",
+      "source_order": 31
+    },
+    {
+      "order": 80,
+      "version": "20260908201057",
+      "migration_name": "canonical_snapshot_legacy_input_compat",
+      "path": "supabase/candidates/canonical_snapshot_legacy_input_compat.sql",
+      "sha256": "7ae32dec164e8ba04cab8b62bb9aa1af0098e95c3e0af5d1f6bae1b0d61e696e",
+      "source_group": "followup_migrations",
+      "source_order": 32
+    },
+    {
+      "order": 81,
+      "version": "20260908201602",
+      "migration_name": "canonical_person_account_link_scope",
+      "path": "supabase/candidates/canonical_person_account_link_scope.sql",
+      "sha256": "da60f4db292958ff9bb96b1121810d98e1cc9e5f1c422c29a637dd1344065bca",
+      "source_group": "followup_migrations",
+      "source_order": 33
+    },
+    {
+      "order": 82,
+      "version": "20260908202238",
+      "migration_name": "canonical_account_erasure_people",
+      "path": "supabase/candidates/canonical_account_erasure_people.sql",
+      "sha256": "eca93dfce1a4fd16ff6cfd4feacbc66598ff41dd769feec3525171c32420cf19",
+      "source_group": "followup_migrations",
+      "source_order": 34
+    },
+    {
+      "order": 83,
+      "version": "20260908203242",
+      "migration_name": "canonical_account_link_person_proof",
+      "path": "supabase/candidates/canonical_account_link_person_proof.sql",
+      "sha256": "56ebf96313af28a2431831efa69e1f1c4325b60b4293ca39602c36e8376e478a",
+      "source_group": "followup_migrations",
+      "source_order": 35
+    },
+    {
+      "order": 84,
+      "version": "20260908203718",
+      "migration_name": "canonical_weekly_joint_record_people",
+      "path": "supabase/candidates/canonical_weekly_joint_record_people.sql",
+      "sha256": "91928ad27bf590e2f89e2f962da926f7a519cf71e15cbd67357abfab67c67e57",
+      "source_group": "followup_migrations",
+      "source_order": 36
+    },
+    {
+      "order": 85,
+      "version": "20260908204123",
+      "migration_name": "canonical_membership_season_sync",
+      "path": "supabase/candidates/canonical_membership_season_sync.sql",
+      "sha256": "5bc3ed5215d60068da61aa2394b0fc494846bd76aebfdfe2f7ed11bd853b7264",
+      "source_group": "followup_migrations",
+      "source_order": 37
+    },
+    {
+      "order": 86,
+      "version": "20260908205055",
+      "migration_name": "canonical_link_person_account",
+      "path": "supabase/candidates/canonical_link_person_account.sql",
+      "sha256": "26539f20ec37581f107248b441d3d94600324ac34e2ba271c932f2bf702143b7",
+      "source_group": "followup_migrations",
+      "source_order": 38
+    },
+    {
+      "order": 87,
+      "version": "20260908205131",
+      "migration_name": "canonical_lifecycle_restore_memberships",
+      "path": "supabase/candidates/canonical_lifecycle_restore_memberships.sql",
+      "sha256": "7aed3b294904993f0f009f2f568adf7eb0d0739998160fcfabb937107fd997b2",
+      "source_group": "followup_migrations",
+      "source_order": 39
+    },
+    {
+      "order": 88,
+      "version": "20260908205920",
+      "migration_name": "retire_legacy_record_keys",
+      "path": "supabase/candidates/retire_legacy_record_keys.sql",
+      "sha256": "db5a1c13064868e716ac2d3c50babf4d2a4186bd04186cfbbc66ecfde2c5f97a",
+      "source_group": "followup_migrations",
+      "source_order": 40
+    },
+    {
+      "order": 89,
+      "version": "20260908205932",
+      "migration_name": "prayer_draft_column_privacy",
+      "path": "supabase/candidates/prayer_draft_column_privacy.sql",
+      "sha256": "b9d256f8b5e6b55c40e5ceccf00fc040b5b5e4d1adf9abbc20fb6acfab0e5603",
+      "source_group": "followup_migrations",
+      "source_order": 41
+    },
+    {
+      "order": 90,
+      "version": "20260908210250",
+      "migration_name": "retire_membership_legacy_ids_current",
+      "path": "supabase/candidates/retire_membership_legacy_ids_current.sql",
+      "sha256": "c4599a73ff7a91a6b8cfe6df7bd4db42647861d85cc40d8a2da4a1d2a3b69b3c",
+      "source_group": "followup_migrations",
+      "source_order": 42
+    },
+    {
+      "order": 91,
+      "version": "20260908210605",
+      "migration_name": "canonical_account_directory_person_consistency",
+      "path": "supabase/candidates/canonical_account_directory_person_consistency.sql",
+      "sha256": "6172583382145646d2a7037f1a2ecab99c00c088ff7033faec8ba8e0c03a0294",
+      "source_group": "followup_migrations",
+      "source_order": 43
+    },
+    {
+      "order": 92,
+      "version": "20260908210936",
+      "migration_name": "canonical_link_person_current_church",
+      "path": "supabase/candidates/canonical_link_person_current_church.sql",
+      "sha256": "26539f20ec37581f107248b441d3d94600324ac34e2ba271c932f2bf702143b7",
+      "source_basis": "DEV schema_migrations read-only SQL recovered by root 2026-09-14; root reports restored statements match the source; local hash captured here",
+      "source_group": "followup_migrations",
+      "source_order": 44
+    },
+    {
+      "order": 93,
+      "version": "20260908213101",
+      "migration_name": "canonical_person_membership_writer",
+      "path": "supabase/candidates/canonical_person_membership_writer.sql",
+      "sha256": "e44290d65e3ef31ee679552d7a676428e5d29ee0763872ff4587a49e4077c2a6",
+      "source_group": "followup_migrations",
+      "source_order": 45
+    },
+    {
+      "order": 94,
+      "version": "20260908213850",
+      "migration_name": "canonical_regrouping_membership_people",
+      "path": "supabase/candidates/canonical_regrouping_membership_people.sql",
+      "sha256": "de05b7791599e68153da698a75cf8670808528e4f3678d916b0c694a597e0f7f",
+      "source_group": "followup_migrations",
+      "source_order": 46
+    },
+    {
+      "order": 95,
+      "version": "20260908214237",
+      "migration_name": "canonical_transfer_direct_membership",
+      "path": "supabase/candidates/canonical_transfer_direct_membership.sql",
+      "sha256": "66fa3b07c4a754867f0e5ec968a53e962539d311105157161ace2db30caf436a",
+      "source_group": "followup_migrations",
+      "source_order": 47
+    },
+    {
+      "order": 96,
+      "version": "20260908214606",
+      "migration_name": "canonical_lifecycle_direct_membership",
+      "path": "supabase/candidates/canonical_lifecycle_direct_membership.sql",
+      "sha256": "c7fb4270205e889609b6894e3cc7a5cb1855f6c3499280b67d475e38fe0b5e8b",
+      "source_group": "followup_migrations",
+      "source_order": 48
+    },
+    {
+      "order": 97,
+      "version": "20260908215055",
+      "migration_name": "canonical_projection_trigger_retirement",
+      "path": "supabase/candidates/canonical_projection_trigger_retirement.sql",
+      "sha256": "d633bc6c26ed9059fa35634eef9b9ab390535e72014de7e244ec5094a0642974",
+      "source_group": "followup_migrations",
+      "source_order": 49
+    },
+    {
+      "order": 98,
+      "version": "20260908220607",
+      "migration_name": "move_person_membership_to_group",
+      "path": "supabase/candidates/move_person_membership_to_group.sql",
+      "sha256": "a3198cf00fe6c9537172c598742b3cb3dd156cb72f119f27e8f40bd328b9fe6f",
+      "source_group": "followup_migrations",
+      "source_order": 50
+    },
+    {
+      "order": 99,
+      "version": "20260908221151",
+      "migration_name": "canonical_group_scheduled_end",
+      "path": "supabase/candidates/canonical_group_scheduled_end.sql",
+      "sha256": "53475851f616540e4a3840b78879ca2adf607f76a385bf147569bde243835697",
+      "source_group": "followup_migrations",
+      "source_order": 51
+    },
+    {
+      "order": 100,
+      "version": "20260908221547",
+      "migration_name": "canonical_member_deactivation_period",
+      "path": "supabase/candidates/canonical_member_deactivation_period.sql",
+      "sha256": "4ca0ddc4aef449c1202ffeff946260c188beb33b432e0b789489976d43c170ea",
+      "source_group": "followup_migrations",
+      "source_order": 52
+    },
+    {
+      "order": 101,
+      "version": "20260908222149",
+      "migration_name": "canonical_membership_period_uniqueness",
+      "path": "supabase/candidates/canonical_membership_period_uniqueness.sql",
+      "sha256": "1545bfc177ea34be6b1bca45c2db1c1c08161841647e23164ea41992f04d50d9",
+      "source_group": "followup_migrations",
+      "source_order": 53
+    },
+    {
+      "order": 102,
+      "version": "20260908222957",
+      "migration_name": "canonical_transfer_person_to_church",
+      "path": "supabase/candidates/canonical_transfer_person_to_church.sql",
+      "sha256": "3771a001a4cffcc822d4173f864804cda472701ad743a95673f3de97c2b74ee0",
+      "source_basis": "DEV schema_migrations read-only version/name mapping reported 2026-09-14; local candidate exact-stem match; SQL-body comparison not performed here",
+      "source_group": "followup_migrations",
+      "source_order": 54
+    },
+    {
+      "order": 103,
+      "version": "20260908224109",
+      "migration_name": "anon_public_access_boundary",
+      "path": "supabase/candidates/anon_public_access_boundary.sql",
+      "source_sha256": "e9a8e8b59459554f8f27076bf1f9702c4e7738afbc7be6b018636713eb41be4a",
+      "sha256": "703542358727a875ee305bf20c0eb65f8def9c00b5c66379adfa462b3280b69d",
+      "local_replay_adaptation": {
+        "reason": "The restored baseline already denies anon SELECT on all 32 deny-list tables and has no PUBLIC ACL on them; requiring those grants before an idempotent revoke was incompatible. app_config has no anon/PUBLIC grant but does have RLS and the exact edge_function_base_url-only anon SELECT policy, so its intended anon SELECT grant remains guarded by that policy.",
+        "catalog_evidence": {
+          "deny_list_table_count": 32,
+          "deny_list_anon_select_count": 0,
+          "deny_list_public_acl_count": 0,
+          "app_config_anon_select_before": false,
+          "app_config_public_acl": false,
+          "app_config_rls_enabled": true,
+          "app_config_anon_policy": "Read edge function base url from app_config; SELECT; key = 'edge_function_base_url'",
+          "security_definer_anon_function_count": 22,
+          "target_function_anon_execute_count": 20,
+          "target_function_authenticated_execute_count": 20,
+          "target_function_service_role_execute_count": 20,
+          "anonymous_allowlist_reads_present": true
+        },
+        "postcondition": "Deny-list table and target function anonymous grants are revoked; app_config remains readable only through its verified RLS allowlist; authenticated/service_role table ACLs are not changed."
+      },
+      "source_basis": "DEV schema_migrations read-only version/name mapping reported 2026-09-14; local candidate exact-stem match; SQL-body comparison not performed here",
+      "source_group": "followup_migrations",
+      "source_order": 55
+    },
+    {
+      "order": 104,
+      "version": "20260908225351",
+      "migration_name": "canonical_regrouping_membership_direct",
+      "path": "supabase/candidates/canonical_regrouping_membership_direct.sql",
+      "sha256": "8c335d0cba7ab4234aa9384b8c1992079840fa4fcb2091dc00dd73aef9d3673b",
+      "source_basis": "DEV schema_migrations read-only version/name mapping reported 2026-09-14; local candidate exact-stem match; SQL-body comparison not performed here",
+      "source_group": "followup_migrations",
+      "source_order": 56
+    },
+    {
+      "order": 105,
+      "version": "20260908225409",
+      "migration_name": "canonical_apply_regrouping_memberships",
+      "path": "supabase/candidates/canonical_apply_regrouping_memberships.sql",
+      "sha256": "b8a5b581945ae2f4f2fe5ae14ea3194cb2283ee65d5ae1d46806abfbb7b3746a",
+      "source_basis": "DEV schema_migrations read-only version/name mapping reported 2026-09-14; local candidate exact-stem match; SQL-body comparison not performed here",
+      "source_group": "followup_migrations",
+      "source_order": 57
+    },
+    {
+      "path": "supabase/candidates/account_erasure_shared_media_handoff.sql",
+      "sha256": "605a45ee92f57ddc0009562233ebc2c0b2ad9fa7621b38bdf6845486fcbf0e94",
+      "source_group": "post_42_shared_media",
+      "order": 106
+    },
+    {
+      "path": "supabase/candidates/canonical_lifecycle_dev_snapshot_20260914.sql",
+      "source_sha256": "130a07bcf013e568b6a3cc850788bbfe3408a0db6762bcfdd862fb65787c35be",
+      "sha256": "79d78a2956d0f2dfc2141e3c0f7b7eb976cb944fc8830547a48e8c296e63da53",
+      "source_group": "dev_exact_function_snapshot",
+      "source_basis": "DEV pg_get_functiondef read-only snapshot provided 2026-09-14; replaces two lifecycle functions without direct member_directory references",
+      "local_replay_adaptation": {
+        "reason": "pg_get_functiondef returned each exact DEV function body without a trailing SQL statement terminator. Semicolons were added after each returned function definition; no function body, signature, search_path, or security mode was changed."
+      },
+      "order": 107
+    },
+    {
+      "path": "supabase/candidates/canonical_account_erasure_prepare_dev_snapshot_20260914.sql",
+      "sha256": "341b6bcbf1beb39bc5d215f8899ab2524c8eac4ec510907d87b04076832ce99b",
+      "source_group": "dev_exact_function_snapshot",
+      "source_basis": "DEV pg_get_functiondef read-only snapshot retrieved 2026-09-14; retains shared-media handoff behavior without direct member_directory reference",
+      "order": 108
+    },
+    {
+      "path": "supabase/candidates/identity_retirement_drop_only_20260914.sql",
+      "sha256": "5c01be34630c1733298ed9773a2ad6cbe70bce2a2a59930e9f2f2c738a07902f",
+      "source_group": "identity_retirement_drop_only",
+      "source_basis": "Drops identity mirror tables/context functions without reinstalling outdated replacement bodies",
+      "order": 109
+    },
+    {
+      "order": 110,
+      "version": "20260908225530",
+      "migration_name": "retire_member_directory",
+      "path": "supabase/candidates/retire_member_directory.sql",
+      "sha256": "609ff01e43732f9325f2173a821f3d4448c45107e0083335d993d782f8bea455",
+      "source_basis": "DEV schema_migrations read-only version/name mapping reported 2026-09-14; local candidate exact-stem match; SQL-body comparison not performed here",
+      "source_group": "final_member_directory_retirement",
+      "source_order": 58
+    },
+    {
+      "order": 111,
+      "path": "supabase/candidates/account_erasure_private_media.sql",
+      "sha256": "b12d4d9d2556c17ea89002426dd9c931abac51936c62aa168bbddfdce61afcd8",
+      "dev_action": "already applied before this turn"
+    },
+    {
+      "order": 112,
+      "path": "supabase/candidates/canonical_private_media_erasure.sql",
+      "sha256": "8383632579308613690f05c9eba9be5eeb8c7ec4fcc9791c4472b9979c6963e3",
+      "dev_action": "applied to DEV this turn"
+    },
+    {
+      "order": 113,
+      "path": "supabase/candidates/canonical_profile_sync_snapshot_20260922.sql",
+      "sha256": "55571fe59bd36feaf775e2426306c43cc772d04e7ad444b48328ceddedbe0a9f",
+      "dev_action": "local snapshot only; already matches DEV"
+    },
+    {
+      "order": 114,
+      "path": "supabase/candidates/canonical_profile_nested_identity.sql",
+      "sha256": "7e6db445a898d2de2045bd8f7a546325bee26546d9b732da195dc24e06353139",
+      "dev_action": "applied to DEV this turn"
+    },
+    {
+      "order": 115,
+      "path": "supabase/candidates/membership_group_context_complete.sql",
+      "sha256": "9712599b74550655e793d770158652128460d4ccd56b2a90d2d5d674413e40de",
+      "dev_action": "applied to DEV this turn"
+    },
+    {
+      "order": 116,
+      "path": "supabase/candidates/dev_public_acl_local_snapshot_20260922.sql",
+      "sha256": "835d4336b9dbdb717a2847b864b265459f96f30df5748e8a3f418660ba8c0e72",
+      "dev_action": "local ACL parity only; exact snapshot already read from DEV"
+    },
+    {
+      "order": 117,
+      "path": "supabase/candidates/dev_local_owners_columns_snapshot_20260922.sql",
+      "sha256": "54a500da730b1b6b1782ceb77156a0da7d38223995b87a5883b7442d44b71471",
+      "dev_action": "local parity only; exact DEV function/table owners and column ACL snapshot"
+    },
+    {
+      "order": 118,
+      "version": "20260925145354",
+      "migration_name": "notification_prayer_entry_dedup",
+      "path": "supabase/migrations/20260925145354_notification_prayer_entry_dedup.sql",
+      "sha256": "80d45ac2086881c9988a4c1b0d4a2a7068d46b95b0f40e687038b9cfa6da2a42",
+      "source_group": "post_20260922_notification_migrations",
+      "scope": "local_replay_only"
+    },
+    {
+      "order": 119,
+      "version": "20260925145438",
+      "migration_name": "dev_notification_scheduler",
+      "path": "supabase/migrations/20260925145438_dev_notification_scheduler.sql",
+      "sha256": "8049b2f79188ca183efec58ef99331c383e2a774cf1774c610de4e99a19455f4",
+      "source_group": "post_20260922_notification_migrations",
+      "scope": "local_replay_only"
+    },
+    {
+      "order": 120,
+      "version": "20260925145532",
+      "migration_name": "notification_webhook_rpc_privilege",
+      "path": "supabase/migrations/20260925145532_notification_webhook_rpc_privilege.sql",
+      "sha256": "7db52707ac55797bfe70ddf43c17a668cc701015f5d13b1ae0ddd3e1ae11fe8f",
+      "source_group": "post_20260922_notification_migrations",
+      "scope": "local_replay_only"
+    }
+  ]
+}

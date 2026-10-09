@@ -1,11 +1,38 @@
+import 'dart:async';
+import 'package:go_router/go_router.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import '../../../firebase_options.dart';
+import 'package:grace_note/core/config/native_firebase_options.dart';
 import 'package:grace_note/features/home/presentation/screens/notice_list_screen.dart';
-import 'package:grace_note/core/services/web_push_runtime.dart';
+import 'package:grace_note/core/services/push_notification_routing.dart';
+import 'package:grace_note/core/services/push_token_registration.dart';
+
+@visibleForTesting
+bool isPushPermissionGranted(AuthorizationStatus status) {
+  return status == AuthorizationStatus.authorized ||
+      status == AuthorizationStatus.provisional;
+}
+
+/// APNs registration is asynchronous after iOS grants notification permission.
+/// FCM must not request its token until Apple has supplied the APNs token.
+@visibleForTesting
+Future<bool> waitForApplePushToken({
+  required Future<String?> Function() readToken,
+  Future<void> Function(Duration)? wait,
+  int attempts = 8,
+}) async {
+  final sleep = wait ?? Future<void>.delayed;
+  for (var attempt = 0; attempt < attempts; attempt++) {
+    if ((await readToken())?.isNotEmpty == true) return true;
+    if (attempt + 1 < attempts) {
+      await sleep(const Duration(milliseconds: 500));
+    }
+  }
+  return false;
+}
 
 /// Push 알림 서비스
 /// - Firebase 초기화
@@ -18,11 +45,18 @@ class PushNotificationService {
   factory PushNotificationService() => _instance;
   PushNotificationService._internal();
 
-  static const String _vapidKey =
-      'BKs48C2r24xErHWw892q9JK7IQbBY4fkcI_yEPSpZVWNR10iOz5sdCrYOVT1s0WJs2JgnDwQ-yrVM4Q2WaDUOvo';
-
   bool _initialized = false;
+  bool _tokenRegistrationEnabled = false;
+  final _tokenRegistration = PushTokenRegistration();
   String? _currentToken;
+  String? _currentUserId;
+  StreamSubscription<String>? _tokenRefreshSubscription;
+  late final PushNotificationTapQueue _tapQueue = PushNotificationTapQueue(
+    isReady: () =>
+        navigatorKey?.currentState != null &&
+        navigatorKey?.currentContext != null,
+    onNavigate: _navigateToNotificationDestination,
+  );
 
   /// 글로벌 Navigator Key (main.dart에서 설정)
   static GlobalKey<NavigatorState>? navigatorKey;
@@ -32,23 +66,32 @@ class PushNotificationService {
 
   /// 서비스 초기화 (앱 시작 시 1회 호출)
   Future<void> initialize() async {
-    if (!kIsWeb || _initialized) return;
+    if (_initialized || kIsWeb) return;
 
     try {
       // 1. Firebase 초기화
       await Firebase.initializeApp(
-        options: DefaultFirebaseOptions.currentPlatform,
+        options: defaultTargetPlatform == TargetPlatform.iOS
+            ? NativeFirebaseOptions.ios
+            : null,
       );
       debugPrint('PushNotificationService: Firebase initialized');
 
-      // 2. Service Worker 등록
-      await _registerServiceWorker();
-
-      // 3. 포그라운드 메시지 리스너 설정
+      // 2. 포그라운드 메시지 리스너 설정
       FirebaseMessaging.onMessage.listen(_handleForegroundMessage);
 
-      // 4. Service Worker 메시지 리스너 (알림 클릭 딥링크)
-      _listenForNotificationClicks();
+      // 3. Android/iOS 알림 탭 이동
+      FirebaseMessaging.onMessageOpenedApp.listen((message) {
+        _dispatchDeepLink(message.data['link']);
+      });
+      try {
+        final initialMessage =
+            await FirebaseMessaging.instance.getInitialMessage();
+        _dispatchDeepLink(initialMessage?.data['link']);
+      } catch (e) {
+        // 초기 메시지를 읽지 못해도 포그라운드/백그라운드 리스너는 유지합니다.
+        debugPrint('PushNotificationService: Initial message read error: $e');
+      }
 
       _initialized = true;
       debugPrint('PushNotificationService: Initialized successfully');
@@ -59,9 +102,9 @@ class PushNotificationService {
 
   /// 알림 권한 요청 + 토큰 저장 (로그인 후 호출)
   /// - 권한이 이미 허용된 경우에도 최신 토큰을 항상 저장
-  ///   (Service Worker 업데이트 후 토큰이 갱신돼도 DB에 반영되도록)
+  ///   (OS 또는 Firebase가 토큰을 갱신해도 DB에 반영되도록)
   Future<bool> requestPermissionAndSaveToken() async {
-    if (!kIsWeb || !_initialized) return false;
+    if (!_initialized || kIsWeb) return false;
 
     try {
       // 1. 알림 권한 요청 (이미 허용된 경우 팝업 없이 바로 통과)
@@ -72,23 +115,35 @@ class PushNotificationService {
         provisional: false,
       );
 
-      if (settings.authorizationStatus == AuthorizationStatus.authorized ||
-          settings.authorizationStatus == AuthorizationStatus.provisional) {
+      if (isPushPermissionGranted(settings.authorizationStatus)) {
         debugPrint('PushNotificationService: Permission granted');
 
-        // 2. FCM 토큰 획득 (Service Worker 업데이트 후 새 토큰이 발급됐을 수 있음)
-        final token =
-            await FirebaseMessaging.instance.getToken(vapidKey: _vapidKey);
+        // iOS may grant permission before APNs has registered this device.
+        // Firebase iOS SDK requires an APNs token before requesting FCM token.
+        if (defaultTargetPlatform == TargetPlatform.iOS &&
+            !await waitForApplePushToken(
+              readToken: FirebaseMessaging.instance.getAPNSToken,
+            )) {
+          debugPrint('PushNotificationService: APNs token not ready yet');
+          return false;
+        }
+
+        // 2. FCM 토큰 획득
+        _tokenRegistrationEnabled = true;
+        _tokenRegistration.enable();
+        final token = await FirebaseMessaging.instance.getToken();
         if (token != null) {
           _currentToken = token;
-          debugPrint(
-              'PushNotificationService: Token acquired (${token.substring(0, 20)}...)');
+          debugPrint('PushNotificationService: Token acquired');
 
           // 3. Supabase에 토큰 저장 (항상 upsert → 배포 후 토큰 갱신 대응)
-          await _saveTokenToSupabase(token);
+          if (!await _saveTokenToSupabase(token)) return false;
 
           // 4. 토큰 갱신 리스너 (런타임 중 FCM이 토큰을 교체하는 경우 대응)
-          FirebaseMessaging.instance.onTokenRefresh.listen((newToken) {
+          await _tokenRefreshSubscription?.cancel();
+          _tokenRefreshSubscription =
+              FirebaseMessaging.instance.onTokenRefresh.listen((newToken) {
+            if (!_tokenRegistrationEnabled) return;
             _currentToken = newToken;
             debugPrint(
                 'PushNotificationService: Token refreshed, updating DB...');
@@ -107,18 +162,25 @@ class PushNotificationService {
   }
 
   /// FCM 토큰을 Supabase에 저장
-  Future<void> _saveTokenToSupabase(String token) async {
+  Future<bool> _saveTokenToSupabase(String token) => _tokenRegistration.run(
+        (isCurrent) => _persistTokenToSupabase(token, isCurrent),
+      );
+
+  Future<bool> _persistTokenToSupabase(
+    String token,
+    bool Function() isCurrent,
+  ) async {
     try {
+      if (!_tokenRegistrationEnabled || !isCurrent()) return false;
       final userId = Supabase.instance.client.auth.currentUser?.id;
       if (userId == null) {
         debugPrint(
             'PushNotificationService: No user logged in, skipping token save');
-        return;
+        return false;
       }
+      _currentUserId = userId;
 
-      // 브라우저 정보
-      final userAgent = getBrowserUserAgent();
-      final deviceInfo = _parseDeviceInfo(userAgent);
+      final deviceInfo = 'native:${defaultTargetPlatform.name}';
 
       // 같은 토큰이 다른 사용자에게 등록되어 있으면 삭제 (기기 전환 대응)
       await Supabase.instance.client
@@ -126,6 +188,11 @@ class PushNotificationService {
           .delete()
           .eq('token', token)
           .neq('user_id', userId);
+
+      if (!isCurrent() ||
+          Supabase.instance.client.auth.currentUser?.id != userId) {
+        return false;
+      }
 
       await Supabase.instance.client.from('fcm_tokens').upsert(
         {
@@ -137,119 +204,115 @@ class PushNotificationService {
         onConflict: 'user_id,token',
       );
       debugPrint('PushNotificationService: Token saved to Supabase');
+      return true;
     } catch (e) {
       debugPrint('PushNotificationService: Failed to save token: $e');
+      return false;
     }
   }
 
   /// 로그아웃 시 토큰 제거
   Future<void> removeToken() async {
+    // In-flight refresh callbacks must not re-register the token while the
+    // logout cleanup is running.
+    _tokenRegistrationEnabled = false;
+    // Stop refresh callbacks even if removing the server registration fails.
+    await _tokenRefreshSubscription?.cancel();
+    _tokenRefreshSubscription = null;
+    await _tokenRegistration.disableAndDrain();
+
+    final token = _currentToken;
+    final userId =
+        _currentUserId ?? Supabase.instance.client.auth.currentUser?.id;
     try {
-      final userId = Supabase.instance.client.auth.currentUser?.id;
-      if (userId != null && _currentToken != null) {
+      if (userId != null && token != null) {
         await Supabase.instance.client
             .from('fcm_tokens')
             .delete()
             .eq('user_id', userId)
-            .eq('token', _currentToken!);
+            .eq('token', token);
         debugPrint('PushNotificationService: Token removed');
       }
-      _currentToken = null;
     } catch (e) {
       debugPrint('PushNotificationService: Failed to remove token: $e');
+    } finally {
+      _currentToken = null;
+      _currentUserId = null;
     }
-  }
 
-  /// Service Worker 등록
-  Future<void> _registerServiceWorker() async {
+    // Remove the device registration as well. This prevents a later login on
+    // the same device from inheriting the old FCM registration. It is best
+    // effort because Firebase may not have been initialized in an offline
+    // logout or in a test environment.
     try {
-      await registerBrowserServiceWorker('/firebase-messaging-sw.js');
-      debugPrint('PushNotificationService: Service worker registered');
+      if (Firebase.apps.isNotEmpty) {
+        await FirebaseMessaging.instance.deleteToken();
+      }
     } catch (e) {
-      debugPrint('PushNotificationService: SW registration error: $e');
+      debugPrint('PushNotificationService: Failed to delete local token: $e');
     }
   }
 
-  /// 포그라운드 메시지 핸들러 (data-only messages)
+  /// 포그라운드 메시지 핸들러
   void _handleForegroundMessage(RemoteMessage message) {
     debugPrint('PushNotificationService: Foreground message received');
 
-    // data-only 메시지에서 title/body 추출
     final data = message.data;
-    final title = data['title'] ?? message.notification?.title ?? 'Grace Note';
+    final title = data['title'] ?? message.notification?.title ?? '그루';
     final body = data['body'] ?? message.notification?.body ?? '';
-
-    if (title.isNotEmpty) {
-      try {
-        showBrowserNotification(
-          title,
-          body: body,
-          icon: '/icons/Icon-192.png',
-        );
-      } catch (e) {
-        debugPrint('PushNotificationService: Notification display error: $e');
-      }
+    final context = navigatorKey?.currentContext;
+    if (context != null && title.isNotEmpty) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
+        content: Text('$title\n$body'),
+        action: SnackBarAction(
+          label: '보기',
+          onPressed: () => _dispatchDeepLink(data['link']),
+        ),
+      ));
     }
   }
 
-  /// Service Worker에서 알림 클릭 메시지 수신
-  void _listenForNotificationClicks() {
-    try {
-      listenForBrowserServiceWorkerMessages((link) {
-        debugPrint(
-            'PushNotificationService: Deep link from notification: $link');
-        _handleDeepLink(link);
-      });
-      debugPrint('PushNotificationService: SW message listener registered');
-    } catch (e) {
-      debugPrint('PushNotificationService: SW message listener error: $e');
-    }
-  }
-
-  /// 앱 시작 시 URL의 deeplink 쿼리 파라미터 확인 (새 창으로 열린 경우)
+  /// 앱 라우터 연결 뒤 대기 중인 네이티브 알림 탭을 처리한다.
   void checkInitialDeepLink() {
-    try {
-      final uri = Uri.parse(getBrowserLocationHref());
-      final deeplink = uri.queryParameters['deeplink'];
-      if (deeplink != null && deeplink.isNotEmpty) {
-        debugPrint('PushNotificationService: Initial deep link: $deeplink');
-        // URL에서 deeplink 파라미터 제거
-        replaceBrowserHistoryUrl('/');
-        // 앱 로딩 완료 후 네비게이션
-        Future.delayed(const Duration(milliseconds: 800), () {
-          _handleDeepLink(deeplink);
-        });
-      }
-    } catch (e) {
-      debugPrint('PushNotificationService: Initial deep link check error: $e');
+    _flushQueuedNotificationTap();
+  }
+
+  void _dispatchDeepLink(String? link) {
+    _tapQueue.dispatch(link);
+    if (_tapQueue.hasPending) _flushQueuedNotificationTap();
+  }
+
+  void _flushQueuedNotificationTap() {
+    _tapQueue.flush();
+    if (_tapQueue.hasPending) {
+      // The first post-frame callback can run before the router navigator has
+      // attached. Give it one more frame before treating the tap as failed.
+      Future<void>.delayed(const Duration(milliseconds: 250), _tapQueue.flush);
     }
   }
 
   /// 딥링크 경로에 따라 화면 이동
-  void _handleDeepLink(String link) {
+  bool _navigateToNotificationDestination(
+      PushNotificationDestination destination) {
     final nav = navigatorKey?.currentState;
-    if (nav == null) {
+    final context = navigatorKey?.currentContext;
+    if (nav == null || context == null) {
       debugPrint('PushNotificationService: Navigator not available yet');
-      return;
+      return false;
     }
 
-    if (link.contains('notices')) {
-      nav.push(MaterialPageRoute(builder: (_) => const NoticeListScreen()));
+    try {
+      switch (destination.kind) {
+        case PushNotificationDestinationKind.router:
+          GoRouter.of(context).go(destination.location);
+          return true;
+        case PushNotificationDestinationKind.notices:
+          nav.push(MaterialPageRoute(builder: (_) => const NoticeListScreen()));
+          return true;
+      }
+    } catch (e) {
+      debugPrint('PushNotificationService: Deep link navigation error: $e');
+      return false;
     }
-    // 필요 시 다른 딥링크 경로 추가
-  }
-
-  /// User-Agent에서 간단한 디바이스 정보 추출
-  String _parseDeviceInfo(String userAgent) {
-    if (userAgent.contains('iPhone') || userAgent.contains('iPad')) {
-      return 'iOS Safari';
-    } else if (userAgent.contains('Android')) {
-      return 'Android Chrome';
-    } else if (userAgent.contains('Mac')) {
-      return 'macOS';
-    } else if (userAgent.contains('Windows')) {
-      return 'Windows';
-    }
-    return 'Web Browser';
   }
 }

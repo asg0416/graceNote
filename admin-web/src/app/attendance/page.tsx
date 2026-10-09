@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Modal } from '@/components/Modal';
+import { dialog } from '@/components/DialogProvider';
 import { SeasonBadge } from '@/components/SeasonBadge';
 import {
     addSnapshotMember,
@@ -59,14 +60,19 @@ import {
     type SeasonPlanDirectoryMember,
     type SeasonPlanGroup,
 } from '@/lib/attendanceSeasonRoster';
+import {
+    PERSON_DEPARTMENT_DIRECTORY_DETAIL_SELECT,
+    type CanonicalDirectoryRow,
+} from '@/lib/personDepartmentDirectoryDetail';
 import * as XLSX from 'xlsx';
 
 type AttendanceDirectoryMember = {
     id: string;
+    membership_id?: string | null;
+    legacy_member_directory_id?: string | null;
     full_name?: string | null;
     group_id?: string | null;
     group_name?: string | null;
-    group_member_id?: string | null;
     person_id?: string | null;
     phase2_membership_source?: string | null;
     role_in_group?: string | null;
@@ -75,14 +81,22 @@ type AttendanceDirectoryMember = {
     children_info?: string | null;
     starts_at?: string | null;
     ends_at?: string | null;
+    membership_status?: string | null;
     is_active?: boolean | null;
     [key: string]: unknown;
+};
+
+type AttendanceRosterIdentityMember = AttendanceRosterMember & {
+    legacyMemberDirectoryId?: string | null;
+    membershipId?: string | null;
 };
 
 type AttendanceDashboardItem = {
     id: string;
     snapshotMemberId?: string | null;
     personId?: string | null;
+    legacyMemberDirectoryId?: string | null;
+    membershipId?: string | null;
     groupId?: string | null;
     name: string;
     department: string;
@@ -125,40 +139,10 @@ type ExportAttendancePerson = {
     weeks: Map<string, AttendanceRosterSnapshotMember>;
 };
 
-type Phase2AttendanceMembership = {
-    person_id: string | null;
-    role: string | null;
-    status?: string | null;
-    legacy_member_directory_id: string | null;
-    legacy_group_member_id: string | null;
-    starts_at?: string | null;
-    ends_at?: string | null;
-    groups?: {
-        id?: string | null;
-        name?: string | null;
-        active_from?: string | null;
-        ended_at?: string | null;
-    } | null;
-};
-
 const SUBMISSION_CONFLICT_KEEP_ADMIN_REASON = 'admin attendance dashboard keep admin over submitted attendance';
 
 const toDateOnly = (value?: string | null) => (
     value ? value.slice(0, 10) : null
-);
-
-const maxDateText = (...values: Array<string | null | undefined>) => (
-    values
-        .map(toDateOnly)
-        .filter((value): value is string => Boolean(value))
-        .sort((a, b) => b.localeCompare(a))[0] || null
-);
-
-const minDateText = (...values: Array<string | null | undefined>) => (
-    values
-        .map(toDateOnly)
-        .filter((value): value is string => Boolean(value))
-        .sort((a, b) => a.localeCompare(b))[0] || null
 );
 
 const isGroupActiveOnWeek = (group: AttendanceGroupRow, weekDate: string) => {
@@ -329,6 +313,27 @@ const createSeasonGroupPeriodResolver = async (
 const toDateKey = (value?: string | null) => value?.slice(0, 10) || '';
 const getRecordGroupId = (row: { group_id?: string | null; recorded_group_id?: string | null }) =>
     row.recorded_group_id || row.group_id || null;
+const getAttendanceIdentityKey = (row: Pick<AttendanceRow, 'directory_member_id' | 'membership_id'>) => (
+    row.directory_member_id || row.membership_id || null
+);
+const getAttendancePersonGroupKey = (
+    groupId: string | null | undefined,
+    personId: string | null | undefined
+) => `${groupId || '미편성'}::${personId || 'unknown'}`;
+
+const getAttendanceRosterIdentityKey = (
+    row: AttendanceRow,
+    roster: readonly AttendanceRosterMember[]
+) => {
+    const recordGroupId = getRecordGroupId(row);
+    const rosterMember = row.person_id
+        ? roster.find((member) => (
+            member.personId === row.person_id &&
+            (recordGroupId ? member.groupId === recordGroupId : !member.groupId)
+        ))
+        : undefined;
+    return rosterMember?.directoryMemberId || getAttendanceIdentityKey(row);
+};
 
 type AttendanceStatusRow = {
     status?: string | null;
@@ -405,6 +410,7 @@ type WeeklyTrendDatum = {
 type InsightPersonReport = {
     id: string;
     directoryMemberId?: string | null;
+    membershipId?: string | null;
     full_name: string;
     group_name: string;
     presentWeekIds: Set<string>;
@@ -413,6 +419,10 @@ type InsightPersonReport = {
     presentCount: number;
     consecutiveAbsences: boolean;
     totalWeeks: number;
+};
+
+type InsightReportMember = AttendanceRosterSnapshotMember & {
+    membershipId?: string | null;
 };
 
 type InsightGroupRanking = {
@@ -464,75 +474,113 @@ const buildQueryError = (label: string, error: unknown) => {
     return new Error(`${label}: ${parts.join(' / ') || 'unknown error'}`);
 };
 
+const normalizeAttendanceIdentity = (value: unknown): string | null => {
+    const text = value == null ? '' : String(value).trim();
+    return text.length > 0 ? text : null;
+};
+
+const mapCanonicalAttendanceDirectoryMember = (
+    row: CanonicalDirectoryRow
+): AttendanceDirectoryMember | null => {
+    const membershipId = normalizeAttendanceIdentity(row.membership_id);
+    const legacyMemberDirectoryId = normalizeAttendanceIdentity(row.legacy_member_directory_id);
+    const personId = normalizeAttendanceIdentity(row.person_id);
+    const id = legacyMemberDirectoryId || membershipId;
+    if (!id || !personId) return null;
+
+    const membershipState = normalizeAttendanceIdentity(row.membership_state);
+    return {
+        ...row,
+        id,
+        membership_id: membershipId,
+        legacy_member_directory_id: legacyMemberDirectoryId,
+        person_id: personId,
+        full_name: row.display_name ?? row.full_name ?? '이름 없음',
+        group_id: normalizeAttendanceIdentity(row.group_id),
+        group_name: row.group_name ?? null,
+        role_in_group: row.role_in_group ?? row.role ?? 'member',
+        membership_status: membershipState || normalizeAttendanceIdentity(row.status) || 'active',
+        starts_at: row.starts_at ?? null,
+        ends_at: row.ends_at ?? null,
+        is_active: row.is_active ?? membershipState === 'current',
+        phase2_membership_source: 'person_department_directory_read',
+    };
+};
+
+const isAttendanceMemberInPeriod = (
+    member: AttendanceDirectoryMember,
+    weekDate: string
+) => {
+    const week = toDateOnly(weekDate);
+    if (!week) return false;
+
+    const starts = toDateOnly(member.starts_at);
+    const ends = toDateOnly(member.ends_at);
+    return (!starts || starts <= week) && (!ends || ends >= week);
+};
+
+const attendanceMembershipStateRank = (
+    member: Pick<AttendanceDirectoryMember, 'membership_status'>
+) => {
+    switch (member.membership_status) {
+        case 'current':
+            return 0;
+        case 'scheduled':
+            return 1;
+        case 'dormant':
+            return 2;
+        case 'ended':
+            return 3;
+        default:
+            return 4;
+    }
+};
+
+const selectCanonicalAttendanceMember = (
+    candidates: readonly AttendanceDirectoryMember[],
+    weekDate: string,
+    preferredGroupId?: string | null,
+): AttendanceDirectoryMember | null => {
+    const groupCandidates = preferredGroupId !== undefined
+        ? candidates.filter((candidate) => candidate.group_id === preferredGroupId)
+        : [];
+    const pool = groupCandidates.length > 0 ? groupCandidates : [...candidates];
+
+    return [...pool].sort((left, right) => {
+        const leftInPeriod = isAttendanceMemberInPeriod(left, weekDate);
+        const rightInPeriod = isAttendanceMemberInPeriod(right, weekDate);
+        if (leftInPeriod !== rightInPeriod) return leftInPeriod ? -1 : 1;
+
+        const stateDiff = attendanceMembershipStateRank(left) - attendanceMembershipStateRank(right);
+        if (stateDiff !== 0) return stateDiff;
+
+        const leftStarts = toDateOnly(left.starts_at) || '';
+        const rightStarts = toDateOnly(right.starts_at) || '';
+        if (leftStarts !== rightStarts) return rightStarts.localeCompare(leftStarts);
+
+        const leftUpdated = String(left.updated_at || left.created_at || '');
+        const rightUpdated = String(right.updated_at || right.created_at || '');
+        if (leftUpdated !== rightUpdated) return rightUpdated.localeCompare(leftUpdated);
+
+        return left.id.localeCompare(right.id);
+    })[0] || null;
+};
+
 const fetchMembershipRoster = async (
     departmentId: string
 ): Promise<AttendanceDirectoryMember[]> => {
-    try {
-        const membershipQuery = supabase
-            .from('memberships')
-            .select(`
-                person_id,
-                role,
-                status,
-                legacy_member_directory_id,
-                legacy_group_member_id,
-                starts_at,
-                ends_at,
-                groups!group_id(id, name, active_from, ended_at)
-            `)
-            .eq('department_id', departmentId)
-            .not('legacy_member_directory_id', 'is', null);
+    const { data, error } = await supabase
+        .from('person_department_directory_read')
+        .select(PERSON_DEPARTMENT_DIRECTORY_DETAIL_SELECT)
+        .eq('department_id', departmentId)
+        .in('membership_state', ['current', 'scheduled'])
+        .order('full_name', { ascending: true });
 
-        const { data: memberships, error: membershipError } = await membershipQuery;
+    if (error) throw buildQueryError('canonical attendance roster query failed', error);
 
-        if (membershipError) throw buildQueryError('memberships roster query failed', membershipError);
-        if (!memberships || memberships.length === 0) return [];
-
-        const typedMemberships = memberships as Phase2AttendanceMembership[];
-        const directoryIds = Array.from(new Set(
-            typedMemberships
-                .map((membership) => membership.legacy_member_directory_id)
-                .filter(Boolean)
-        ));
-
-        if (directoryIds.length === 0) return [];
-
-        const { data: directoryRows, error: directoryError } = await supabase
-            .from('member_directory')
-            .select('*')
-            .in('id', directoryIds)
-            .eq('is_active', true);
-
-        if (directoryError) throw buildQueryError('member_directory roster query failed', directoryError);
-
-        const directoryById = new Map<string, AttendanceDirectoryMember>(
-            ((directoryRows || []) as AttendanceDirectoryMember[]).map((directory) => [directory.id, directory])
-        );
-
-        return typedMemberships
-            .reduce<AttendanceDirectoryMember[]>((roster, membership) => {
-                if (!membership.legacy_member_directory_id) return roster;
-                const directory = directoryById.get(membership.legacy_member_directory_id);
-                if (!directory) return roster;
-
-                roster.push({
-                    ...directory,
-                    group_id: membership.groups?.id || directory.group_id,
-                    group_name: membership.groups?.name || directory.group_name,
-                    role_in_group: membership.role || directory.role_in_group,
-                    group_member_id: membership.legacy_group_member_id,
-                    person_id: membership.person_id,
-                    membership_status: membership.status,
-                    starts_at: maxDateText(membership.starts_at, membership.groups?.active_from) || membership.starts_at,
-                    ends_at: minDateText(membership.ends_at, membership.groups?.ended_at) || membership.ends_at || membership.groups?.ended_at,
-                    phase2_membership_source: 'memberships'
-                });
-                return roster;
-            }, []);
-    } catch (error) {
-        console.warn('Attendance Phase 2 roster read failed. Falling back to legacy member_directory.', error);
-        return [];
-    }
+    return ((data || []) as CanonicalDirectoryRow[])
+        .map(mapCanonicalAttendanceDirectoryMember)
+        .filter((member): member is AttendanceDirectoryMember => Boolean(member));
 };
 
 type AttendanceSeasonContext = {
@@ -615,36 +663,6 @@ const fetchSeasonPlanRoster = async (
             .map((assignment) => assignment.person_id)
             .filter((id): id is string => Boolean(id))
     ));
-    const directoryRowsById = new Map<string, AttendanceDirectoryMember>();
-
-    if (directoryIds.length > 0) {
-        const { data: directoryRows, error: directoryError } = await supabase
-            .from('member_directory')
-            .select('*')
-            .in('id', directoryIds);
-
-        if (directoryError) throw buildQueryError('attendance season roster directory lookup failed', directoryError);
-        ((directoryRows || []) as AttendanceDirectoryMember[]).forEach((row) => {
-            directoryRowsById.set(row.id, row);
-        });
-    }
-
-    if (personIds.length > 0) {
-        const { data: personDirectoryRows, error: personDirectoryError } = await supabase
-            .from('member_directory')
-            .select('*')
-            .eq('department_id', departmentId)
-            .in('person_id', personIds)
-            .order('is_active', { ascending: false });
-
-        if (personDirectoryError) throw buildQueryError('attendance season roster person directory lookup failed', personDirectoryError);
-        ((personDirectoryRows || []) as AttendanceDirectoryMember[]).forEach((row) => {
-            if (!directoryRowsById.has(row.id)) {
-                directoryRowsById.set(row.id, row);
-            }
-        });
-    }
-
     const seasonPlanGroups: SeasonPlanGroup[] = ((planGroups || []) as RegroupingPlanGroupRow[]).map((group) => ({
         id: group.id,
         sourceGroupId: group.source_group_id || null,
@@ -654,6 +672,46 @@ const fetchSeasonPlanRoster = async (
         planStatus: group.plan_status || null,
         sortOrder: group.sort_order ?? null,
     }));
+    const sourceGroupIdByPlanGroupId = new Map(
+        seasonPlanGroups.map((group) => [group.id, group.sourceGroupId || null])
+    );
+
+    const canonicalRowsByLegacyId = new Map<string, AttendanceDirectoryMember[]>();
+    const canonicalRowsByPersonId = new Map<string, AttendanceDirectoryMember[]>();
+    const canonicalLookupIds = directoryIds.length > 0 || personIds.length > 0;
+
+    if (canonicalLookupIds) {
+        const { data: canonicalRows, error: canonicalRowsError } = await supabase
+            .from('person_department_directory_read')
+            .select(PERSON_DEPARTMENT_DIRECTORY_DETAIL_SELECT)
+            .eq('department_id', departmentId);
+
+        if (canonicalRowsError) {
+            throw buildQueryError('attendance season roster canonical directory lookup failed', canonicalRowsError);
+        }
+
+        ((canonicalRows || []) as CanonicalDirectoryRow[])
+            .map(mapCanonicalAttendanceDirectoryMember)
+            .filter((member): member is AttendanceDirectoryMember => Boolean(member))
+            .forEach((member) => {
+                const legacyId = member.legacy_member_directory_id;
+                if (legacyId) {
+                    canonicalRowsByLegacyId.set(legacyId, [
+                        ...(canonicalRowsByLegacyId.get(legacyId) || []),
+                        member,
+                    ]);
+                }
+
+                const personId = member.person_id;
+                if (personId) {
+                    canonicalRowsByPersonId.set(personId, [
+                        ...(canonicalRowsByPersonId.get(personId) || []),
+                        member,
+                    ]);
+                }
+            });
+    }
+
     const seasonAssignments: SeasonPlanAssignment[] = typedAssignments.map((assignment) => ({
         id: assignment.id,
         planGroupId: assignment.plan_group_id || null,
@@ -664,13 +722,41 @@ const fetchSeasonPlanRoster = async (
         endsWeekDate: assignment.ends_week_date || null,
         sortOrder: assignment.sort_order ?? null,
     }));
+    // Resolve each assignment against its explicit canonical membership row.
+    // Building one assignment at a time keeps two canonical memberships for
+    // the same person in different groups distinct when no legacy id exists.
+    const rosterByGroupPerson = new Map<string, AttendanceDirectoryMember>();
+    typedAssignments.forEach((assignment, index) => {
+        const preferredGroupId = assignment.plan_group_id
+            ? sourceGroupIdByPlanGroupId.get(assignment.plan_group_id) || null
+            : null;
+        const legacyId = assignment.source_member_directory_id;
+        const personId = assignment.person_id;
+        const legacyRow = legacyId
+            ? selectCanonicalAttendanceMember(canonicalRowsByLegacyId.get(legacyId) || [], weekDate, preferredGroupId)
+            : null;
+        const personRow = personId
+            ? selectCanonicalAttendanceMember(canonicalRowsByPersonId.get(personId) || [], weekDate, preferredGroupId)
+            : null;
+        const sourceRow = legacyRow || personRow;
+        if (!sourceRow) return;
 
-    return buildSeasonPlanAttendanceRoster({
-        weekDate,
-        planGroups: seasonPlanGroups,
-        assignments: seasonAssignments,
-        directoryMembers: Array.from(directoryRowsById.values()) as SeasonPlanDirectoryMember[],
-    }) as AttendanceDirectoryMember[];
+        const assignmentRoster = buildSeasonPlanAttendanceRoster({
+            weekDate,
+            planGroups: seasonPlanGroups,
+            assignments: [seasonAssignments[index]],
+            directoryMembers: [sourceRow as SeasonPlanDirectoryMember],
+        }) as AttendanceDirectoryMember[];
+        assignmentRoster.forEach((member) => {
+            const key = `${member.group_id || member.group_name || '미편성'}::${member.person_id}`;
+            const previous = rosterByGroupPerson.get(key);
+            if (!previous || (previous.role_in_group !== 'leader' && member.role_in_group === 'leader')) {
+                rosterByGroupPerson.set(key, member);
+            }
+        });
+    });
+
+    return Array.from(rosterByGroupPerson.values());
 };
 
 const fetchAttendanceSeasonContext = async (
@@ -713,39 +799,34 @@ const fetchAttendanceSeasonContext = async (
 const fetchAttendanceRoster = async (
     departmentId: string
 ): Promise<AttendanceDirectoryMember[]> => {
-    const phase2Roster = await fetchMembershipRoster(departmentId);
-    if (phase2Roster.length > 0) return phase2Roster;
-
-    const { data, error } = await supabase
-        .from('member_directory')
-        .select('*')
-        .eq('department_id', departmentId)
-        .eq('is_active', true);
-
-    if (error) throw buildQueryError('legacy attendance roster query failed', error);
-    return (data || []) as AttendanceDirectoryMember[];
+    return fetchMembershipRoster(departmentId);
 };
 
 const toAttendanceRosterMembers = (
     roster: AttendanceDirectoryMember[]
-): AttendanceRosterMember[] => {
-    const byGroupPerson = new Map<string, AttendanceRosterMember>();
+): AttendanceRosterIdentityMember[] => {
+    const byGroupPerson = new Map<string, AttendanceRosterIdentityMember>();
 
     roster
         .filter((member) => member.person_id && member.id)
         .forEach((member) => {
-            const rosterMember: AttendanceRosterMember = {
-            directoryMemberId: member.id,
-            personId: String(member.person_id),
-            fullName: member.full_name || '이름 없음',
-            groupId: member.group_id || null,
-            groupName: member.group_name || null,
-            role: member.role_in_group || null,
-            spouseName: member.spouse_name || null,
-            familyName: member.family_name || null,
-            startsAt: member.starts_at || null,
-            endsAt: member.ends_at || null,
-            status: String(member.membership_status || (member.is_active === false ? 'inactive' : 'active')),
+            const rosterMember: AttendanceRosterIdentityMember = {
+                // This remains the stable UI/metrics key for compatibility.
+                // For canonical-only memberships it is membership_id; it is
+                // never written back as legacy_member_directory_id.
+                directoryMemberId: member.id,
+                personId: String(member.person_id),
+                fullName: member.full_name || '이름 없음',
+                groupId: member.group_id || null,
+                groupName: member.group_name || null,
+                role: member.role_in_group || null,
+                spouseName: member.spouse_name || null,
+                familyName: member.family_name || null,
+                startsAt: member.starts_at || null,
+                endsAt: member.ends_at || null,
+                status: String(member.membership_status || (member.is_active === false ? 'inactive' : 'active')),
+                legacyMemberDirectoryId: member.legacy_member_directory_id || null,
+                membershipId: member.membership_id || null,
             };
             const key = `${rosterMember.groupId || rosterMember.groupName || '미편성'}::${rosterMember.personId}`;
             const previous = byGroupPerson.get(key);
@@ -756,11 +837,23 @@ const toAttendanceRosterMembers = (
 
             const previousRoleRank = previous.role === 'leader' ? 0 : 1;
             const nextRoleRank = rosterMember.role === 'leader' ? 0 : 1;
+            const previousStateRank = attendanceMembershipStateRank({
+                membership_status: previous.status,
+            });
+            const nextStateRank = attendanceMembershipStateRank({
+                membership_status: rosterMember.status,
+            });
             const shouldReplace = (
-                nextRoleRank < previousRoleRank ||
+                nextStateRank < previousStateRank ||
                 (
-                    nextRoleRank === previousRoleRank &&
-                    (rosterMember.startsAt || '') > (previous.startsAt || '')
+                    nextStateRank === previousStateRank &&
+                    (
+                        nextRoleRank < previousRoleRank ||
+                        (
+                            nextRoleRank === previousRoleRank &&
+                            (rosterMember.startsAt || '') > (previous.startsAt || '')
+                        )
+                    )
                 )
             );
             if (shouldReplace) {
@@ -770,6 +863,14 @@ const toAttendanceRosterMembers = (
 
     return Array.from(byGroupPerson.values());
 };
+
+const getRosterLegacyMemberDirectoryId = (member: AttendanceRosterMember) => (
+    (member as AttendanceRosterIdentityMember).legacyMemberDirectoryId || null
+);
+
+const getRosterMembershipId = (member: AttendanceRosterMember) => (
+    (member as AttendanceRosterIdentityMember).membershipId || null
+);
 
 const getAttendanceItemFamilyKey = (item: AttendanceDashboardItem) => {
     if (item.familyName) return `family:${item.familyName}`;
@@ -801,14 +902,26 @@ const applyAttendanceRowsToSnapshotMembers = (
     snapshotMembers: AttendanceRosterSnapshotMember[],
     attendanceRows: AttendanceRow[]
 ) => {
-    const attendanceByDirectoryId = new Map(
-        attendanceRows.map((row) => [row.directory_member_id, row])
-    );
+    const attendanceByIdentity = new Map<string, AttendanceRow>();
+    const attendanceByPersonGroup = new Map<string, AttendanceRow>();
+    attendanceRows.forEach((row) => {
+        const identityKey = getAttendanceIdentityKey(row);
+        if (identityKey) attendanceByIdentity.set(identityKey, row);
+
+        const groupId = getRecordGroupId(row);
+        if (row.person_id) {
+            attendanceByPersonGroup.set(getAttendancePersonGroupKey(groupId, row.person_id), row);
+        }
+    });
 
     return snapshotMembers.map((member) => {
-        const attendance = member.legacyMemberDirectoryId
-            ? attendanceByDirectoryId.get(member.legacyMemberDirectoryId)
-            : undefined;
+        // Snapshot display fields remain immutable here. Attendance status
+        // can be hydrated by its opaque legacy key, canonical membership key,
+        // or the persisted person/recorded-group pair for canonical-only rows.
+        const attendance = (member.legacyMemberDirectoryId
+            ? attendanceByIdentity.get(member.legacyMemberDirectoryId)
+            : undefined)
+            || attendanceByPersonGroup.get(getAttendancePersonGroupKey(member.groupId, member.personId));
 
         return {
             ...member,
@@ -1273,7 +1386,7 @@ export default function AttendancePage() {
                         if (trendWeekIds.length > 0 && trendGroupIds.length > 0) {
                             const { data: trendAttendanceRows, error: trendAttendanceError } = await supabase
                                 .from('attendance')
-                                .select('week_id, directory_member_id, status, group_id, recorded_group_id')
+                                .select('week_id, directory_member_id, membership_id, person_id, status, group_id, recorded_group_id')
                                 .in('week_id', trendWeekIds)
                                 .in('group_id', trendGroupIds);
 
@@ -1296,11 +1409,13 @@ export default function AttendancePage() {
                                     weekDate: w.week_date,
                                     roster: weekRosterMembers,
                                     attendance: (attendanceRowsByWeekId.get(w.id) || [])
-                                        .filter((row) => row.directory_member_id)
-                                        .map((row) => ({
-                                            directoryMemberId: String(row.directory_member_id),
-                                            status: row.status,
-                                        })),
+                                        .map((row) => {
+                                            const identityKey = getAttendanceRosterIdentityKey(row, weekRosterMembers);
+                                            return identityKey
+                                                ? { directoryMemberId: identityKey, status: row.status }
+                                                : null;
+                                        })
+                                        .filter((row): row is { directoryMemberId: string; status: string | null | undefined } => Boolean(row)),
                                     noMeetingDates: monthNoMeetingDateSet,
                                 });
 
@@ -1476,18 +1591,35 @@ export default function AttendancePage() {
             if (latestAttendanceRequestKey.current !== requestKey) return;
             const rosterMembers = toAttendanceRosterMembers(rosterForAttendance);
             const linkedAttendanceRecords = linkedAttendanceRows
-                .filter((row) => row.directory_member_id)
-                .map((row) => ({
-                    directoryMemberId: String(row.directory_member_id),
-                    status: row.status,
-                }));
+                .map((row) => {
+                    const identityKey = getAttendanceRosterIdentityKey(row, rosterMembers);
+                    return identityKey
+                        ? { directoryMemberId: identityKey, status: row.status }
+                        : null;
+                })
+                .filter((row): row is { directoryMemberId: string; status: string | null | undefined } => Boolean(row));
             const rawSnapshotMemberById = new Map(
                 snapshotMembers.map((member) => [member.id, member])
             );
-            const submittedAttendanceByDirectoryId = new Map(
+            const submittedAttendanceByIdentity = new Map(
                 linkedAttendanceRows
-                    .filter((row) => row.directory_member_id)
-                    .map((row) => [row.directory_member_id, normalizeSubmittedAttendanceStatus(row.status)])
+                    .map((row) => {
+                        const identityKey = getAttendanceIdentityKey(row);
+                        return identityKey
+                            ? [identityKey, normalizeSubmittedAttendanceStatus(row.status)] as const
+                            : null;
+                    })
+                    .filter((entry): entry is readonly [string, SnapshotAttendanceStatus | null] => Boolean(entry))
+            );
+            const submittedAttendanceByPersonGroup = new Map(
+                linkedAttendanceRows
+                    .map((row) => {
+                        const groupId = getRecordGroupId(row);
+                        return row.person_id && groupId
+                            ? [getAttendancePersonGroupKey(groupId, row.person_id), normalizeSubmittedAttendanceStatus(row.status)] as const
+                            : null;
+                    })
+                    .filter((entry): entry is readonly [string, SnapshotAttendanceStatus | null] => Boolean(entry))
             );
             const metrics = calculateWeekAttendanceMetrics({
                 weekDate: selectedWeek.week_date,
@@ -1662,16 +1794,34 @@ export default function AttendancePage() {
                 ])
             );
             const attendanceStatusByDirectoryGroup = new Map<string, SnapshotAttendanceStatus>();
+            const attendanceStatusByPersonGroup = new Map<string, SnapshotAttendanceStatus>();
             const submittedStatusByDirectoryGroup = new Map<string, SnapshotAttendanceStatus>();
             linkedAttendanceRows.forEach((row) => {
-                if (!row.directory_member_id) return;
+                const identityKey = getAttendanceIdentityKey(row);
                 const groupId = row.recorded_group_id || row.group_id || null;
                 const status = normalizeSubmittedAttendanceStatus(row.status);
                 if (!status) return;
-                const key = `${row.directory_member_id}::${groupId || '미편성'}`;
-                attendanceStatusByDirectoryGroup.set(key, status);
-                submittedStatusByDirectoryGroup.set(key, status);
+                if (identityKey) {
+                    const key = `${identityKey}::${groupId || '미편성'}`;
+                    attendanceStatusByDirectoryGroup.set(key, status);
+                    submittedStatusByDirectoryGroup.set(key, status);
+                }
+                if (row.person_id) {
+                    const personGroupKey = getAttendancePersonGroupKey(groupId, row.person_id);
+                    attendanceStatusByPersonGroup.set(personGroupKey, status);
+                }
             });
+            const getSubmittedStatusForSnapshotMember = (
+                member: AttendanceRosterSnapshotMember
+            ) => (
+                (member.legacyMemberDirectoryId
+                    ? submittedAttendanceByIdentity.get(member.legacyMemberDirectoryId) || null
+                    : null)
+                || submittedAttendanceByPersonGroup.get(
+                    getAttendancePersonGroupKey(member.groupId, member.personId)
+                )
+                || null
+            );
 
             const finalMerged = sortAttendanceItemsForDisplay(
                 [
@@ -1681,13 +1831,13 @@ export default function AttendancePage() {
                         );
                         const groupKey = `${member.directoryMemberId}::${member.groupId || '미편성'}`;
                         const submittedStatus = submittedStatusByDirectoryGroup.get(groupKey)
-                            || (snapshotMember?.legacyMemberDirectoryId
-                                ? submittedAttendanceByDirectoryId.get(snapshotMember.legacyMemberDirectoryId) || null
-                                : null);
+                            || attendanceStatusByPersonGroup.get(getAttendancePersonGroupKey(member.groupId, member.personId))
+                            || (snapshotMember ? getSubmittedStatusForSnapshotMember(snapshotMember) : null);
                         const rawSnapshotStatus = snapshotMember
                             ? rawSnapshotMemberById.get(snapshotMember.id)?.attendanceStatus || 'unknown'
                             : 'unknown';
                         const status = attendanceStatusByDirectoryGroup.get(groupKey)
+                            || attendanceStatusByPersonGroup.get(getAttendancePersonGroupKey(member.groupId, member.personId))
                             || 'absent';
                         const isSubmittedConflictResolved = snapshotMember?.reason === SUBMISSION_CONFLICT_KEEP_ADMIN_REASON;
                         const hasAdminDecision = hasAdminSnapshotDecision(snapshotMember);
@@ -1699,16 +1849,25 @@ export default function AttendancePage() {
                             rawSnapshotStatus !== 'unknown' &&
                             rawSnapshotStatus !== submittedStatus
                         );
+                        // Keep the selected week's snapshot label when a
+                        // live canonical person row has since changed. The
+                        // roster still supplies identity and period scope;
+                        // snapshot history supplies the historical display.
+                        const displayName = snapshotMember?.displayName || member.fullName || '이름 없음';
+                        const displayGroupName = snapshotMember?.groupName || member.groupName || '미편성';
+                        const displayRole = snapshotMember?.role || member.role || 'member';
 
                         return {
                             id: member.directoryMemberId,
                             snapshotMemberId: snapshotMember?.id || null,
                             personId: member.personId,
+                            legacyMemberDirectoryId: getRosterLegacyMemberDirectoryId(member),
+                            membershipId: getRosterMembershipId(member),
                             groupId: member.groupId || null,
-                            name: member.fullName || '이름 없음',
+                            name: displayName,
                             department: selectedDepartmentName,
-                            group: member.groupName || '미편성',
-                            role: member.role || 'member',
+                            group: displayGroupName,
+                            role: displayRole,
                             status,
                             updatedAt: null,
                             spouseName: member.spouseName || null,
@@ -1725,10 +1884,7 @@ export default function AttendancePage() {
                     .filter((member) => (
                         (
                             member.included ||
-                            Boolean(
-                                member.legacyMemberDirectoryId &&
-                                submittedAttendanceByDirectoryId.has(member.legacyMemberDirectoryId)
-                            )
+                            Boolean(getSubmittedStatusForSnapshotMember(member))
                         ) && (
                             !member.groupId ||
                             groupActiveById.get(member.groupId) ||
@@ -1740,9 +1896,7 @@ export default function AttendancePage() {
                     .filter((member) => !(member.groupName && activeTargetGroupPersonKeysByName.has(`${member.groupName}::${member.personId}`)))
                     .map((member) => {
                         const familySort = familySortByPersonId.get(member.personId);
-                        const submittedStatus = member.legacyMemberDirectoryId
-                            ? submittedAttendanceByDirectoryId.get(member.legacyMemberDirectoryId) || null
-                            : null;
+                        const submittedStatus = getSubmittedStatusForSnapshotMember(member);
                         const rawSnapshotStatus = rawSnapshotMemberById.get(member.id)?.attendanceStatus || 'unknown';
                         const isExcludedButSubmitted = member.included === false && Boolean(submittedStatus);
                         const isSubmittedConflictResolved = member.reason === SUBMISSION_CONFLICT_KEEP_ADMIN_REASON;
@@ -1937,7 +2091,7 @@ export default function AttendancePage() {
             setAttendanceSnapshotVersion((value) => value + 1);
         } catch (err) {
             console.error('Snapshot status update error:', err);
-            alert(err instanceof Error ? err.message : '출석 상태 수정 중 오류가 발생했습니다.');
+            await dialog.alert(err instanceof Error ? err.message : '출석 상태 수정 중 오류가 발생했습니다.');
             await fetchAttendance();
         } finally {
             setSnapshotEditLoadingId(null);
@@ -1945,7 +2099,7 @@ export default function AttendancePage() {
     };
 
     const excludeSnapshotMember = async (snapshotMemberId: string, name: string) => {
-        if (!confirm(`${name} 성도를 이 주차 출석 대상에서 제외할까요? 성도 명부에서는 삭제되지 않습니다.`)) {
+        if (!(await dialog.confirm(`${name} 성도를 이 주차 출석 대상에서 제외할까요? 성도 명부에서는 삭제되지 않습니다.`, { destructive: true }))) {
             return;
         }
 
@@ -1961,7 +2115,7 @@ export default function AttendancePage() {
             await fetchAttendance();
         } catch (err) {
             console.error('Snapshot exclude error:', err);
-            alert(err instanceof Error ? err.message : '출석 대상 제외 중 오류가 발생했습니다.');
+            await dialog.alert(err instanceof Error ? err.message : '출석 대상 제외 중 오류가 발생했습니다.');
         } finally {
             setSnapshotEditLoadingId(null);
         }
@@ -1989,7 +2143,7 @@ export default function AttendancePage() {
             await fetchAttendance();
         } catch (err) {
             console.error('Snapshot restore submitted member error:', err);
-            alert(err instanceof Error ? err.message : '조장 제출값 적용 중 오류가 발생했습니다.');
+            await dialog.alert(err instanceof Error ? err.message : '조장 제출값 적용 중 오류가 발생했습니다.');
         } finally {
             setSnapshotEditLoadingId(null);
         }
@@ -2001,7 +2155,7 @@ export default function AttendancePage() {
     ) => {
         const targets = members.filter((member) => member.snapshotMemberId && member.submittedStatus);
         if (targets.length === 0) return;
-        if (!confirm(`${groupName} 조의 조장 제출 출석부를 관리자 확정값으로 적용할까요?`)) return;
+        if (!(await dialog.confirm(`${groupName} 조의 조장 제출 출석부를 관리자 확정값으로 적용할까요?`))) return;
 
         const loadingKey = `group-submission:${groupName}`;
         try {
@@ -2032,7 +2186,7 @@ export default function AttendancePage() {
             await fetchAttendance();
         } catch (err) {
             console.error('Apply group submitted statuses error:', err);
-            alert(err instanceof Error ? err.message : '조장 제출 출석부 적용 중 오류가 발생했습니다.');
+            await dialog.alert(err instanceof Error ? err.message : '조장 제출 출석부 적용 중 오류가 발생했습니다.');
         } finally {
             setSnapshotEditLoadingId(null);
         }
@@ -2049,10 +2203,10 @@ export default function AttendancePage() {
             .filter((member) => member.included !== false)
             .filter((member) => member.hasSubmissionConflict && member.snapshotMemberId);
         if (excludedSubmittedTargets.length === 0 && keepAdminTargets.length === 0) {
-            alert('병합할 조장 제출 변경사항이 없습니다.');
+            await dialog.alert('병합할 조장 제출 변경사항이 없습니다.');
             return;
         }
-        if (!confirm(`${groupName} 조에서 조장이 제출한 새 인원은 추가하고, 기존 관리자 수정값은 유지할까요?`)) return;
+        if (!(await dialog.confirm(`${groupName} 조에서 조장이 제출한 새 인원은 추가하고, 기존 관리자 수정값은 유지할까요?`))) return;
 
         const loadingKey = `group-submission:${groupName}`;
         try {
@@ -2088,7 +2242,7 @@ export default function AttendancePage() {
             await fetchAttendance();
         } catch (err) {
             console.error('Merge group submitted statuses error:', err);
-            alert(err instanceof Error ? err.message : '조장 제출 출석부 병합 중 오류가 발생했습니다.');
+            await dialog.alert(err instanceof Error ? err.message : '조장 제출 출석부 병합 중 오류가 발생했습니다.');
         } finally {
             setSnapshotEditLoadingId(null);
         }
@@ -2096,14 +2250,14 @@ export default function AttendancePage() {
 
     const getSubmissionConflictKey = (groupName: string) => `${selectedWeekId}:${groupName}`;
 
-    const keepAdminAttendanceForGroup = (groupName: string) => {
+    const keepAdminAttendanceForGroup = async (groupName: string) => {
         const targets = attendanceData
             .filter((member) => member.group === groupName)
             .filter((member) => member.hasSubmissionConflict)
             .filter((member) => member.snapshotMemberId);
 
         if (targets.length === 0) return;
-        if (!confirm(`${groupName} 조는 현재 관리자 화면을 확정하고 조장 제출본을 무시할까요?`)) return;
+        if (!(await dialog.confirm(`${groupName} 조는 현재 관리자 화면을 확정하고 조장 제출본을 무시할까요?`))) return;
 
         const loadingKey = `group-submission:${groupName}`;
         const persistKeepAdminChoice = async () => {
@@ -2140,13 +2294,13 @@ export default function AttendancePage() {
                 await fetchAttendance();
             } catch (err) {
                 console.error('Keep admin attendance conflict resolution error:', err);
-                alert(err instanceof Error ? err.message : '관리자 화면 유지 처리 중 오류가 발생했습니다.');
+                await dialog.alert(err instanceof Error ? err.message : '관리자 화면 유지 처리 중 오류가 발생했습니다.');
             } finally {
                 setSnapshotEditLoadingId(null);
             }
         };
 
-        void persistKeepAdminChoice();
+        await persistKeepAdminChoice();
     };
 
     const refreshAttendanceDashboard = async () => {
@@ -2160,7 +2314,12 @@ export default function AttendancePage() {
         const selectedWeek = weeks.find((week) => week.id === selectedWeekId) as WeekRow | undefined;
         if (!selectedWeek) return;
 
-        const reason = window.prompt('모임없는 날 사유를 입력하세요.', '모임 없음');
+        const reason = await dialog.prompt('모임없는 날 사유를 입력하세요.', {
+            defaultValue: '모임 없음',
+            title: '모임없는 날 지정',
+            inputLabel: '사유',
+            required: true,
+        });
         if (reason === null) return;
 
         try {
@@ -2181,7 +2340,7 @@ export default function AttendancePage() {
             await refreshAttendanceDashboard();
         } catch (err) {
             console.error('No meeting day set error:', err);
-            alert(err instanceof Error ? err.message : '모임없는 날 지정 중 오류가 발생했습니다.');
+            await dialog.alert(err instanceof Error ? err.message : '모임없는 날 지정 중 오류가 발생했습니다.');
         } finally {
             setIsNoMeetingMutationLoading(false);
         }
@@ -2192,7 +2351,7 @@ export default function AttendancePage() {
 
         const selectedWeek = weeks.find((week) => week.id === selectedWeekId) as WeekRow | undefined;
         if (!selectedWeek) return;
-        if (!confirm('이 주차의 모임없는 날 지정을 취소할까요?')) return;
+        if (!(await dialog.confirm('이 주차의 모임없는 날 지정을 취소할까요?', { destructive: true }))) return;
 
         try {
             setIsNoMeetingMutationLoading(true);
@@ -2207,7 +2366,7 @@ export default function AttendancePage() {
             await refreshAttendanceDashboard();
         } catch (err) {
             console.error('No meeting day cancel error:', err);
-            alert(err instanceof Error ? err.message : '모임없는 날 지정 취소 중 오류가 발생했습니다.');
+            await dialog.alert(err instanceof Error ? err.message : '모임없는 날 지정 취소 중 오류가 발생했습니다.');
         } finally {
             setIsNoMeetingMutationLoading(false);
         }
@@ -2216,21 +2375,30 @@ export default function AttendancePage() {
     const toggleSnapshotMemberAttendance = async (member: AttendanceDashboardItem) => {
         const nextStatus: SnapshotAttendanceStatus = member.status === 'present' || member.status === 'late' ? 'absent' : 'present';
         if (!member.snapshotMemberId) {
-            if (!selectedWeekId || !member.personId || !member.groupId) return;
+            if (
+                !selectedWeekId ||
+                !member.personId ||
+                !member.groupId ||
+                (!member.legacyMemberDirectoryId && !member.membershipId)
+            ) {
+                await dialog.alert('출석 기록을 저장할 수 없습니다. 주차·성도(person)·기록 조(recorded group) 정보가 확정되지 않았습니다.');
+                return;
+            }
             try {
                 setSnapshotEditLoadingId(`attendance:${member.id}`);
                 const { error } = await supabase
                     .from('attendance')
                     .upsert({
                         week_id: selectedWeekId,
-                        directory_member_id: member.id,
+                        directory_member_id: member.legacyMemberDirectoryId || null,
+                        membership_id: member.membershipId || null,
                         group_id: member.groupId,
                         recorded_group_id: member.groupId,
                         person_id: member.personId,
                         status: nextStatus,
                         updated_at: new Date().toISOString(),
                     }, {
-                        onConflict: 'week_id,directory_member_id,group_id',
+                        onConflict: 'week_id,person_id,recorded_group_id',
                     });
 
                 if (error) throw error;
@@ -2246,7 +2414,7 @@ export default function AttendancePage() {
                 setAttendanceSnapshotVersion((value) => value + 1);
             } catch (err) {
                 console.error('Attendance direct update error:', err);
-                alert(err instanceof Error ? err.message : '출석 상태 수정 중 오류가 발생했습니다.');
+                await dialog.alert(err instanceof Error ? err.message : '출석 상태 수정 중 오류가 발생했습니다.');
                 await fetchAttendance();
             } finally {
                 setSnapshotEditLoadingId(null);
@@ -2331,13 +2499,13 @@ export default function AttendancePage() {
             await fetchAttendance();
         } catch (err) {
             console.error('Snapshot add member error:', err);
-            alert(err instanceof Error ? err.message : '출석 대상 추가 중 오류가 발생했습니다.');
+            await dialog.alert(err instanceof Error ? err.message : '출석 대상 추가 중 오류가 발생했습니다.');
         }
     };
 
     const loadGroupRoster = async (groupId: string, groupName: string) => {
         if (!currentSnapshotId) return;
-        if (!confirm(`${groupName} 현재 조명단을 이 주차 snapshot에 불러올까요?`)) return;
+        if (!(await dialog.confirm(`${groupName} 현재 조명단을 이 주차 snapshot에 불러올까요?`))) return;
 
         try {
             const count = await loadGroupRosterIntoSnapshot(
@@ -2347,16 +2515,16 @@ export default function AttendancePage() {
             );
             setAttendanceSnapshotVersion((value) => value + 1);
             await fetchAttendance();
-            alert(`${count}명의 조명단을 snapshot에 반영했습니다.`);
+            await dialog.alert(`${count}명의 조명단을 snapshot에 반영했습니다.`);
         } catch (err) {
             console.error('Load group roster error:', err);
-            alert(err instanceof Error ? err.message : '조명단 불러오기 중 오류가 발생했습니다.');
+            await dialog.alert(err instanceof Error ? err.message : '조명단 불러오기 중 오류가 발생했습니다.');
         }
     };
 
     const loadMissingGroupRosters = async () => {
         if (!currentSnapshotId) return;
-        if (!confirm('이 주차에 출석 대상이 비어 있는 조들의 현재 조명단을 한 번에 불러올까요?')) return;
+        if (!(await dialog.confirm('이 주차에 출석 대상이 비어 있는 조들의 현재 조명단을 한 번에 불러올까요?'))) return;
 
         try {
             const count = await loadMissingGroupRostersIntoSnapshot(
@@ -2365,10 +2533,10 @@ export default function AttendancePage() {
             );
             setAttendanceSnapshotVersion((value) => value + 1);
             await fetchAttendance();
-            alert(`${count}명의 미제출 조명단을 snapshot에 반영했습니다.`);
+            await dialog.alert(`${count}명의 미제출 조명단을 snapshot에 반영했습니다.`);
         } catch (err) {
             console.error('Load missing group rosters error:', err);
-            alert(err instanceof Error ? err.message : '미제출 조명단 불러오기 중 오류가 발생했습니다.');
+            await dialog.alert(err instanceof Error ? err.message : '미제출 조명단 불러오기 중 오류가 발생했습니다.');
         }
     };
 
@@ -2494,7 +2662,7 @@ export default function AttendancePage() {
 
                 const { data: attendanceRows, error: attendanceRowsError } = await supabase
                     .from('attendance')
-                    .select('week_id, group_id, recorded_group_id, directory_member_id, status')
+                    .select('week_id, group_id, recorded_group_id, directory_member_id, membership_id, person_id, status')
                     .in('week_id', periodWeekIds);
                 if (attendanceRowsError) throw buildQueryError('attendance insight attendance rows query failed', attendanceRowsError);
 
@@ -2569,11 +2737,14 @@ export default function AttendancePage() {
                     });
             });
 
-            const ensurePersonReport = (member: AttendanceRosterSnapshotMember) => {
+            const ensurePersonReport = (member: InsightReportMember) => {
                 const existing = reportByPerson.get(member.personId);
                 if (existing) {
                     if (!existing.directoryMemberId && member.legacyMemberDirectoryId) {
                         existing.directoryMemberId = member.legacyMemberDirectoryId;
+                    }
+                    if (!existing.membershipId && member.membershipId) {
+                        existing.membershipId = member.membershipId;
                     }
                     if (existing.group_name === '조 없음' && member.groupName) {
                         existing.group_name = member.groupName;
@@ -2584,6 +2755,7 @@ export default function AttendancePage() {
                 const report: InsightPersonReport = {
                     id: member.personId,
                     directoryMemberId: member.legacyMemberDirectoryId,
+                    membershipId: member.membershipId || null,
                     full_name: member.displayName || '이름 없음',
                     group_name: member.groupName || '조 없음',
                     presentWeekIds: new Set<string>(),
@@ -2612,9 +2784,10 @@ export default function AttendancePage() {
 
                 attendanceRowsForWeek.forEach((row) => {
                     if (row.status !== 'present' && row.status !== 'late') return;
-                    const personId = row.directory_member_id
-                        ? directoryToPersonId.get(row.directory_member_id)
-                        : row.person_id || null;
+                    const personId = row.person_id
+                        || (row.directory_member_id ? directoryToPersonId.get(row.directory_member_id) : null)
+                        || (row.membership_id ? directoryToPersonId.get(row.membership_id) : null)
+                        || null;
                     if (!personId || !activePersonIds.has(personId)) return;
 
                     presentPersonIds.add(personId);
@@ -2645,10 +2818,11 @@ export default function AttendancePage() {
                     const displayMember = membersForPerson[0];
                     const report = ensurePersonReport({
                         personId: displayMember.personId,
-                        legacyMemberDirectoryId: displayMember.directoryMemberId,
+                        legacyMemberDirectoryId: getRosterLegacyMemberDirectoryId(displayMember),
+                        membershipId: getRosterMembershipId(displayMember),
                         displayName: displayMember.fullName,
                         groupName: displayMember.groupName || '조 없음',
-                    } as AttendanceRosterSnapshotMember);
+                    } as InsightReportMember);
                     report.totalWeekIds.add(week.id);
                     if (presentPersonIds.has(displayMember.personId)) {
                         report.presentWeekIds.add(week.id);
@@ -2931,13 +3105,13 @@ export default function AttendancePage() {
             const endStr = `${submissionRiskEndYear}-${submissionRiskEndMonth.toString().padStart(2, '0')}-${lastDay.toString().padStart(2, '0')}`;
 
             if (new Date(startStr) > new Date(endStr)) {
-                alert('시작 기간이 종료 기간보다 늦습니다.');
+                await dialog.alert('시작 기간이 종료 기간보다 늦습니다.');
                 return;
             }
 
             const reportGroups = await buildSubmissionRiskGroupsForRange(startStr, endStr);
             if (reportGroups.length === 0) {
-                alert('선택한 기간에 제출 누락 조가 없습니다.');
+                await dialog.alert('선택한 기간에 제출 누락 조가 없습니다.');
                 return;
             }
 
@@ -2969,7 +3143,7 @@ export default function AttendancePage() {
             setIsSubmissionRiskExportModalOpen(false);
         } catch (err) {
             console.error('Submission risk export error:', err);
-            alert('출석 제출 점검 현황을 생성하지 못했습니다.');
+            await dialog.alert('출석 제출 점검 현황을 생성하지 못했습니다.');
         } finally {
             setIsSubmissionRiskExportLoading(false);
         }
@@ -2993,7 +3167,7 @@ export default function AttendancePage() {
                 .order('week_date', { ascending: true });
 
             if (!rangeWeeks || rangeWeeks.length === 0) {
-                alert('해당 기간에 등록된 주차 정보가 없습니다.');
+                await dialog.alert('해당 기간에 등록된 주차 정보가 없습니다.');
                 return;
             }
 
@@ -3059,7 +3233,7 @@ export default function AttendancePage() {
                         id: `${week.id}:${member.groupId || member.groupName || 'unassigned'}:${member.personId}`,
                         snapshotId: '',
                         personId: member.personId,
-                        legacyMemberDirectoryId: member.directoryMemberId,
+                        legacyMemberDirectoryId: getRosterLegacyMemberDirectoryId(member),
                         displayName: member.fullName,
                         groupId: member.groupId || null,
                         groupName: member.groupName || '조 없음',
@@ -3145,7 +3319,7 @@ export default function AttendancePage() {
                 });
 
             if (exportPeople.length === 0) {
-                alert('해당 기간에 추출할 출석 대상 snapshot이 없습니다.');
+                await dialog.alert('해당 기간에 추출할 출석 대상 snapshot이 없습니다.');
                 return;
             }
 
@@ -3249,14 +3423,14 @@ export default function AttendancePage() {
                             className="md:self-end"
                         />
 
-                        <div className="inline-flex rounded-2xl border border-indigo-100 bg-indigo-50/70 p-1 shadow-sm dark:border-indigo-500/20 dark:bg-indigo-500/10">
+                        <div className="inline-flex rounded-2xl border border-slate-200 bg-slate-50 p-1 shadow-sm dark:border-slate-800 dark:bg-slate-900/60">
                             <button
                                 type="button"
                                 onClick={() => setAttendanceView('weekly')}
                                 className={cn(
                                     "rounded-xl px-5 py-2.5 text-xs font-black transition-all",
                                     attendanceView === 'weekly'
-                                        ? "bg-white text-indigo-700 shadow-sm dark:bg-slate-950 dark:text-indigo-200"
+                                        ? "bg-[var(--groo-seed-bg-brand-weak)] text-[var(--groo-seed-fg-brand-contrast)] shadow-sm ring-1 ring-[var(--groo-seed-stroke-brand-weak)]"
                                         : "text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
                                 )}
                             >
@@ -3268,7 +3442,7 @@ export default function AttendancePage() {
                                 className={cn(
                                     "rounded-xl px-5 py-2.5 text-xs font-black transition-all",
                                     attendanceView === 'insights'
-                                        ? "bg-white text-indigo-700 shadow-sm dark:bg-slate-950 dark:text-indigo-200"
+                                        ? "bg-[var(--groo-seed-bg-brand-weak)] text-[var(--groo-seed-fg-brand-contrast)] shadow-sm ring-1 ring-[var(--groo-seed-stroke-brand-weak)]"
                                         : "text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
                                 )}
                             >
@@ -3288,11 +3462,11 @@ export default function AttendancePage() {
                             <select
                                 value={selectedChurchId}
                                 onChange={(e) => setSelectedChurchId(e.target.value)}
-                                className="w-full pl-10 pr-10 py-2.5 bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-700/50 rounded-2xl font-bold text-xs text-slate-700 dark:text-slate-200 outline-none focus:ring-2 focus:ring-indigo-500/20 transition-all appearance-none cursor-pointer"
+                                className="w-full pl-10 pr-10 py-2.5 bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-700/50 rounded-2xl font-bold text-xs text-slate-700 dark:text-slate-200 outline-none focus:ring-2 focus:ring-[var(--groo-seed-stroke-brand-weak)] transition-all appearance-none cursor-pointer"
                             >
                                 {churches.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
                             </select>
-                            <ChurchIcon className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 group-focus-within:text-indigo-500 transition-colors" />
+                            <ChurchIcon className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 group-focus-within:text-[var(--groo-seed-fg-brand-contrast)] transition-colors" />
                             <ChevronDown className="absolute right-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
                         </div>
                     )}
@@ -3301,11 +3475,11 @@ export default function AttendancePage() {
                         <select
                             value={selectedDeptId}
                             onChange={(e) => setSelectedDeptId(e.target.value)}
-                            className="w-full pl-10 pr-10 py-2.5 bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-700/50 rounded-2xl font-bold text-xs text-slate-700 dark:text-slate-200 outline-none focus:ring-2 focus:ring-indigo-500/20 transition-all appearance-none cursor-pointer"
+                            className="w-full pl-10 pr-10 py-2.5 bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-700/50 rounded-2xl font-bold text-xs text-slate-700 dark:text-slate-200 outline-none focus:ring-2 focus:ring-[var(--groo-seed-stroke-brand-weak)] transition-all appearance-none cursor-pointer"
                         >
                             {departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
                         </select>
-                        <Layers className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 group-focus-within:text-indigo-500 transition-colors" />
+                        <Layers className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 group-focus-within:text-[var(--groo-seed-fg-brand-contrast)] transition-colors" />
                         <ChevronDown className="absolute right-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
                     </div>
 
@@ -3316,11 +3490,11 @@ export default function AttendancePage() {
                             <select
                                 value={selectedYear}
                                 onChange={(e) => setSelectedYear(parseInt(e.target.value))}
-                                className="w-full pl-10 pr-10 py-2.5 bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-700/50 rounded-2xl font-bold text-xs text-slate-700 dark:text-slate-200 outline-none focus:ring-2 focus:ring-indigo-500/20 transition-all appearance-none cursor-pointer"
+                                className="w-full pl-10 pr-10 py-2.5 bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-700/50 rounded-2xl font-bold text-xs text-slate-700 dark:text-slate-200 outline-none focus:ring-2 focus:ring-[var(--groo-seed-stroke-brand-weak)] transition-all appearance-none cursor-pointer"
                             >
                                 {[2024, 2025, 2026].map(y => <option key={y} value={y}>{y}년</option>)}
                             </select>
-                            <CalendarDays className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 group-focus-within:text-indigo-500 transition-colors" />
+                            <CalendarDays className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 group-focus-within:text-[var(--groo-seed-fg-brand-contrast)] transition-colors" />
                             <ChevronDown className="absolute right-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
                         </div>
 
@@ -3328,11 +3502,11 @@ export default function AttendancePage() {
                             <select
                                 value={selectedMonth}
                                 onChange={(e) => setSelectedMonth(parseInt(e.target.value))}
-                                className="w-full pl-10 pr-10 py-2.5 bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-700/50 rounded-2xl font-bold text-xs text-slate-700 dark:text-slate-200 outline-none focus:ring-2 focus:ring-indigo-500/20 transition-all appearance-none cursor-pointer"
+                                className="w-full pl-10 pr-10 py-2.5 bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-700/50 rounded-2xl font-bold text-xs text-slate-700 dark:text-slate-200 outline-none focus:ring-2 focus:ring-[var(--groo-seed-stroke-brand-weak)] transition-all appearance-none cursor-pointer"
                             >
                                 {Array.from({ length: 12 }, (_, i) => i + 1).map(m => <option key={m} value={m}>{m}월</option>)}
                             </select>
-                            <Calendar className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 group-focus-within:text-indigo-500 transition-colors" />
+                            <Calendar className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 group-focus-within:text-[var(--groo-seed-fg-brand-contrast)] transition-colors" />
                             <ChevronDown className="absolute right-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
                         </div>
                     </div>
@@ -3344,14 +3518,14 @@ export default function AttendancePage() {
                             <select
                                 value={selectedWeekId}
                                 onChange={(e) => setSelectedWeekId(e.target.value)}
-                                className="w-full pl-10 pr-10 py-2.5 bg-indigo-600 text-white border-none rounded-2xl font-black text-xs outline-none focus:ring-2 focus:ring-indigo-500/40 transition-all appearance-none cursor-pointer"
+                                className="w-full pl-10 pr-10 py-2.5 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-2xl font-black text-xs outline-none focus:ring-2 focus:ring-[var(--groo-seed-stroke-brand-weak)] transition-all appearance-none cursor-pointer"
                             >
                                 {weeks.map((w, idx) => (
                                     <option key={w.id} value={w.id}>{idx + 1}주차 ({w.week_date.substring(5)})</option>
                                 ))}
                             </select>
-                            <Filter className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-white/40 dark:text-slate-400" />
-                            <ChevronDown className="absolute right-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-white/40 dark:text-slate-400" />
+                            <Filter className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                            <ChevronDown className="absolute right-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
                         </div>
                     ) : (
                         <div className="px-4 py-2 bg-slate-100 dark:bg-slate-800/50 rounded-2xl text-[10px] font-black text-slate-400">
@@ -3365,23 +3539,23 @@ export default function AttendancePage() {
             {/* Quick Summary Stats Row */}
             {attendanceView === 'weekly' && (
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 px-1">
-                <div className="bg-white dark:bg-slate-800/40 p-6 rounded-2xl border border-slate-100 dark:border-slate-800/50 shadow-sm flex items-center justify-between group hover:border-indigo-500/30 transition-all">
+                <div className="bg-white dark:bg-slate-800/40 p-6 rounded-2xl border border-slate-100 dark:border-slate-800/50 shadow-sm flex items-center justify-between group hover:border-[var(--groo-seed-stroke-brand-weak)] transition-all">
                     <div>
                         <p className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-1">선택 주차 대상</p>
                         <h4 className="text-3xl font-black text-slate-900 dark:text-white tracking-tighter">{selectedWeekMetrics?.totalPeople ?? 0}</h4>
                     </div>
-                    <div className="w-12 h-12 rounded-2xl bg-slate-50 dark:bg-slate-700/50 flex items-center justify-center text-slate-400 group-hover:bg-indigo-500 group-hover:text-white transition-all">
+                    <div className="w-12 h-12 rounded-2xl bg-slate-50 dark:bg-slate-700/50 flex items-center justify-center text-slate-400 group-hover:bg-groo-500 group-hover:text-white transition-all">
                         <Users className="w-6 h-6" />
                     </div>
                 </div>
-                <div className="bg-white dark:bg-slate-800/40 p-6 rounded-2xl border border-slate-100 dark:border-slate-800/50 shadow-sm flex items-center justify-between group hover:border-emerald-500/30 transition-all">
+                <div className="bg-white dark:bg-slate-800/40 p-6 rounded-2xl border border-slate-100 dark:border-slate-800/50 shadow-sm flex items-center justify-between group hover:border-[var(--groo-seed-stroke-positive-weak)] transition-all">
                     <div>
-                        <p className="text-[10px] font-black text-emerald-600 dark:text-emerald-400 uppercase tracking-widest mb-1">금주 출석</p>
-                        <h4 className="text-3xl font-black text-emerald-600 dark:text-emerald-400 tracking-tighter">
+                        <p className="text-[10px] font-black text-[var(--groo-seed-fg-positive)] dark:text-[var(--groo-seed-fg-positive)] uppercase tracking-widest mb-1">금주 출석</p>
+                        <h4 className="text-3xl font-black text-[var(--groo-seed-fg-positive)] dark:text-[var(--groo-seed-fg-positive)] tracking-tighter">
                             {selectedWeekMetrics?.presentPeople ?? 0}
                         </h4>
                     </div>
-                    <div className="w-12 h-12 rounded-2xl bg-emerald-50 dark:bg-emerald-500/10 flex items-center justify-center text-emerald-500 group-hover:bg-emerald-500 group-hover:text-white transition-all">
+                    <div className="w-12 h-12 rounded-2xl bg-[var(--groo-seed-bg-positive-weak)] dark:bg-[var(--groo-seed-bg-positive-weak)] flex items-center justify-center text-[var(--groo-seed-fg-positive)] group-hover:bg-[var(--groo-seed-bg-positive-solid)] group-hover:text-white transition-all">
                         <CheckCircle2 className="w-6 h-6" />
                     </div>
                 </div>
@@ -3396,14 +3570,14 @@ export default function AttendancePage() {
                         <XCircle className="w-6 h-6" />
                     </div>
                 </div>
-                <div className="bg-indigo-600 p-6 rounded-2xl shadow-xl shadow-indigo-500/20 flex items-center justify-between group hover:scale-[1.02] transition-all">
+                <div className="bg-[var(--groo-seed-bg-brand-weak)] dark:bg-[var(--groo-seed-bg-brand-weak)] border border-[var(--groo-seed-stroke-brand-weak)] p-6 rounded-2xl shadow-sm flex items-center justify-between group">
                     <div>
-                        <p className="text-[10px] font-black text-indigo-100/60 uppercase tracking-widest mb-1">선택 주차 출석률</p>
-                        <h4 className="text-3xl font-black text-white tracking-tighter">
+                        <p className="text-[10px] font-black text-[var(--groo-seed-fg-brand-contrast)] dark:text-[var(--groo-seed-fg-brand-contrast)] uppercase tracking-widest mb-1">선택 주차 출석률</p>
+                        <h4 className="text-3xl font-black text-[var(--groo-seed-fg-brand-contrast)] dark:text-[var(--groo-seed-fg-brand-contrast)] tracking-tighter">
                             {selectedWeekMetrics?.rate === null || selectedWeekMetrics?.rate === undefined ? '-' : `${selectedWeekMetrics.rate}%`}
                         </h4>
                     </div>
-                    <div className="w-12 h-12 rounded-2xl bg-white/10 flex items-center justify-center text-white">
+                    <div className="w-12 h-12 rounded-2xl bg-white/70 dark:bg-slate-900/40 flex items-center justify-center text-[var(--groo-seed-fg-brand-contrast)] dark:text-[var(--groo-seed-fg-brand-contrast)]">
                         <TrendingUp className="w-6 h-6" />
                     </div>
                 </div>
@@ -3415,7 +3589,7 @@ export default function AttendancePage() {
                 <div className={cn("space-y-8", attendanceView === 'insights' ? "hidden" : "xl:col-span-8")}>
                     {loading ? (
                         <div className="h-64 flex flex-col items-center justify-center bg-white dark:bg-slate-800/40 rounded-2xl border border-slate-100 dark:border-slate-800/50">
-                            <Loader2 className="w-8 h-8 text-indigo-600 animate-spin" />
+                            <Loader2 className="w-8 h-8 text-groo-600 animate-spin" />
                             <p className="text-xs font-bold text-slate-400 mt-4 uppercase tracking-widest">데이터 동기화 중...</p>
                         </div>
                     ) : (
@@ -3423,14 +3597,14 @@ export default function AttendancePage() {
                             <div className="bg-white dark:bg-slate-800/40 p-8 rounded-3xl border border-slate-100 dark:border-slate-800/50 shadow-sm space-y-8 relative overflow-hidden">
                                 <div className="flex items-center justify-between relative z-10">
                                     <div className="flex items-center gap-2">
-                                        <TrendingUp className="w-5 h-5 text-indigo-500" />
+                                        <TrendingUp className="w-5 h-5 text-groo-500" />
                                         <h3 className="text-xl font-black text-slate-900 dark:text-white tracking-tight">주차별 출석 변화</h3>
                                     </div>
                                     <div className="flex items-center gap-3">
                                         <div className="flex items-center gap-1 bg-slate-50 dark:bg-slate-900/50 p-1 rounded-xl border border-slate-100 dark:border-slate-800/50">
                                             <button
                                                 onClick={prevMonth}
-                                                className="p-1 px-2 hover:bg-white dark:hover:bg-slate-800 rounded-lg transition-all text-slate-400 hover:text-indigo-600"
+                                                className="p-1 px-2 hover:bg-white dark:hover:bg-slate-800 rounded-lg transition-all text-slate-400 hover:text-groo-600"
                                                 title="이전 달"
                                             >
                                                 <ChevronLeft className="w-4 h-4" />
@@ -3438,7 +3612,7 @@ export default function AttendancePage() {
                                             <button
                                                 onClick={nextMonth}
                                                 disabled={selectedYear === new Date().getFullYear() && selectedMonth === new Date().getMonth() + 1}
-                                                className="p-1 px-2 hover:bg-white dark:hover:bg-slate-800 rounded-lg transition-all text-slate-400 hover:text-indigo-600 disabled:opacity-20 disabled:hover:text-slate-400"
+                                                className="p-1 px-2 hover:bg-white dark:hover:bg-slate-800 rounded-lg transition-all text-slate-400 hover:text-groo-600 disabled:opacity-20 disabled:hover:text-slate-400"
                                                 title="다음 달"
                                             >
                                                 <ChevronRight className="w-4 h-4" />
@@ -3451,7 +3625,7 @@ export default function AttendancePage() {
                                 <div className="relative mt-4 flex h-56 items-center justify-center">
                                     {isTrendLoading ? (
                                         <div className="flex flex-col items-center gap-3">
-                                            <Loader2 className="w-8 h-8 text-indigo-500 animate-spin opacity-50" />
+                                            <Loader2 className="w-8 h-8 text-groo-500 animate-spin opacity-50" />
                                             <p className="text-[10px] font-black text-slate-400 animate-pulse uppercase tracking-widest">분석 중...</p>
                                         </div>
                                     ) : weeklyTrendData.length === 0 ? (
@@ -3465,9 +3639,9 @@ export default function AttendancePage() {
                                             <div className="absolute inset-x-0 top-0 bottom-8 flex flex-col justify-between pointer-events-none pr-2">
                                                 {[100, 75, 50, 25, 0].map((tick) => (
                                                     <div key={tick} className="w-full flex items-center gap-3 group/grid">
-                                                        <span className="text-[9px] font-black text-slate-300 dark:text-slate-600 w-6 text-right transition-colors group-hover/grid:text-indigo-400">{tick}%</span>
+                                                        <span className="text-[9px] font-black text-slate-300 dark:text-slate-600 w-6 text-right transition-colors group-hover/grid:text-[var(--groo-seed-fg-positive)]">{tick}%</span>
                                                         <div className="flex-1 h-[1px] bg-slate-100 dark:bg-slate-800/50 relative">
-                                                            <div className="absolute inset-0 bg-indigo-500/10 opacity-0 group-hover/grid:opacity-100 transition-opacity" />
+                                                            <div className="absolute inset-0 bg-[var(--groo-seed-bg-positive-weak)] opacity-0 group-hover/grid:opacity-100 transition-opacity" />
                                                         </div>
                                                     </div>
                                                 ))}
@@ -3492,7 +3666,7 @@ export default function AttendancePage() {
                                                                 data.hasError
                                                                     ? "bg-rose-100 ring-2 ring-rose-200/70 dark:bg-rose-900/30 dark:ring-rose-500/25"
                                                                     : selectedWeekId === data.id
-                                                                    ? "bg-indigo-100 ring-2 ring-indigo-200/70 dark:bg-indigo-900/30 dark:ring-indigo-500/25"
+                                                                    ? "bg-[var(--groo-seed-bg-positive-weak)] ring-2 ring-[var(--groo-seed-stroke-positive-weak)]"
                                                                     : "bg-slate-100 dark:bg-slate-800/50"
                                                             )} />
                                                             {/* Bar Fill */}
@@ -3502,8 +3676,8 @@ export default function AttendancePage() {
                                                                     data.hasError
                                                                         ? "bg-rose-400/60 dark:bg-rose-500/60"
                                                                         : selectedWeekId === data.id
-                                                                        ? "bg-indigo-700 dark:bg-indigo-400 shadow-[0_0_14px_rgba(79,70,229,0.35)]"
-                                                                        : "bg-indigo-500/70 dark:bg-indigo-500/70 group-hover:bg-indigo-600"
+                                                                        ? "bg-[var(--groo-seed-bg-positive-solid)] shadow-[0_0_14px_rgba(22,135,122,0.25)]"
+                                                                        : "bg-[var(--groo-seed-bg-positive-solid)]/70 group-hover:bg-[var(--groo-seed-bg-positive-solid-pressed)]"
                                                                 )}
                                                                 style={{ height: `${(data.present / (data.total || 1)) * 100}%` }}
                                                             >
@@ -3512,8 +3686,8 @@ export default function AttendancePage() {
                                                                 <div className={cn(
                                                                     "absolute left-1/2 -translate-x-1/2 text-[10px] font-black",
                                                                     selectedWeekId === data.id
-                                                                        ? "-top-6 text-indigo-700 dark:text-indigo-300"
-                                                                        : "-top-6 text-indigo-500 dark:text-indigo-400"
+                                                                        ? "-top-6 text-[var(--groo-seed-fg-positive)]"
+                                                                        : "-top-6 text-[var(--groo-seed-fg-positive)]"
                                                                 )}>
                                                                     {data.hasError ? '!' : data.present}
                                                                 </div>
@@ -3526,11 +3700,11 @@ export default function AttendancePage() {
                                                         <span className={cn(
                                                             "relative row-start-2 self-end rounded-full px-2 py-1 text-[10px] font-black transition-colors",
                                                             selectedWeekId === data.id
-                                                                ? "bg-indigo-600 text-white shadow-sm dark:bg-indigo-400 dark:text-indigo-950"
-                                                                : "text-slate-400 group-hover:text-indigo-600"
+                                                                ? "bg-[var(--groo-seed-bg-positive-solid)] text-white shadow-sm"
+                                                                : "text-slate-400 group-hover:text-[var(--groo-seed-fg-positive)]"
                                                         )}>
                                                             {selectedWeekId === data.id && (
-                                                                <span className="absolute -top-1 left-1/2 h-1.5 w-1.5 -translate-x-1/2 rounded-full bg-indigo-600 ring-2 ring-white dark:bg-indigo-300 dark:ring-slate-900" />
+                                                                <span className="absolute -top-1 left-1/2 h-1.5 w-1.5 -translate-x-1/2 rounded-full bg-[var(--groo-seed-bg-positive-solid)] ring-2 ring-white dark:ring-slate-900" />
                                                             )}
                                                             {data.date}
                                                         </span>
@@ -3546,7 +3720,7 @@ export default function AttendancePage() {
                             <div className="bg-white dark:bg-slate-800/40 p-8 rounded-3xl border border-slate-100 dark:border-slate-800/50 shadow-sm space-y-8">
                                 <div className="flex items-center justify-between gap-3">
                                     <div className="flex items-center gap-2">
-                                        <BarChart3 className="w-5 h-5 text-indigo-500" />
+                                        <BarChart3 className="w-5 h-5 text-groo-500" />
                                         <h3 className="text-xl font-black text-slate-900 dark:text-white tracking-tight">전체 조별 출석 현황</h3>
                                     </div>
                                     <div className="flex items-center gap-2">
@@ -3554,14 +3728,14 @@ export default function AttendancePage() {
                                             <button
                                                 type="button"
                                                 onClick={loadMissingGroupRosters}
-                                                className="rounded-xl bg-emerald-50 px-4 py-2 text-[11px] font-black text-emerald-600 transition-all hover:scale-105 hover:bg-emerald-100 dark:bg-emerald-500/10 dark:text-emerald-300"
+                                                className="rounded-xl bg-slate-50 px-4 py-2 text-[11px] font-black text-slate-700 transition-all hover:bg-slate-100 dark:bg-slate-800 dark:text-slate-200"
                                             >
                                                 미제출 조명단 한 번에 불러오기
                                             </button>
                                         )}
                                         <button
                                             onClick={() => setIsDetailExpanded(!isDetailExpanded)}
-                                            className="text-[11px] font-black text-indigo-600 dark:text-indigo-400 hover:scale-105 transition-all bg-indigo-50 dark:bg-indigo-500/10 px-4 py-2 rounded-xl"
+                                            className="text-[11px] font-black text-groo-600 dark:text-groo-400 hover:scale-105 transition-all bg-groo-50 dark:bg-groo-500/10 px-4 py-2 rounded-xl"
                                         >
                                             {isDetailExpanded ? '요약 보기' : '상세 명단 보기'}
                                         </button>
@@ -3591,7 +3765,7 @@ export default function AttendancePage() {
                                                 const groupConflictLoading = snapshotEditLoadingId === `group-submission:${gs.name}`;
                                                 return (
                                                     <div key={gs.name} className="space-y-4">
-                                                        <div className="flex items-center justify-between border-l-4 border-indigo-500 pl-4 py-1">
+                                                        <div className="flex items-center justify-between border-l-4 border-groo-500 pl-4 py-1">
                                                             <div className="flex items-center gap-2">
                                                                 <h4 className="font-black text-slate-900 dark:text-white uppercase tracking-tight">{gs.name}</h4>
                                                                 {unlinkedWarning && (
@@ -3611,7 +3785,7 @@ export default function AttendancePage() {
                                                                 )}
                                                             </div>
                                                             <div className="text-[10px] font-bold text-slate-400">
-                                                                출석: <span className="text-indigo-600">{gs.present}</span> / 전체: {gs.total}
+                                                                출석: <span className="text-groo-600">{gs.present}</span> / 전체: {gs.total}
                                                             </div>
                                                         </div>
                                                         {unlinkedWarning && (
@@ -3628,7 +3802,7 @@ export default function AttendancePage() {
                                                                     className={cn(
                                                                         "group/member relative px-3 py-1.5 rounded-xl border flex items-center gap-1.5 transition-all text-[11px] font-bold hover:-translate-y-0.5 hover:shadow-sm",
                                                                         m.status === 'present' || m.status === 'late'
-                                                                            ? "bg-emerald-50 dark:bg-emerald-500/10 border-emerald-100 dark:border-emerald-500/20 text-emerald-600 dark:text-emerald-400"
+                                                                            ? "bg-[var(--groo-seed-bg-positive-weak)] dark:bg-[var(--groo-seed-bg-positive-weak)] border-[var(--groo-seed-stroke-positive-weak)] dark:border-[var(--groo-seed-stroke-positive-weak)] text-[var(--groo-seed-fg-positive)] dark:text-[var(--groo-seed-fg-positive)]"
                                                                             : "bg-slate-50 dark:bg-slate-800/30 border-slate-100 dark:border-slate-700/50 text-slate-400",
                                                                         m.hasSubmissionConflict && "ring-1 ring-amber-200"
                                                                     )}
@@ -3679,7 +3853,7 @@ export default function AttendancePage() {
                                                                     const group = attendanceGroups.find((item) => item.name === gs.name);
                                                                     openAddSnapshotMemberModal(group?.id || null);
                                                                 }}
-                                                                className="px-3 py-1.5 rounded-xl border border-dashed border-indigo-200 bg-indigo-50/40 text-[11px] font-black text-indigo-600 hover:bg-indigo-50 dark:border-indigo-500/30 dark:bg-indigo-500/10 dark:text-indigo-300"
+                                                                className="px-3 py-1.5 rounded-xl border border-dashed border-groo-200 bg-groo-50/40 text-[11px] font-black text-groo-600 hover:bg-groo-50 dark:border-groo-500/30 dark:bg-groo-500/10 dark:text-groo-300"
                                                             >
                                                                 + 성도 추가
                                                             </button>
@@ -3690,7 +3864,7 @@ export default function AttendancePage() {
                                                                     <button
                                                                         type="button"
                                                                         onClick={() => loadGroupRoster(group.id, group.name)}
-                                                                        className="px-3 py-1.5 rounded-xl border border-dashed border-emerald-200 bg-emerald-50/40 text-[11px] font-black text-emerald-600 hover:bg-emerald-50 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300"
+                                                                        className="px-3 py-1.5 rounded-xl border border-dashed border-slate-200 bg-slate-50 text-[11px] font-black text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-300"
                                                                     >
                                                                         조명단 불러오기
                                                                     </button>
@@ -3726,7 +3900,7 @@ export default function AttendancePage() {
                                                                             type="button"
                                                                             onClick={() => mergeSubmittedStatusesForGroup(gs.name, submittedMembers)}
                                                                             disabled={groupConflictLoading}
-                                                                            className="rounded-2xl bg-white px-4 py-2 text-[11px] font-black text-indigo-600 shadow-sm ring-1 ring-indigo-100 transition-all hover:-translate-y-0.5 hover:bg-indigo-50 disabled:cursor-wait disabled:opacity-60 dark:bg-slate-950/70 dark:text-indigo-300 dark:ring-indigo-500/20"
+                                                                            className="rounded-2xl bg-white px-4 py-2 text-[11px] font-black text-groo-600 shadow-sm ring-1 ring-groo-100 transition-all hover:-translate-y-0.5 hover:bg-groo-50 disabled:cursor-wait disabled:opacity-60 dark:bg-slate-950/70 dark:text-groo-300 dark:ring-groo-500/20"
                                                                         >
                                                                             병합하기
                                                                         </button>
@@ -3761,7 +3935,7 @@ export default function AttendancePage() {
                                                                                     className={cn(
                                                                                         "inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-black",
                                                                                         isSubmittedPresent
-                                                                                            ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-100 dark:bg-emerald-500/10 dark:text-emerald-300 dark:ring-emerald-500/20"
+                                                                                            ? "bg-[var(--groo-seed-bg-positive-weak)] text-[var(--groo-seed-fg-positive-contrast)] ring-1 ring-[var(--groo-seed-stroke-positive-weak)] dark:bg-[var(--groo-seed-bg-positive-weak)] dark:text-[var(--groo-seed-fg-positive)] dark:ring-[var(--groo-seed-stroke-positive-weak)]"
                                                                                             : "bg-slate-100 text-slate-500 ring-1 ring-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700",
                                                                                         member.included === false && "ring-amber-300 dark:ring-amber-500/40"
                                                                                     )}
@@ -3798,7 +3972,7 @@ export default function AttendancePage() {
                                             return (
                                                 <div key={gs.name} className="group/bar relative">
                                                     <div className="flex items-end justify-between mb-3">
-                                                        <span className="text-xs font-black text-slate-700 dark:text-slate-300 group-hover/bar:text-indigo-500 transition-colors uppercase tracking-widest flex items-center gap-2">
+                                                        <span className="text-xs font-black text-slate-700 dark:text-slate-300 group-hover/bar:text-groo-500 transition-colors uppercase tracking-widest flex items-center gap-2">
                                                             {gs.name}
                                                             {rate !== null && rate >= 90 && <Trophy className="w-3.5 h-3.5 text-amber-500" />}
                                                             {(gs.outOfPeriodTotal || 0) > 0 && (
@@ -3820,8 +3994,8 @@ export default function AttendancePage() {
                                                                 className={cn(
                                                                     "flex-1 rounded-sm transition-all duration-500",
                                                                     i < gs.present
-                                                                        ? (rate !== null && rate > 80 ? "bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.3)]" :
-                                                                            rate !== null && rate > 50 ? "bg-indigo-500 shadow-[0_0_8px_rgba(99,102,241,0.3)]" :
+                                                                        ? (rate !== null && rate > 80 ? "bg-[var(--groo-seed-bg-positive-solid)] shadow-[0_0_8px_rgba(22,135,122,0.25)]" :
+                                                                            rate !== null && rate > 50 ? "bg-[var(--groo-seed-bg-positive-solid)] shadow-[0_0_8px_rgba(22,135,122,0.25)]" :
                                                                                 "bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.3)]")
                                                                         : "bg-slate-100 dark:bg-slate-800/50"
                                                                 )}
@@ -3841,21 +4015,21 @@ export default function AttendancePage() {
 	                {attendanceView === 'weekly' && (
 	                    <aside className="xl:col-span-4 space-y-4">
 	                        <div className="sticky top-40 space-y-4">
-	                            <div className="rounded-3xl border border-indigo-100 bg-indigo-50/70 p-5 shadow-sm dark:border-indigo-500/20 dark:bg-indigo-500/10">
+	                            <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900/60">
 	                                <div className="mb-4 flex items-center justify-between">
 	                                    <div>
-	                                        <p className="text-[10px] font-black uppercase tracking-[0.2em] text-indigo-500/70">리포트</p>
+	                                        <p className="text-[10px] font-black uppercase tracking-[0.2em] text-[var(--groo-seed-fg-brand-contrast)]">리포트</p>
                                         <h3 className="mt-1 text-lg font-black text-slate-900 dark:text-white">리포트 추출</h3>
                                     </div>
-                                    <Download className="h-5 w-5 text-indigo-500" />
+	                                    <Download className="h-5 w-5 text-[var(--groo-seed-fg-brand-contrast)]" />
                                 </div>
                                 <p className="mb-4 text-[11px] font-bold leading-5 text-slate-500 dark:text-slate-400">
                                     선택한 기간의 출석 기록을 엑셀로 생성합니다.
                                 </p>
-                                <button
+	                                <button data-groo-variant="brandSolid"
                                     type="button"
                                     onClick={downloadExcel}
-                                    className="w-full rounded-2xl bg-indigo-600 px-4 py-3 text-xs font-black text-white shadow-sm transition-all hover:bg-indigo-700 dark:bg-indigo-400 dark:text-indigo-950 dark:hover:bg-indigo-300"
+	                                    className="w-full rounded-2xl px-4 py-3 text-xs font-black shadow-sm transition-all"
                                 >
 	                                    기간 선택 후 다운로드
 	                                </button>
@@ -3863,7 +4037,7 @@ export default function AttendancePage() {
 
 	                            <div className="rounded-3xl border border-slate-100 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900/60">
 	                                <div className="mb-4 flex items-center gap-3">
-	                                    <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600 dark:bg-indigo-500/10 dark:text-indigo-300">
+	                                    <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-groo-50 text-groo-600 dark:bg-groo-500/10 dark:text-groo-300">
 	                                        <AlertCircle className="h-5 w-5" />
 	                                    </div>
 	                                    <div>
@@ -3877,7 +4051,7 @@ export default function AttendancePage() {
 	                                        {targetExplanation.map((item) => (
 	                                            <div
 	                                                key={item}
-	                                                className="rounded-2xl bg-indigo-50 px-4 py-3 text-[11px] font-black leading-5 text-indigo-700 ring-1 ring-indigo-100 dark:bg-indigo-500/10 dark:text-indigo-200 dark:ring-indigo-500/20"
+	                                                className="rounded-2xl bg-groo-50 px-4 py-3 text-[11px] font-black leading-5 text-groo-700 ring-1 ring-groo-100 dark:bg-groo-500/10 dark:text-groo-200 dark:ring-groo-500/20"
 	                                            >
 	                                                {item}
 	                                            </div>
@@ -3902,7 +4076,7 @@ export default function AttendancePage() {
 	                                            ? "bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-300"
 	                                            : !selectedWeekHasSubmittedAttendance
 	                                            ? "bg-amber-50 text-amber-600 dark:bg-amber-500/10 dark:text-amber-300"
-	                                            : "bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-300"
+	                                            : "bg-[var(--groo-seed-bg-positive-weak)] text-[var(--groo-seed-fg-positive)] dark:bg-[var(--groo-seed-bg-positive-weak)] dark:text-[var(--groo-seed-fg-positive)]"
 	                                    )}>
 	                                        <CalendarDays className="h-5 w-5" />
 	                                    </div>
@@ -3936,11 +4110,11 @@ export default function AttendancePage() {
 	                                            {isNoMeetingMutationLoading ? '처리 중...' : '모임없는 날 지정 취소'}
 	                                        </button>
 	                                    ) : (
-	                                        <button
+	                                        <button data-groo-variant="brandSolid"
 	                                            type="button"
 	                                            onClick={markSelectedWeekAsNoMeetingDay}
 	                                            disabled={isNoMeetingMutationLoading || selectedWeekHasSubmittedAttendance}
-	                                            className="w-full rounded-2xl bg-amber-500 px-4 py-3 text-xs font-black text-white shadow-sm transition-all hover:bg-amber-600 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400 disabled:shadow-none dark:bg-amber-400 dark:text-amber-950 dark:hover:bg-amber-300 dark:disabled:bg-slate-800 dark:disabled:text-slate-500"
+	                                            className="w-full rounded-2xl px-4 py-3 text-xs font-black shadow-sm transition-all disabled:cursor-not-allowed"
 	                                        >
 	                                            {isNoMeetingMutationLoading
 	                                                ? '처리 중...'
@@ -3958,25 +4132,25 @@ export default function AttendancePage() {
                 {/* Sidebar Column (Right) */}
                 <div className={cn("space-y-6", attendanceView === 'weekly' ? "hidden" : "xl:col-span-12")}>
                     <div className="relative overflow-hidden rounded-[2rem] border border-slate-100 bg-white p-8 shadow-sm dark:border-slate-800 dark:bg-slate-900/60">
-                        <div className="absolute top-0 right-0 w-48 h-48 bg-indigo-500/5 rounded-full -mr-24 -mt-24 blur-3xl" />
+                        <div className="absolute top-0 right-0 w-48 h-48 bg-groo-500/5 rounded-full -mr-24 -mt-24 blur-3xl" />
 
                         <div className="relative mb-8 flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
                             <div>
-                                <p className="text-[10px] font-black text-indigo-500 uppercase tracking-[0.2em]">Attendance Insights</p>
+                                <p className="text-[10px] font-black text-groo-500 uppercase tracking-[0.2em]">Attendance Insights</p>
                                 <h3 className="mt-1 text-2xl font-black tracking-tight text-slate-900 dark:text-white">인사이트 리포트</h3>
                                 <p className="mt-2 max-w-2xl text-xs font-bold leading-5 text-slate-500 dark:text-slate-400">
                                     선택 기간 중 출석 대상이었던 실제 성도 기준으로 우수 출석, 조별 흐름, 돌봄 필요 대상을 요약합니다.
                                 </p>
                                 <div className="mt-4 flex flex-wrap items-center gap-2">
                                     <span className="inline-flex items-center gap-1.5 rounded-2xl bg-slate-50 px-3 py-2 text-[11px] font-black text-slate-600 ring-1 ring-slate-100 dark:bg-slate-950/40 dark:text-slate-300 dark:ring-slate-800">
-                                        <ChurchIcon className="h-3.5 w-3.5 text-indigo-500" />
+                                        <ChurchIcon className="h-3.5 w-3.5 text-groo-500" />
                                         {selectedChurchName}
                                     </span>
                                     <span className="inline-flex items-center gap-1.5 rounded-2xl bg-slate-50 px-3 py-2 text-[11px] font-black text-slate-600 ring-1 ring-slate-100 dark:bg-slate-950/40 dark:text-slate-300 dark:ring-slate-800">
-                                        <Layers className="h-3.5 w-3.5 text-indigo-500" />
+                                        <Layers className="h-3.5 w-3.5 text-groo-500" />
                                         {selectedDepartmentName}
                                     </span>
-                                    <span className="inline-flex items-center gap-1.5 rounded-2xl bg-indigo-50 px-3 py-2 text-[11px] font-black text-indigo-700 ring-1 ring-indigo-100 dark:bg-indigo-500/10 dark:text-indigo-200 dark:ring-indigo-500/20">
+                                    <span className="inline-flex items-center gap-1.5 rounded-2xl bg-groo-50 px-3 py-2 text-[11px] font-black text-groo-700 ring-1 ring-groo-100 dark:bg-groo-500/10 dark:text-groo-200 dark:ring-groo-500/20">
                                         <CalendarDays className="h-3.5 w-3.5" />
                                         {insightPeriodLabel}
                                     </span>
@@ -3984,14 +4158,14 @@ export default function AttendancePage() {
                             </div>
 
                             <div className="flex shrink-0 flex-wrap items-center gap-2 lg:justify-end">
-                                <div className="flex items-center gap-1 rounded-2xl border border-indigo-100 bg-indigo-50/70 p-1 shadow-sm dark:border-indigo-500/20 dark:bg-indigo-500/10">
+                                <div className="flex items-center gap-1 rounded-2xl border border-slate-200 bg-slate-50 p-1 shadow-sm dark:border-slate-800 dark:bg-slate-900/60">
                                     <button
                                         onClick={() => setStatsPeriod('quarter')}
                                         className={cn(
                                             "rounded-xl px-4 py-2 text-[10px] font-black transition-all",
                                             statsPeriod === 'quarter'
-                                                ? "bg-white text-indigo-700 shadow-sm dark:bg-slate-950 dark:text-indigo-200"
-                                                : "text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-200"
+                                                ? "bg-[var(--groo-seed-bg-brand-weak)] text-[var(--groo-seed-fg-brand-contrast)] shadow-sm ring-1 ring-[var(--groo-seed-stroke-brand-weak)]"
+                                                : "text-slate-500 hover:text-slate-700 dark:hover:text-slate-200"
                                         )}
                                     >
                                         분기
@@ -4001,8 +4175,8 @@ export default function AttendancePage() {
                                         className={cn(
                                             "rounded-xl px-4 py-2 text-[10px] font-black transition-all",
                                             statsPeriod === 'year'
-                                                ? "bg-white text-indigo-700 shadow-sm dark:bg-slate-950 dark:text-indigo-200"
-                                                : "text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-200"
+                                                ? "bg-[var(--groo-seed-bg-brand-weak)] text-[var(--groo-seed-fg-brand-contrast)] shadow-sm ring-1 ring-[var(--groo-seed-stroke-brand-weak)]"
+                                                : "text-slate-500 hover:text-slate-700 dark:hover:text-slate-200"
                                         )}
                                     >
                                         년도
@@ -4012,7 +4186,7 @@ export default function AttendancePage() {
                                 <select
                                     value={insightYear}
                                     onChange={(e) => setInsightYear(parseInt(e.target.value))}
-                                    className="rounded-2xl border border-slate-100 bg-slate-50 px-4 py-2.5 text-xs font-black text-slate-600 outline-none transition-all focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-800 dark:bg-slate-800/50 dark:text-slate-300"
+                                    className="rounded-2xl border border-slate-100 bg-slate-50 px-4 py-2.5 text-xs font-black text-slate-600 outline-none transition-all focus:ring-2 focus:ring-[var(--groo-seed-stroke-brand-weak)] dark:border-slate-800 dark:bg-slate-800/50 dark:text-slate-300"
                                 >
                                     {[2024, 2025, 2026].map(y => <option key={y} value={y}>{y}년</option>)}
                                 </select>
@@ -4021,7 +4195,7 @@ export default function AttendancePage() {
                                     <select
                                         value={insightQuarter}
                                         onChange={(e) => setInsightQuarter(parseInt(e.target.value))}
-                                        className="rounded-2xl border border-slate-100 bg-slate-50 px-4 py-2.5 text-xs font-black text-slate-600 outline-none transition-all focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-800 dark:bg-slate-800/50 dark:text-slate-300"
+                                        className="rounded-2xl border border-slate-100 bg-slate-50 px-4 py-2.5 text-xs font-black text-slate-600 outline-none transition-all focus:ring-2 focus:ring-[var(--groo-seed-stroke-brand-weak)] dark:border-slate-800 dark:bg-slate-800/50 dark:text-slate-300"
                                     >
                                         {[1, 2, 3, 4].map(q => <option key={q} value={q}>{q}분기</option>)}
                                     </select>
@@ -4050,7 +4224,7 @@ export default function AttendancePage() {
                             <div className="order-3 rounded-3xl border border-slate-100 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-950/30">
                                 <div className="flex items-center justify-between">
                                     <p className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400">상위 조</p>
-                                    <BarChart3 className="h-4 w-4 text-indigo-500" />
+                                    <BarChart3 className="h-4 w-4 text-groo-500" />
                                 </div>
                                 <p className="mt-3 truncate text-2xl font-black text-slate-900 dark:text-white">{groupRankings[0]?.name || '-'}</p>
                                 <p className="mt-1 text-[11px] font-bold text-slate-500 dark:text-slate-400">
@@ -4105,7 +4279,7 @@ export default function AttendancePage() {
                                     <div className="flex items-center gap-1.5 bg-slate-100 dark:bg-slate-800/50 p-1 rounded-xl">
                                         <button
                                             onClick={() => setHallOfFameValue(v => Math.max(0, v - 5))}
-                                            className="w-6 h-6 flex items-center justify-center bg-white dark:bg-slate-700 rounded-lg text-slate-400 hover:text-indigo-600 transition-colors shadow-sm"
+                                            className="w-6 h-6 flex items-center justify-center bg-white dark:bg-slate-700 rounded-lg text-slate-400 hover:text-groo-600 transition-colors shadow-sm"
                                         >
                                             -
                                         </button>
@@ -4114,7 +4288,7 @@ export default function AttendancePage() {
                                         </span>
                                         <button
                                             onClick={() => setHallOfFameValue(v => Math.min(100, v + 5))}
-                                            className="w-6 h-6 flex items-center justify-center bg-white dark:bg-slate-700 rounded-lg text-slate-400 hover:text-indigo-600 transition-colors shadow-sm"
+                                            className="w-6 h-6 flex items-center justify-center bg-white dark:bg-slate-700 rounded-lg text-slate-400 hover:text-groo-600 transition-colors shadow-sm"
                                         >
                                             +
                                         </button>
@@ -4152,8 +4326,8 @@ export default function AttendancePage() {
                             {/* Group Rankings - [NEW] */}
                             <div className="order-3 space-y-5 rounded-[2rem] border border-slate-100 bg-slate-50/60 p-5 dark:border-slate-800 dark:bg-slate-950/30">
                                 <div className="flex items-center gap-2">
-                                    <div className="w-9 h-9 rounded-2xl bg-indigo-500/10 flex items-center justify-center">
-                                        <BarChart3 className="w-3.5 h-3.5 text-indigo-500" />
+                                    <div className="w-9 h-9 rounded-2xl bg-groo-500/10 flex items-center justify-center">
+                                        <BarChart3 className="w-3.5 h-3.5 text-groo-500" />
                                     </div>
                                     <div>
                                         <span className="text-sm font-black text-slate-900 dark:text-white">조별 출석 순위</span>
@@ -4176,7 +4350,7 @@ export default function AttendancePage() {
                                                         </div>
                                                         <div>
                                                             <p className="text-xs font-black text-slate-900 dark:text-white uppercase tracking-tight">{group.name}</p>
-                                                            <p className="text-[10px] font-bold text-indigo-500/60">
+                                                            <p className="text-[10px] font-bold text-[var(--groo-seed-fg-positive)]/70">
                                                                 평균 {group.averagePresent.toFixed(1)}/{group.averageTarget.toFixed(1)}명 출석
                                                             </p>
                                                         </div>
@@ -4190,7 +4364,7 @@ export default function AttendancePage() {
                                                     </div>
                                                     <div className="h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
                                                         <div
-                                                            className="h-full rounded-full bg-indigo-500"
+                                                            className="h-full rounded-full bg-[var(--groo-seed-bg-positive-solid)]"
                                                             style={{ width: `${Math.min(100, Math.max(0, group.rate))}%` }}
                                                         />
                                                     </div>
@@ -4211,19 +4385,19 @@ export default function AttendancePage() {
                             <div className="order-4 space-y-5 rounded-[2rem] border border-slate-100 bg-slate-50/60 p-5 dark:border-slate-800 dark:bg-slate-950/30">
                                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                                     <div className="flex items-center gap-2">
-                                        <div className="w-9 h-9 rounded-2xl bg-orange-500/10 flex items-center justify-center">
-                                            <AlertCircle className="w-3.5 h-3.5 text-orange-500" />
+                                        <div className="w-9 h-9 rounded-2xl bg-[var(--groo-seed-bg-warning-weak)] dark:bg-[var(--groo-seed-bg-warning-weak)] flex items-center justify-center">
+                                            <AlertCircle className="w-3.5 h-3.5 text-[var(--groo-seed-fg-warning)] dark:text-[var(--groo-seed-fg-warning)]" />
                                         </div>
                                         <div>
                                             <span className="text-sm font-black text-slate-900 dark:text-white">출석 제출 점검 조</span>
                                             <p className="text-[10px] font-bold text-slate-400">출석 또는 기도제목 제출 확인이 필요한 조</p>
                                         </div>
                                     </div>
-                                    <button
+                                    <button data-groo-variant="neutralOutline"
                                         type="button"
                                         onClick={() => setIsSubmissionRiskExportModalOpen(true)}
                                         disabled={!selectedChurchId || !selectedDeptId}
-                                        className="inline-flex items-center justify-center gap-1.5 rounded-2xl bg-white px-3 py-2 text-[10px] font-black text-orange-600 shadow-sm ring-1 ring-orange-100 transition-all hover:bg-orange-50 disabled:cursor-not-allowed disabled:text-slate-300 disabled:ring-slate-100 dark:bg-slate-950/50 dark:text-orange-200 dark:ring-orange-500/20 dark:hover:bg-orange-500/10 dark:disabled:text-slate-600"
+                                        className="inline-flex items-center justify-center gap-1.5 rounded-2xl px-3 py-2 text-[10px] font-black shadow-sm transition-all disabled:cursor-not-allowed disabled:opacity-50"
                                     >
                                         <Download className="h-3.5 w-3.5" />
                                         현황 내려받기
@@ -4232,15 +4406,15 @@ export default function AttendancePage() {
                                 <div className="max-h-[460px] space-y-3 overflow-y-auto pr-1">
                                     {submissionRiskGroups.length > 0 ? (
                                         submissionRiskGroups.map((group) => (
-                                            <div key={`${group.id}:${group.name}`} className="rounded-3xl bg-white p-4 shadow-sm ring-1 ring-orange-100 dark:bg-slate-900/70 dark:ring-orange-500/20">
+                                            <div key={`${group.id}:${group.name}`} className="rounded-3xl bg-white p-4 shadow-sm ring-1 ring-[var(--groo-seed-stroke-warning-weak)] dark:bg-slate-900/70 dark:ring-[var(--groo-seed-stroke-warning-weak)]">
                                                 <div className="flex items-start justify-between gap-4">
                                                     <div>
                                                         <p className="text-xs font-black text-slate-900 dark:text-white">{group.name}</p>
-                                                        <p className="mt-1 text-[10px] font-bold text-orange-500/70">
+                                                        <p className="mt-1 text-[10px] font-bold text-[var(--groo-seed-fg-warning)]/80">
                                                             {group.missedWeeks}/{group.expectedWeeks}주 점검 필요 · 출석 미제출 {group.noAttendanceWeeks}주 · 기도 미제출 {group.noPrayerWeeks}주
                                                         </p>
                                                     </div>
-                                                    <span className="rounded-2xl bg-orange-50 px-3 py-1 text-[10px] font-black text-orange-600 ring-1 ring-orange-100 dark:bg-orange-500/10 dark:text-orange-200 dark:ring-orange-500/20">
+                                                    <span className="rounded-2xl bg-[var(--groo-seed-bg-warning-weak)] px-3 py-1 text-[10px] font-black text-[var(--groo-seed-fg-warning)] ring-1 ring-[var(--groo-seed-stroke-warning-weak)] dark:bg-[var(--groo-seed-bg-warning-weak)] dark:text-[var(--groo-seed-fg-warning)] dark:ring-[var(--groo-seed-stroke-warning-weak)]">
                                                         {Math.round(group.riskRate)}%
                                                     </span>
                                                 </div>
@@ -4255,7 +4429,7 @@ export default function AttendancePage() {
                                                     ))}
                                                 </div>
                                                 <div className="mt-3 grid gap-2 text-[10px] font-bold text-slate-500 sm:grid-cols-2 dark:text-slate-300">
-                                                    <div className="rounded-2xl bg-orange-50/70 px-3 py-2 ring-1 ring-orange-100 dark:bg-orange-500/10 dark:ring-orange-500/20">
+                                                    <div className="rounded-2xl bg-[var(--groo-seed-bg-warning-weak)] px-3 py-2 ring-1 ring-[var(--groo-seed-stroke-warning-weak)] dark:bg-[var(--groo-seed-bg-warning-weak)] dark:ring-[var(--groo-seed-stroke-warning-weak)]">
                                                         출석 미제출: {group.noAttendanceWeekLabels.length > 0 ? group.noAttendanceWeekLabels.join(', ') : '없음'}
                                                     </div>
                                                     <div className="rounded-2xl bg-rose-50/70 px-3 py-2 ring-1 ring-rose-100 dark:bg-rose-500/10 dark:ring-rose-500/20">
@@ -4265,8 +4439,8 @@ export default function AttendancePage() {
                                             </div>
                                         ))
                                     ) : (
-                                        <div className="py-8 text-center bg-orange-50/30 dark:bg-orange-900/10 rounded-2xl border border-dashed border-orange-200/50 dark:border-orange-900/30">
-                                            <p className="text-[10px] font-bold text-orange-400 uppercase tracking-tight">제출 확인이 필요한 조가 없습니다.</p>
+                                        <div className="py-8 text-center bg-[var(--groo-seed-bg-positive-weak)] dark:bg-[var(--groo-seed-bg-positive-weak)] rounded-2xl border border-dashed border-[var(--groo-seed-stroke-positive-weak)] dark:border-[var(--groo-seed-stroke-positive-weak)]">
+                                            <p className="text-[10px] font-bold text-[var(--groo-seed-fg-positive)] dark:text-[var(--groo-seed-fg-positive)] uppercase tracking-tight">제출 확인이 필요한 조가 없습니다.</p>
                                         </div>
                                     )}
                                 </div>
@@ -4294,13 +4468,15 @@ export default function AttendancePage() {
                                                 key={member.id}
                                                 className={cn(
                                                     "flex items-center justify-between rounded-3xl bg-white p-4 shadow-sm ring-1 ring-rose-100 transition-all group dark:bg-slate-900/70 dark:ring-rose-500/20",
-                                                    member.directoryMemberId
+                                                    member.directoryMemberId || member.membershipId
                                                         ? "cursor-pointer hover:-translate-y-0.5 hover:bg-rose-50 dark:hover:bg-rose-500/10"
                                                         : "cursor-default opacity-70"
                                                 )}
                                                 onClick={() => {
                                                     if (member.directoryMemberId) {
                                                         router.push(`/members/${member.directoryMemberId}`);
+                                                    } else if (member.membershipId) {
+                                                        router.push(`/members/${member.membershipId}?identity=membership`);
                                                     }
                                                 }}
                                             >
@@ -4345,7 +4521,7 @@ export default function AttendancePage() {
                             value={addSnapshotSearch}
                             onChange={(event) => setAddSnapshotSearch(event.target.value)}
                             placeholder="이름으로 검색"
-                            className="w-full rounded-2xl bg-slate-100 px-4 py-3 text-sm font-bold outline-none focus:ring-2 focus:ring-indigo-500/20 dark:bg-slate-800"
+                            className="w-full rounded-2xl bg-slate-100 px-4 py-3 text-sm font-bold outline-none focus:ring-2 focus:ring-[var(--groo-seed-stroke-brand-weak)] dark:bg-slate-800"
                         />
                     </div>
                     <div className="max-h-80 space-y-2 overflow-y-auto pr-1">
@@ -4357,7 +4533,7 @@ export default function AttendancePage() {
                                     key={candidate.personId}
                                     type="button"
                                     onClick={() => addPersonToCurrentSnapshot(candidate)}
-                                    className="flex w-full items-center justify-between rounded-2xl border border-slate-100 bg-white px-4 py-3 text-left hover:border-indigo-200 hover:bg-indigo-50/50 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-indigo-500/30 dark:hover:bg-indigo-500/10"
+                                    className="flex w-full items-center justify-between rounded-2xl border border-slate-100 bg-white px-4 py-3 text-left hover:border-groo-200 hover:bg-groo-50/50 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-groo-500/30 dark:hover:bg-groo-500/10"
                                 >
                                     <span className="flex flex-col gap-1">
                                         <span className="text-sm font-black text-slate-900 dark:text-white">{candidate.name}</span>
@@ -4382,7 +4558,7 @@ export default function AttendancePage() {
                 maxWidth="md"
             >
                 <div className="space-y-8">
-                    <div className="rounded-3xl border border-orange-100 bg-orange-50/60 p-5 dark:border-orange-500/20 dark:bg-orange-500/10">
+                    <div className="rounded-3xl border border-[var(--groo-seed-stroke-warning-weak)] bg-[var(--groo-seed-bg-warning-weak)] p-5 dark:border-[var(--groo-seed-stroke-warning-weak)] dark:bg-[var(--groo-seed-bg-warning-weak)]">
                         <p className="text-sm font-black text-slate-900 dark:text-white">{selectedDepartmentName}</p>
                         <p className="mt-1 text-xs font-bold text-slate-500 dark:text-slate-400">
                             선택한 기간 안에서 출석 또는 기도제목 제출 확인이 필요한 조를 엑셀로 정리합니다.
@@ -4395,14 +4571,14 @@ export default function AttendancePage() {
                             <select
                                 value={submissionRiskStartYear}
                                 onChange={(e) => setSubmissionRiskStartYear(parseInt(e.target.value))}
-                                className="flex-1 p-4 bg-slate-100 dark:bg-slate-800 rounded-2xl font-bold border-none outline-none focus:ring-2 focus:ring-orange-500/20"
+                                className="flex-1 p-4 bg-slate-100 dark:bg-slate-800 rounded-2xl font-bold border-none outline-none focus:ring-2 focus:ring-[var(--groo-seed-stroke-brand-weak)]"
                             >
                                 {[2024, 2025, 2026].map(y => <option key={y} value={y}>{y}년</option>)}
                             </select>
                             <select
                                 value={submissionRiskStartMonth}
                                 onChange={(e) => setSubmissionRiskStartMonth(parseInt(e.target.value))}
-                                className="flex-1 p-4 bg-slate-100 dark:bg-slate-800 rounded-2xl font-bold border-none outline-none focus:ring-2 focus:ring-orange-500/20"
+                                className="flex-1 p-4 bg-slate-100 dark:bg-slate-800 rounded-2xl font-bold border-none outline-none focus:ring-2 focus:ring-[var(--groo-seed-stroke-brand-weak)]"
                             >
                                 {Array.from({ length: 12 }, (_, i) => i + 1).map(m => <option key={m} value={m}>{m}월</option>)}
                             </select>
@@ -4430,10 +4606,10 @@ export default function AttendancePage() {
                     </div>
 
                     <div className="pt-4">
-                        <button
-                            onClick={downloadSubmissionRiskReport}
-                            disabled={isSubmissionRiskExportLoading}
-                            className="w-full py-5 bg-orange-500 text-white rounded-3xl font-black hover:bg-orange-600 transition-all hover:scale-[1.02] active:scale-[0.98] flex items-center justify-center gap-3 shadow-xl shadow-orange-500/20 disabled:opacity-50 disabled:scale-100"
+	                        <button data-groo-variant="brandSolid"
+	                            onClick={downloadSubmissionRiskReport}
+	                            disabled={isSubmissionRiskExportLoading}
+	                            className="w-full py-5 rounded-3xl font-black transition-all active:scale-[0.96] flex items-center justify-center gap-3 shadow-sm disabled:opacity-50 disabled:scale-100"
                         >
                             {isSubmissionRiskExportLoading ? <Loader2 className="w-6 h-6 animate-spin" /> : <Download className="w-6 h-6" />}
                             점검 현황 생성 및 다운로드
@@ -4460,14 +4636,14 @@ export default function AttendancePage() {
                             <select
                                 value={startYear}
                                 onChange={(e) => setStartYear(parseInt(e.target.value))}
-                                className="flex-1 p-4 bg-slate-100 dark:bg-slate-800 rounded-2xl font-bold border-none outline-none focus:ring-2 focus:ring-indigo-500/20"
+                                className="flex-1 p-4 bg-slate-100 dark:bg-slate-800 rounded-2xl font-bold border-none outline-none focus:ring-2 focus:ring-[var(--groo-seed-stroke-brand-weak)]"
                             >
                                 {[2024, 2025, 2026].map(y => <option key={y} value={y}>{y}년</option>)}
                             </select>
                             <select
                                 value={startMonth}
                                 onChange={(e) => setStartMonth(parseInt(e.target.value))}
-                                className="flex-1 p-4 bg-slate-100 dark:bg-slate-800 rounded-2xl font-bold border-none outline-none focus:ring-2 focus:ring-indigo-500/20"
+                                className="flex-1 p-4 bg-slate-100 dark:bg-slate-800 rounded-2xl font-bold border-none outline-none focus:ring-2 focus:ring-[var(--groo-seed-stroke-brand-weak)]"
                             >
                                 {Array.from({ length: 12 }, (_, i) => i + 1).map(m => <option key={m} value={m}>{m}월</option>)}
                             </select>
@@ -4481,14 +4657,14 @@ export default function AttendancePage() {
                             <select
                                 value={endYear}
                                 onChange={(e) => setEndYear(parseInt(e.target.value))}
-                                className="flex-1 p-4 bg-slate-100 dark:bg-slate-800 rounded-2xl font-bold border-none outline-none focus:ring-2 focus:ring-indigo-500/20"
+                                className="flex-1 p-4 bg-slate-100 dark:bg-slate-800 rounded-2xl font-bold border-none outline-none focus:ring-2 focus:ring-[var(--groo-seed-stroke-brand-weak)]"
                             >
                                 {[2024, 2025, 2026].map(y => <option key={y} value={y}>{y}년</option>)}
                             </select>
                             <select
                                 value={endMonth}
                                 onChange={(e) => setEndMonth(parseInt(e.target.value))}
-                                className="flex-1 p-4 bg-slate-100 dark:bg-slate-800 rounded-2xl font-bold border-none outline-none focus:ring-2 focus:ring-indigo-500/20"
+                                className="flex-1 p-4 bg-slate-100 dark:bg-slate-800 rounded-2xl font-bold border-none outline-none focus:ring-2 focus:ring-[var(--groo-seed-stroke-brand-weak)]"
                             >
                                 {Array.from({ length: 12 }, (_, i) => i + 1).map(m => <option key={m} value={m}>{m}월</option>)}
                             </select>
@@ -4496,10 +4672,10 @@ export default function AttendancePage() {
                     </div>
 
                     <div className="pt-4">
-                        <button
-                            onClick={downloadRangeExcel}
-                            disabled={isExportLoading}
-                            className="w-full py-5 bg-indigo-600 text-white rounded-3xl font-black hover:bg-indigo-700 transition-all hover:scale-[1.02] active:scale-[0.98] flex items-center justify-center gap-3 shadow-xl shadow-indigo-500/20 disabled:opacity-50 disabled:scale-100"
+	                        <button data-groo-variant="brandSolid"
+	                            onClick={downloadRangeExcel}
+	                            disabled={isExportLoading}
+	                            className="w-full py-5 rounded-3xl font-black transition-all active:scale-[0.96] flex items-center justify-center gap-3 shadow-sm disabled:opacity-50 disabled:scale-100"
                         >
                             {isExportLoading ? <Loader2 className="w-6 h-6 animate-spin" /> : <Download className="w-6 h-6" />}
                             출석부 데이터 생성 및 다운로드

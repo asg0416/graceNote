@@ -1,9 +1,20 @@
 plugins {
+    id "com.google.gms.google-services"
     id "com.android.application"
     id "kotlin-android"
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id "dev.flutter.flutter-gradle-plugin"
 }
+
+// Keep upload credentials outside version control. Debug builds do not require them.
+def uploadProperties = new Properties()
+def uploadPropertiesFile = rootProject.file("key.properties")
+if (uploadPropertiesFile.exists()) {
+    uploadPropertiesFile.withInputStream { uploadProperties.load(it) }
+}
+def uploadFields = ["storeFile", "storePassword", "keyAlias", "keyPassword"]
+def uploadConfigured = uploadFields.every { uploadProperties.getProperty(it)?.trim() }
+def uploadStore = uploadConfigured ? rootProject.file(uploadProperties.getProperty("storeFile")) : null
 
 android {
     namespace = "com.gracenote.grace_note"
@@ -11,16 +22,15 @@ android {
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_1_8
-        targetCompatibility = JavaVersion.VERSION_1_8
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
     }
 
     kotlinOptions {
-        jvmTarget = JavaVersion.VERSION_1_8
+        jvmTarget = JavaVersion.VERSION_17
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "com.gracenote.grace_note"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
@@ -30,12 +40,39 @@ android {
         versionName = flutter.versionName
     }
 
-    buildTypes {
+    signingConfigs {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.debug
+            if (uploadConfigured) {
+                storeFile = uploadStore
+                storePassword = uploadProperties.getProperty("storePassword")
+                keyAlias = uploadProperties.getProperty("keyAlias")
+                keyPassword = uploadProperties.getProperty("keyPassword")
+            }
         }
+    }
+
+    buildTypes {
+        debug {
+            applicationIdSuffix = ".dev"
+            manifestPlaceholders = [appLabel: "그루 개발"]
+        }
+        release {
+            manifestPlaceholders = [appLabel: "그루"]
+            signingConfig = signingConfigs.release
+        }
+    }
+}
+
+def verifyReleaseUploadKey = tasks.register("verifyReleaseUploadKey") {
+    doLast {
+        if (!uploadConfigured || !uploadStore.isFile()) {
+            throw new GradleException("Release upload key is missing. Configure android/key.properties using key.properties.example. Debug signing must not be used for release.")
+        }
+    }
+}
+tasks.configureEach { task ->
+    if (task.name == "preReleaseBuild") {
+        task.dependsOn(verifyReleaseUploadKey)
     }
 }
 

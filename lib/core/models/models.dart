@@ -1,10 +1,10 @@
 // lib/core/models/models.dart
+import 'package:grace_note/core/utils/service_week.dart';
 
 class AttendanceModel {
   final String? id;
   final String weekId;
   final String? groupId;
-  final String? groupMemberId;
   final String directoryMemberId;
   final String status; // 'present', 'absent', 'late', 'excused'
   final DateTime? createdAt;
@@ -19,7 +19,6 @@ class AttendanceModel {
     this.id,
     required this.weekId,
     this.groupId,
-    this.groupMemberId,
     required this.directoryMemberId,
     this.status = 'absent',
     this.createdAt,
@@ -36,7 +35,6 @@ class AttendanceModel {
       id: json['id'],
       weekId: json['week_id'],
       groupId: json['group_id'],
-      groupMemberId: json['group_member_id'],
       directoryMemberId: json['directory_member_id'] ?? '',
       status: json['status'] ?? 'absent',
       createdAt: json['created_at'] != null
@@ -58,7 +56,6 @@ class AttendanceModel {
       if (id != null) 'id': id,
       'week_id': weekId,
       if (groupId != null) 'group_id': groupId,
-      if (groupMemberId != null) 'group_member_id': groupMemberId,
       'directory_member_id': directoryMemberId,
       'status': status,
       if (personId != null) 'person_id': personId,
@@ -368,12 +365,13 @@ class UserMembership {
   }
 
   bool isActiveOnWeek(DateTime weekDate) {
-    final weekStart = DateTime(weekDate.year, weekDate.month, weekDate.day);
-    final weekEnd = weekStart.add(const Duration(days: 1));
+    // Service weeks are Sunday–Saturday in Korea, regardless of device timezone.
+    final weekStart = serviceWeekStartUtc(weekDate);
+    final weekEnd = weekStart.add(const Duration(days: 7));
 
     DateTime? parseDate(String? value) {
       if (value == null || value.isEmpty) return null;
-      return DateTime.tryParse(value);
+      return parseServiceDate(value);
     }
 
     final startsAt =

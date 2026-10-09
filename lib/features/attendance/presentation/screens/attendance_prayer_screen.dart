@@ -1,4 +1,6 @@
 import 'dart:math' as math;
+import '../widgets/memo_paste_dialog.dart';
+import '../widgets/prayer_record_card.dart';
 import 'dart:async' show Timer;
 import 'dart:ui';
 import 'package:flutter/material.dart';
@@ -6,10 +8,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:grace_note/core/models/models.dart';
 import 'package:grace_note/core/services/ai_service.dart';
 import 'package:grace_note/core/theme/app_theme.dart';
+import 'package:grace_note/core/widgets/app_dialog.dart';
 import 'package:grace_note/core/providers/data_providers.dart';
 import 'package:grace_note/features/attendance/presentation/screens/attendance_check_screen.dart';
 import 'package:grace_note/core/providers/settings_provider.dart';
 import 'package:grace_note/core/widgets/ai_processing_loader.dart';
+import 'package:grace_note/core/widgets/app_week_calendar.dart';
 import 'package:grace_note/core/utils/group_record_submission_status.dart';
 import 'package:grace_note/core/utils/prayer_entry_draft_state.dart';
 import 'package:grace_note/core/utils/record_completion_status.dart';
@@ -20,6 +24,14 @@ import 'package:grace_note/core/utils/route_util.dart';
 import 'prayer_share_screen.dart';
 
 import 'package:grace_note/core/providers/user_role_provider.dart';
+import 'package:grace_note/core/repositories/grace_note_repository.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:grace_note/features/joint_groups/data/weekly_joint_group_gateway.dart';
+import 'package:grace_note/features/joint_groups/domain/weekly_joint_group.dart';
+import 'package:grace_note/features/joint_groups/domain/weekly_joint_record_merge.dart';
+import 'package:grace_note/features/joint_groups/domain/weekly_joint_group_policy.dart';
+import 'package:grace_note/features/joint_groups/presentation/widgets/weekly_joint_group_panel.dart';
+import 'package:grace_note/features/attendance/presentation/widgets/joint_group_picker_dialog.dart';
 
 class AttendancePrayerScreen extends ConsumerStatefulWidget {
   final bool isActive;
@@ -46,6 +58,12 @@ class _AttendancePrayerScreenState extends ConsumerState<AttendancePrayerScreen>
   final List<List<Map<String, dynamic>>> _undoStack = [];
 
   List<Map<String, dynamic>> _members = [];
+  WeeklyJointGroup? _weeklyJointGroup;
+  List<WeeklyJointRosterMember> _weeklyJointRoster = const [];
+  String? _weeklyJointActingGroupName;
+  String? _weeklyJointSourceGroupName;
+  String? _weeklyJointError;
+  bool _isWeeklyJointBusy = false;
   final Map<String, TextEditingController> _controllers = {};
   final Map<String, FocusNode> _prayerFocusNodes = {};
   final ShadPopoverController _popoverController = ShadPopoverController();
@@ -59,6 +77,18 @@ class _AttendancePrayerScreenState extends ConsumerState<AttendancePrayerScreen>
   late AnimationController _animationController;
   late AnimationController _datePromptController;
   String? _lastDatePromptKey;
+
+  WeeklyJointGroupGateway get _weeklyJointGateway =>
+      WeeklyJointGroupGateway(Supabase.instance.client);
+
+  bool get _hasWeeklyJointContext => _weeklyJointGroup != null;
+
+  bool get _isCurrentGroupJointSource {
+    final joint = _weeklyJointGroup;
+    return joint != null &&
+        joint.sourceGroupId == _currentGroupId &&
+        joint.actingGroupId != _currentGroupId;
+  }
 
   @override
   void dispose() {
@@ -196,6 +226,290 @@ class _AttendancePrayerScreenState extends ConsumerState<AttendancePrayerScreen>
       final controller = _controllers[dirId];
       if (controller != null) {
         m['prayerNote'] = controller.text;
+      }
+    }
+  }
+
+  void _clearWeeklyJointContext() {
+    _weeklyJointGroup = null;
+    _weeklyJointRoster = const [];
+    _weeklyJointActingGroupName = null;
+    _weeklyJointSourceGroupName = null;
+    _weeklyJointError = null;
+  }
+
+  bool _isApprovedAdminOrMaster() {
+    final profile = ref.read(userProfileProvider).value;
+    return profile?.isMaster == true ||
+        (profile?.role == 'admin' && profile?.adminStatus == 'approved');
+  }
+
+  bool _canCreateWeeklyJoint() {
+    if (_currentGroupId == null || _currentGroupId!.isEmpty) return false;
+    if (_currentGroupId == 'global_admin') return false;
+    if (_isApprovedAdminOrMaster()) return true;
+    final membership = ref.read(activeMembershipProvider);
+    final selectedWeek = ref.read(attendanceSelectedWeekProvider);
+    if (membership == null || !membership.isActiveOnWeek(selectedWeek)) {
+      return false;
+    }
+    return membership.groupId == _currentGroupId &&
+        (membership.roleInGroup == 'leader' ||
+            membership.roleInGroup == 'admin');
+  }
+
+  String _weeklyJointDepartmentId() {
+    final membership = ref.read(activeMembershipProvider);
+    final profile = ref.read(userProfileProvider).value;
+    return membership?.departmentId ?? profile?.departmentId ?? '';
+  }
+
+  String _serviceRosterPersonId(Map<String, dynamic> member) {
+    return (member['person_id'] ?? '').toString().trim();
+  }
+
+  void _assertWeeklyJointRosterMatchesSeason({
+    required List<Map<String, dynamic>> seasonRoster,
+    required List<WeeklyJointRosterMember> serverRoster,
+    required String sourceGroupName,
+  }) {
+    if (seasonRoster.isEmpty && serverRoster.isEmpty) return;
+
+    final seasonPeople = seasonRoster
+        .map(_serviceRosterPersonId)
+        .where((id) => id.isNotEmpty)
+        .toSet();
+    final serverPeople = serverRoster.map((member) => member.personId).toSet();
+
+    final samePeople = seasonPeople.isNotEmpty &&
+        seasonPeople.length == serverPeople.length &&
+        seasonPeople.containsAll(serverPeople);
+    if (!samePeople) {
+      throw FormatException(
+        '선택한 주차의 $sourceGroupName 명단과 서버 소속이 일치하지 않습니다.',
+      );
+    }
+
+    if (seasonRoster.length != serverRoster.length) {
+      throw FormatException(
+        '선택한 주차의 $sourceGroupName 명단이 변경되어 기록을 잠갔습니다.',
+      );
+    }
+  }
+
+  List<WeeklyJointRosterMember> _mergeWeeklyJointRecords({
+    required List<WeeklyJointRosterMember> roster,
+    required WeeklyJointGroupRecordSet records,
+  }) {
+    return mergeWeeklyJointRecords(
+      roster: roster,
+      attendance: records.attendance,
+      prayers: records.prayers,
+    );
+  }
+
+  /// Loads the agreement metadata for either participating group. Only the
+  /// acting group uses the delegated editor; the source group keeps its normal
+  /// roster and canonical attendance/prayer save path.
+  Future<void> _loadWeeklyJointData({
+    required GraceNoteRepository repo,
+    required String churchId,
+    required String groupId,
+    required String weekId,
+    required DateTime selectedDate,
+  }) async {
+    final departmentId = _weeklyJointDepartmentId();
+    if (departmentId.isEmpty) {
+      _clearWeeklyJointContext();
+      return;
+    }
+
+    final gateway = _weeklyJointGateway;
+    WeeklyJointGroup? joint;
+    try {
+      joint = await gateway.findForGroupWeek(
+        churchId: churchId,
+        departmentId: departmentId,
+        weekId: weekId,
+        groupId: groupId,
+      );
+    } catch (error) {
+      // The candidate table may not be deployed yet. Keep the existing record
+      // screen fully usable until the server contract is available.
+      debugPrint('Weekly joint lookup skipped: $error');
+      _clearWeeklyJointContext();
+      if (error is FormatException) {
+        _weeklyJointError = error.message;
+      }
+      return;
+    }
+
+    if (joint == null) {
+      _clearWeeklyJointContext();
+      return;
+    }
+
+    _weeklyJointGroup = joint;
+    _weeklyJointRoster = const [];
+    _weeklyJointError = null;
+    _weeklyJointActingGroupName = '합조에 참여한 조';
+    _weeklyJointSourceGroupName = '합조 대상 조';
+    try {
+      final names = await Future.wait([
+        gateway.loadGroupName(joint.actingGroupId),
+        gateway.loadGroupName(joint.sourceGroupId),
+      ]);
+      _weeklyJointActingGroupName = names.first ?? '합조에 참여한 조';
+      _weeklyJointSourceGroupName = names.last ?? '합조 대상 조';
+    } catch (error) {
+      debugPrint('Weekly joint group name lookup skipped: $error');
+    }
+
+    if (joint.actingGroupId != groupId) {
+      return;
+    }
+
+    try {
+      final seasonRoster = await repo.getGroupMembers(
+        joint.sourceGroupId,
+        weekDate: selectedDate,
+      );
+      final serverRoster = await gateway.loadRoster(joint.id);
+      _assertWeeklyJointRosterMatchesSeason(
+        seasonRoster: seasonRoster,
+        serverRoster: serverRoster,
+        sourceGroupName: _weeklyJointSourceGroupName ?? '합조 대상 조',
+      );
+      final records = await gateway.loadRecords(joint.id);
+      _weeklyJointRoster = _mergeWeeklyJointRecords(
+        roster: serverRoster,
+        records: records,
+      );
+    } catch (error) {
+      debugPrint('Weekly joint roster load blocked: $error');
+      _weeklyJointRoster = const [];
+      _weeklyJointError = error is FormatException
+          ? error.message
+          : '합조 주차 명단을 확인하지 못했습니다. 기록을 잠시 잠갔습니다.';
+    }
+  }
+
+  Future<void> _createWeeklyJoint() async {
+    if (!_canCreateWeeklyJoint()) {
+      throw const FormatException('현재 조의 합조를 시작할 권한이 없습니다.');
+    }
+    final churchId = _currentChurchId;
+    final actingGroupId = _currentGroupId;
+    final departmentId = _weeklyJointDepartmentId();
+    if (churchId == null || actingGroupId == null || departmentId.isEmpty) {
+      throw const FormatException('합조 범위를 확인하지 못했습니다.');
+    }
+
+    final selectedDate = ref.read(attendanceSelectedWeekProvider);
+    final repo = ref.read(repositoryProvider);
+    final weekId = await repo.getOrCreateWeek(
+      churchId,
+      selectedDate,
+      createIfMissing: true,
+    );
+    if (weekId == null) {
+      throw const FormatException('선택한 주차를 확인하지 못했습니다.');
+    }
+
+    setState(() {
+      _isWeeklyJointBusy = true;
+      _weeklyJointError = null;
+    });
+    try {
+      final options = await _weeklyJointGateway.loadSourceGroupOptions(
+        churchId: churchId,
+        departmentId: departmentId,
+        actingGroupId: actingGroupId,
+        weekDate: selectedDate,
+      );
+      if (!mounted) return;
+      if (options.isEmpty) {
+        throw const FormatException(
+          '선택한 주차에 합조할 수 있는 같은 부서의 조가 없습니다.',
+        );
+      }
+
+      final selected = await showAppDialog<JointGroupJson>(
+        context: context,
+        builder: (_) => JointGroupPickerDialog(options: options),
+      );
+      if (!mounted || selected == null) return;
+
+      final sourceGroupId = selected['id']?.toString() ?? '';
+      if (sourceGroupId.isEmpty) {
+        throw const FormatException('합조 대상 조 식별자를 확인하지 못했습니다.');
+      }
+      await _weeklyJointGateway.create(
+        churchId: churchId,
+        departmentId: departmentId,
+        weekId: weekId,
+        actingGroupId: actingGroupId,
+        sourceGroupId: sourceGroupId,
+      );
+      await _fetchInitialData(churchId, actingGroupId);
+      if (mounted) {
+        SnackBarUtil.showSnackBar(context, message: '이번 주 합조를 시작했습니다.');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isWeeklyJointBusy = false);
+      }
+    }
+  }
+
+  Future<void> _saveWeeklyJointDraft(
+    WeeklyJointGroupRecordDraft draft,
+  ) async {
+    final joint = _weeklyJointGroup;
+    if (joint == null || joint.id != draft.jointGroup.id) {
+      throw const FormatException('현재 합조 주차가 변경되었습니다. 다시 불러와 주세요.');
+    }
+    if (joint.actingGroupId != _currentGroupId) {
+      throw const FormatException('합조 대리 기록은 합조를 시작한 조에서 저장해야 합니다.');
+    }
+    final selectedDate = ref.read(attendanceSelectedWeekProvider);
+    final scopeError = WeeklyJointGroupPolicy.validateScope(
+      churchId: joint.churchId,
+      departmentId: joint.departmentId,
+      weekId: joint.weekId,
+      actingGroupId: joint.actingGroupId,
+      sourceGroupId: joint.sourceGroupId,
+      selectedDate: selectedDate,
+      weekStart: selectedDate,
+    );
+    if (scopeError != null) throw FormatException(scopeError);
+    if (!_canCreateWeeklyJoint()) {
+      throw const FormatException('현재 조의 합조 기록 권한이 없습니다.');
+    }
+
+    setState(() {
+      _isWeeklyJointBusy = true;
+      _weeklyJointError = null;
+    });
+    try {
+      final result = await _weeklyJointGateway.save(draft);
+      ref.invalidate(weeklyDataProvider);
+      ref.invalidate(departmentWeeklyDataProvider);
+      ref.invalidate(weeklyPrayerFeedDataProvider);
+      ref.invalidate(departmentPrayerFeedDataProvider);
+      ref.invalidate(attendanceHistoryProvider);
+      ref.invalidate(recordCompletionStatusesProvider);
+      await _fetchInitialData(_currentChurchId!, _currentGroupId!);
+      if (mounted) {
+        SnackBarUtil.showSnackBar(
+          context,
+          message:
+              '${_weeklyJointSourceGroupName ?? '합조 대상 조'} 명단으로 출석 ${result.attendanceCount}명, 기도제목 ${result.prayerCount}건을 저장했습니다.',
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isWeeklyJointBusy = false);
       }
     }
   }
@@ -444,30 +758,54 @@ class _AttendancePrayerScreenState extends ConsumerState<AttendancePrayerScreen>
     try {
       final repo = ref.read(repositoryProvider);
       final selectedDate = ref.read(attendanceSelectedWeekProvider);
-      final weekIdResult = await repo.getOrCreateWeek(churchId, selectedDate,
-          createIfMissing: true);
+      // The season roster does not depend on the week row. Start both reads
+      // together to remove one network round trip from opening a record.
+      final initialReads = await Future.wait<dynamic>([
+        repo.getGroupMembers(groupId, weekDate: selectedDate),
+        repo.getOrCreateWeek(churchId, selectedDate, createIfMissing: true),
+      ]);
+      final membersData = List<Map<String, dynamic>>.from(initialReads[0] as List);
+      final weekIdResult = initialReads[1] as String?;
 
       final bool isWeekChanged = _currentDataWeek != selectedDate;
       _currentDataWeek = selectedDate;
       final weekId = weekIdResult;
 
-      // [FIX] weekId가 없더라도 멤버 목록은 항상 가져옴 (빈 화면 방지)
-      final membersData = await repo.getGroupMembers(
-        groupId,
-        weekDate: selectedDate,
-      );
+      // Weekly records and a delegated group's metadata are independent.
+      // Load them together after the week and acting roster are known.
+      Future<void> jointDataTask;
+      if (weekId != null && _canCreateWeeklyJoint()) {
+        jointDataTask = _loadWeeklyJointData(
+          repo: repo,
+          churchId: churchId,
+          groupId: groupId,
+          weekId: weekId,
+          selectedDate: selectedDate,
+        );
+      } else {
+        _clearWeeklyJointContext();
+        jointDataTask = Future<void>.value();
+      }
+      final weeklyDataTask = weekId == null
+          ? Future<Map<String, dynamic>?>.value(null)
+          : repo.getWeeklyData(
+              groupId,
+              weekId,
+              includeDrafts: true,
+              preloadedMembers: List<Map<String, dynamic>>.from(membersData),
+            );
+      final completedReads = await Future.wait<dynamic>([
+        jointDataTask,
+        weeklyDataTask,
+      ]);
+      final weeklyData = completedReads[1] as Map<String, dynamic>?;
+      // A week without a record still needs its current roster.
 
       final List<Map<String, dynamic>> existingAttendance;
       final List<Map<String, dynamic>> existingPrayers;
       Map<String, dynamic>? recordSubmission;
 
-      if (weekId != null) {
-        final weeklyData = await repo.getWeeklyData(
-          groupId,
-          weekId,
-          includeDrafts: true,
-          preloadedMembers: List<Map<String, dynamic>>.from(membersData),
-        );
+      if (weeklyData != null) {
         existingAttendance =
             List<Map<String, dynamic>>.from(weeklyData['attendance']);
         existingPrayers =
@@ -694,6 +1032,8 @@ class _AttendancePrayerScreenState extends ConsumerState<AttendancePrayerScreen>
 
       ref.invalidate(weeklyDataProvider);
       ref.invalidate(departmentWeeklyDataProvider);
+      ref.invalidate(weeklyPrayerFeedDataProvider);
+      ref.invalidate(departmentPrayerFeedDataProvider);
       ref.invalidate(attendanceHistoryProvider);
       ref.invalidate(recordCompletionStatusesProvider);
 
@@ -765,6 +1105,8 @@ class _AttendancePrayerScreenState extends ConsumerState<AttendancePrayerScreen>
 
       ref.invalidate(weeklyDataProvider);
       ref.invalidate(departmentWeeklyDataProvider);
+      ref.invalidate(weeklyPrayerFeedDataProvider);
+      ref.invalidate(departmentPrayerFeedDataProvider);
       ref.invalidate(attendanceHistoryProvider);
       ref.invalidate(recordCompletionStatusesProvider);
 
@@ -867,520 +1209,26 @@ class _AttendancePrayerScreenState extends ConsumerState<AttendancePrayerScreen>
   // ─── 메모 붙여넣기 기능 ───────────────────────────────────────────
 
   Future<void> _showMemoPasteDialog() async {
-    final memoController = TextEditingController();
-    // 단계: 'input' → 'loading' → 'preview'
-    String phase = 'input';
-    Map<String, String> parsedResult = {};
-    Map<String, bool> selected = {};
-    String? errorMsg;
-
     final memberNames = _members.map((m) => m['name'] as String).toList();
-
-    // 공통 다이얼로그 외형
-    const dialogShape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.all(Radius.circular(20)),
-    );
-    const dialogPadding = EdgeInsets.symmetric(horizontal: 20, vertical: 48);
-
-    // 공통 버튼 스타일
-    final cancelStyle = OutlinedButton.styleFrom(
-      minimumSize: const Size(double.infinity, 48),
-      padding: EdgeInsets.zero,
-      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      foregroundColor: AppTheme.textSub,
-      side: const BorderSide(color: AppTheme.border),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-    );
-    final primaryStyle = ElevatedButton.styleFrom(
-      minimumSize: const Size(double.infinity, 48),
-      padding: EdgeInsets.zero,
-      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      backgroundColor: AppTheme.primaryViolet,
-      foregroundColor: Colors.white,
-      disabledBackgroundColor: AppTheme.secondaryBackground,
-      disabledForegroundColor: AppTheme.textSub,
-      elevation: 0,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-    );
-    const btnText = TextStyle(
-      fontWeight: FontWeight.w800,
-      fontSize: 14,
-      fontFamily: 'Pretendard',
-      letterSpacing: -0.3,
-    );
-
-    await showDialog(
+    final churchId = _currentChurchId;
+    final groupId = _currentGroupId;
+    final result = await showAppDialog<Map<String, String>>(
       context: context,
       barrierDismissible: false,
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (ctx, setDialogState) {
-            // ── 입력 단계 ──
-            if (phase == 'input') {
-              // 키보드가 올라올 때 viewInsets를 반영해 버튼이 잘리지 않도록
-              final keyboardInset = MediaQuery.of(ctx).viewInsets.bottom;
-              return Dialog(
-                backgroundColor: Colors.white,
-                shape: dialogShape,
-                insetPadding: dialogPadding,
-                child: SingleChildScrollView(
-                  padding: EdgeInsets.only(bottom: keyboardInset),
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // 헤더
-                        Row(
-                          children: [
-                            Container(
-                              width: 36,
-                              height: 36,
-                              decoration: BoxDecoration(
-                                color: AppTheme.accentViolet,
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: const Icon(
-                                  lucide.LucideIcons.clipboardPaste,
-                                  size: 18,
-                                  color: AppTheme.primaryViolet),
-                            ),
-                            const SizedBox(width: 12),
-                            const Expanded(
-                              child: Text('메모에서 불러오기',
-                                  style: TextStyle(
-                                      fontSize: 17,
-                                      fontWeight: FontWeight.w900,
-                                      color: AppTheme.textMain,
-                                      fontFamily: 'Pretendard',
-                                      letterSpacing: -0.5)),
-                            ),
-                            IconButton(
-                              onPressed: () => Navigator.pop(ctx),
-                              icon: const Icon(lucide.LucideIcons.x,
-                                  size: 18, color: AppTheme.textSub),
-                              padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints(),
-                              splashRadius: 20,
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 10),
-                        const Text(
-                          '조원들의 기도제목이 담긴 메모를 붙여넣으세요.\nAI가 이름을 찾아 자동으로 채워드립니다.',
-                          style: TextStyle(
-                              fontSize: 13,
-                              color: AppTheme.textSub,
-                              fontFamily: 'Pretendard',
-                              height: 1.5),
-                        ),
-                        const SizedBox(height: 16),
-                        // 입력창
-                        TextField(
-                          controller: memoController,
-                          maxLines: 8,
-                          minLines: 4,
-                          autofocus: true,
-                          style: const TextStyle(
-                              fontSize: 14,
-                              fontFamily: 'Pretendard',
-                              color: AppTheme.textMain,
-                              height: 1.6),
-                          decoration: const InputDecoration(
-                            hintText: '예) 김정헌: 직장 면접\n임진슬 어머니 건강...',
-                            hintStyle: TextStyle(
-                                fontSize: 13,
-                                color: AppTheme.textSub,
-                                fontFamily: 'Pretendard'),
-                            filled: true,
-                            fillColor: AppTheme.secondaryBackground,
-                            contentPadding: EdgeInsets.all(14),
-                            border: OutlineInputBorder(
-                              borderRadius:
-                                  BorderRadius.all(Radius.circular(12)),
-                              borderSide: BorderSide(color: AppTheme.border),
-                            ),
-                            enabledBorder: OutlineInputBorder(
-                              borderRadius:
-                                  BorderRadius.all(Radius.circular(12)),
-                              borderSide: BorderSide(color: AppTheme.border),
-                            ),
-                            focusedBorder: OutlineInputBorder(
-                              borderRadius:
-                                  BorderRadius.all(Radius.circular(12)),
-                              borderSide: BorderSide(
-                                  color: AppTheme.primaryViolet, width: 1.5),
-                            ),
-                          ),
-                        ),
-                        if (errorMsg != null) ...[
-                          const SizedBox(height: 8),
-                          Row(
-                            children: [
-                              const Icon(lucide.LucideIcons.alertCircle,
-                                  size: 13, color: AppTheme.error),
-                              const SizedBox(width: 5),
-                              Text(errorMsg!,
-                                  style: const TextStyle(
-                                      fontSize: 12,
-                                      color: AppTheme.error,
-                                      fontFamily: 'Pretendard',
-                                      fontWeight: FontWeight.w600)),
-                            ],
-                          ),
-                        ],
-                        const SizedBox(height: 20),
-                        // 버튼
-                        Row(
-                          children: [
-                            Expanded(
-                              child: OutlinedButton(
-                                onPressed: () => Navigator.pop(ctx),
-                                style: cancelStyle,
-                                child: const Text('취소', style: btnText),
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: ElevatedButton(
-                                style: primaryStyle,
-                                onPressed: () async {
-                                  final memo = memoController.text.trim();
-                                  if (memo.isEmpty) {
-                                    setDialogState(
-                                        () => errorMsg = '메모를 입력해주세요.');
-                                    return;
-                                  }
-                                  setDialogState(() {
-                                    phase = 'loading';
-                                    errorMsg = null;
-                                  });
-                                  final result =
-                                      await AIService().parsePrayerMemo(
-                                    memo,
-                                    memberNames,
-                                    churchId: _currentChurchId,
-                                    groupId: _currentGroupId,
-                                  );
-                                  if (result.isEmpty) {
-                                    setDialogState(() {
-                                      phase = 'input';
-                                      errorMsg = '분석에 실패했습니다. 다시 시도해 주세요.';
-                                    });
-                                    return;
-                                  }
-                                  final initSelected = <String, bool>{};
-                                  for (final m in _members) {
-                                    final name = m['name'] as String;
-                                    initSelected[name] =
-                                        (result[name] ?? '').isNotEmpty;
-                                  }
-                                  setDialogState(() {
-                                    parsedResult = result;
-                                    selected = initSelected;
-                                    phase = 'preview';
-                                  });
-                                },
-                                child: const Text('분석하기', style: btnText),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ), // Padding
-                ), // SingleChildScrollView
-              );
-            }
-
-            // ── 로딩 단계 ──
-            if (phase == 'loading') {
-              return Dialog(
-                backgroundColor: Colors.white,
-                shape: dialogShape,
-                child: const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 52, horizontal: 32),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      CircularProgressIndicator(
-                          strokeWidth: 3,
-                          valueColor: AlwaysStoppedAnimation<Color>(
-                              AppTheme.primaryViolet)),
-                      SizedBox(height: 20),
-                      Text('AI가 기도제목을 분석하고 있습니다...',
-                          style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              color: AppTheme.textSub,
-                              fontFamily: 'Pretendard')),
-                    ],
-                  ),
-                ),
-              );
-            }
-
-            // ── 미리보기 단계 ──
-            final matchedCount = selected.values.where((v) => v).length;
-            return Dialog(
-              backgroundColor: Colors.white,
-              shape: dialogShape,
-              insetPadding: dialogPadding,
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // 헤더
-                    Row(
-                      children: [
-                        Container(
-                          width: 36,
-                          height: 36,
-                          decoration: BoxDecoration(
-                            color: AppTheme.accentViolet,
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: const Icon(lucide.LucideIcons.listChecks,
-                              size: 18, color: AppTheme.primaryViolet),
-                        ),
-                        const SizedBox(width: 12),
-                        const Expanded(
-                          child: Text('기도제목 매칭 결과',
-                              style: TextStyle(
-                                  fontSize: 17,
-                                  fontWeight: FontWeight.w900,
-                                  color: AppTheme.textMain,
-                                  fontFamily: 'Pretendard',
-                                  letterSpacing: -0.5)),
-                        ),
-                        IconButton(
-                          onPressed: () => Navigator.pop(ctx),
-                          icon: const Icon(lucide.LucideIcons.x,
-                              size: 18, color: AppTheme.textSub),
-                          padding: EdgeInsets.zero,
-                          constraints: const BoxConstraints(),
-                          splashRadius: 20,
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    const Text(
-                      '적용할 항목을 선택하세요. 기존 기도제목은 덮어씁니다.',
-                      style: TextStyle(
-                          fontSize: 12,
-                          color: AppTheme.textSub,
-                          fontFamily: 'Pretendard'),
-                    ),
-                    const SizedBox(height: 14),
-                    // 목록
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(maxHeight: 340),
-                      child: SingleChildScrollView(
-                        child: Column(
-                          children: _members.map((m) {
-                            final name = m['name'] as String;
-                            final parsed = parsedResult[name] ?? '';
-                            final hasMatch = parsed.isNotEmpty;
-                            final isSelected = selected[name] ?? false;
-                            final existingNote =
-                                (m['prayerNote'] as String? ?? '').trim();
-                            final willOverwrite = hasMatch &&
-                                isSelected &&
-                                existingNote.isNotEmpty;
-
-                            return Padding(
-                              padding: const EdgeInsets.only(bottom: 8),
-                              child: GestureDetector(
-                                onTap: hasMatch
-                                    ? () => setDialogState(
-                                        () => selected[name] = !isSelected)
-                                    : null,
-                                child: AnimatedContainer(
-                                  duration: const Duration(milliseconds: 150),
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 12, vertical: 10),
-                                  decoration: BoxDecoration(
-                                    color: !hasMatch
-                                        ? AppTheme.secondaryBackground
-                                        : isSelected
-                                            ? AppTheme.accentViolet
-                                            : Colors.white,
-                                    borderRadius: BorderRadius.circular(12),
-                                    border: Border.all(
-                                      color: hasMatch && isSelected
-                                          ? AppTheme.primaryViolet
-                                          : AppTheme.border,
-                                      width: hasMatch && isSelected ? 1.5 : 1,
-                                    ),
-                                  ),
-                                  child: Row(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Padding(
-                                        padding: const EdgeInsets.only(top: 1),
-                                        child: Icon(
-                                          hasMatch
-                                              ? (isSelected
-                                                  ? lucide
-                                                      .LucideIcons.checkCircle2
-                                                  : lucide.LucideIcons.circle)
-                                              : lucide.LucideIcons.minusCircle,
-                                          size: 16,
-                                          color: hasMatch
-                                              ? (isSelected
-                                                  ? AppTheme.primaryViolet
-                                                  : AppTheme.borderMedium)
-                                              : AppTheme.borderMedium,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 10),
-                                      Expanded(
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Row(
-                                              children: [
-                                                Text(name,
-                                                    style: TextStyle(
-                                                        fontSize: 14,
-                                                        fontWeight:
-                                                            FontWeight.w700,
-                                                        color: hasMatch
-                                                            ? AppTheme.textMain
-                                                            : AppTheme
-                                                                .borderMedium,
-                                                        fontFamily:
-                                                            'Pretendard')),
-                                                if (willOverwrite) ...[
-                                                  const SizedBox(width: 6),
-                                                  Container(
-                                                    padding: const EdgeInsets
-                                                        .symmetric(
-                                                        horizontal: 6,
-                                                        vertical: 1),
-                                                    decoration: BoxDecoration(
-                                                      color: const Color(
-                                                          0xFFFFF7ED),
-                                                      borderRadius:
-                                                          BorderRadius.circular(
-                                                              5),
-                                                    ),
-                                                    child: const Text('덮어쓰기',
-                                                        style: TextStyle(
-                                                            fontSize: 10,
-                                                            color: AppTheme
-                                                                .warning,
-                                                            fontWeight:
-                                                                FontWeight.w700,
-                                                            fontFamily:
-                                                                'Pretendard')),
-                                                  ),
-                                                ],
-                                              ],
-                                            ),
-                                            if (hasMatch) ...[
-                                              const SizedBox(height: 3),
-                                              Text(parsed,
-                                                  style: TextStyle(
-                                                      fontSize: 12,
-                                                      color: isSelected
-                                                          ? AppTheme.textSub
-                                                          : AppTheme
-                                                              .borderMedium,
-                                                      fontFamily: 'Pretendard',
-                                                      height: 1.4)),
-                                              if (willOverwrite) ...[
-                                                const SizedBox(height: 3),
-                                                Text('기존: $existingNote',
-                                                    maxLines: 1,
-                                                    overflow:
-                                                        TextOverflow.ellipsis,
-                                                    style: const TextStyle(
-                                                        fontSize: 11,
-                                                        color: AppTheme.warning,
-                                                        fontFamily:
-                                                            'Pretendard',
-                                                        decoration:
-                                                            TextDecoration
-                                                                .lineThrough)),
-                                              ],
-                                            ] else
-                                              const Text('매칭 안됨',
-                                                  style: TextStyle(
-                                                      fontSize: 12,
-                                                      color:
-                                                          AppTheme.borderMedium,
-                                                      fontFamily:
-                                                          'Pretendard')),
-                                          ],
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            );
-                          }).toList(),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    // 버튼
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton(
-                            onPressed: () => setDialogState(() {
-                              phase = 'input';
-                              parsedResult = {};
-                              selected = {};
-                              errorMsg = null;
-                            }),
-                            style: cancelStyle,
-                            child: const Text('다시 입력', style: btnText),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: ElevatedButton(
-                            onPressed: matchedCount == 0
-                                ? null
-                                : () {
-                                    Navigator.pop(ctx);
-                                    final toApply = <String, String>{};
-                                    for (final entry in parsedResult.entries) {
-                                      if (selected[entry.key] == true) {
-                                        toApply[entry.key] = entry.value;
-                                      }
-                                    }
-                                    _applyParsedPrayers(toApply);
-                                  },
-                            style: primaryStyle,
-                            child: Text(
-                              matchedCount > 0
-                                  ? '$matchedCount명 적용하기'
-                                  : '적용 불가',
-                              style: btnText,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
+      builder: (_) => MemoPasteDialog(analyze: (memo) async {
+        final parsed = await AIService().parsePrayerMemo(
+          memo,
+          memberNames,
+          churchId: churchId,
+          groupId: groupId,
         );
-      },
+        return Map<String, String>.fromEntries(
+          parsed.entries.where((entry) => memberNames.contains(entry.key)),
+        );
+      }),
     );
-
-    memoController.dispose();
+    if (!mounted || result == null || result.isEmpty) return;
+    _applyParsedPrayers(result);
   }
 
   void _applyParsedPrayers(Map<String, String> parsedResult) {
@@ -1431,9 +1279,9 @@ class _AttendancePrayerScreenState extends ConsumerState<AttendancePrayerScreen>
     final hasAttendance = _members.any((m) => m['isPresent'] == true) ||
         _members.any((m) => m['source'] == 'snapshot');
     if (!hasAttendance) {
-      final confirm = await showDialog<bool>(
+      final confirm = await showAppDialog<bool>(
         context: context,
-        builder: (context) => AlertDialog(
+        builder: (context) => AppAlertDialog(
           title: const Text('출석체크 미완료'),
           content: const Text('출석체크를 먼저 진행하시겠습니까?'),
           actions: [
@@ -1552,7 +1400,6 @@ class _AttendancePrayerScreenState extends ConsumerState<AttendancePrayerScreen>
           attendance.add(AttendanceModel(
             weekId: weekId,
             groupId: _currentGroupId,
-            groupMemberId: m['groupMemberId'],
             directoryMemberId: dirId,
             status: m['isPresent'] ? 'present' : 'absent',
           ));
@@ -1610,6 +1457,8 @@ class _AttendancePrayerScreenState extends ConsumerState<AttendancePrayerScreen>
       }
       ref.invalidate(weeklyDataProvider);
       ref.invalidate(departmentWeeklyDataProvider);
+      ref.invalidate(weeklyPrayerFeedDataProvider);
+      ref.invalidate(departmentPrayerFeedDataProvider);
       ref.invalidate(attendanceHistoryProvider);
       ref.invalidate(recordCompletionStatusesProvider);
       _lastDatePromptKey = null;
@@ -1854,7 +1703,7 @@ class _AttendancePrayerScreenState extends ConsumerState<AttendancePrayerScreen>
         backgroundColor: Colors.white,
         elevation: 0,
         centerTitle: true,
-        title: Text('${groupName.replaceAll('조', '')}조 기록',
+        title: Text('${groupName.trim().replaceFirst(RegExp(r'조$'), '')}조 기록',
             style: const TextStyle(
                 fontWeight: FontWeight.w900,
                 color: AppTheme.textMain,
@@ -1954,7 +1803,8 @@ class _AttendancePrayerScreenState extends ConsumerState<AttendancePrayerScreen>
     if (_members.isEmpty &&
         !_isLoading &&
         noMeeting == null &&
-        !isGroupNoMeeting) {
+        !isGroupNoMeeting &&
+        !_canCreateWeeklyJoint()) {
       return const Center(child: Text('배정된 조가 없습니다.'));
     }
 
@@ -1982,6 +1832,20 @@ class _AttendancePrayerScreenState extends ConsumerState<AttendancePrayerScreen>
                 onRefresh: _refreshData,
                 color: AppTheme.primaryViolet,
                 child: ReorderableListView.builder(
+                  // The expanded joint roster must scroll with the records,
+                  // rather than consume unbounded height above an Expanded list.
+                  header: Padding(
+                    padding: const EdgeInsets.only(bottom: 16),
+                    child: _isCurrentGroupJointSource
+                        ? _buildWeeklyJointSourceNotice()
+                        : _canCreateWeeklyJoint()
+                            ? _buildWeeklyJointPanel(
+                                selectedWeek: selectedWeek,
+                                noMeeting: noMeeting,
+                                isGroupNoMeeting: isGroupNoMeeting,
+                              )
+                            : const SizedBox.shrink(),
+                  ),
                   padding: EdgeInsets.fromLTRB(
                       20, 16, 20, _isPrayerInputFocused ? 24 : 120),
                   keyboardDismissBehavior:
@@ -2044,6 +1908,92 @@ class _AttendancePrayerScreenState extends ConsumerState<AttendancePrayerScreen>
                   child: AIProcessingLoader(
                       size: 100, message: '기도제목을 정돈하고 있습니다'))),
       ],
+    );
+  }
+
+  Widget _buildWeeklyJointSourceNotice() {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppTheme.brandWeak,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: AppTheme.primaryViolet.withValues(alpha: 0.16),
+        ),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(
+            Icons.groups_outlined,
+            size: 18,
+            color: AppTheme.primaryViolet,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  '이번 주 합조 기록',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
+                Text('함께 기록한 조: ${_weeklyJointActingGroupName ?? '다른 조'}'),
+                const Text(
+                  '이 조의 출석과 기도제목은 이 화면에서 확인하고 수정할 수 있습니다.',
+                  style: TextStyle(
+                    color: AppTheme.textSub,
+                    fontSize: 12,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildWeeklyJointPanel({
+    required DateTime selectedWeek,
+    required NoMeetingDayModel? noMeeting,
+    required bool isGroupNoMeeting,
+  }) {
+    final activeMembership = ref.read(activeMembershipProvider);
+    final groups = ref.read(userGroupsProvider).value ?? [];
+    final groupFromList = groups.cast<Map<String, dynamic>?>().firstWhere(
+          (group) => group?['group_id']?.toString() == _currentGroupId,
+          orElse: () => null,
+        );
+    final actingGroupName = (activeMembership?.groupId == _currentGroupId
+            ? activeMembership?.groupName
+            : null) ??
+        groupFromList?['group_name']?.toString() ??
+        '현재 조';
+    final blocked = noMeeting != null || isGroupNoMeeting;
+    final errorText = _weeklyJointError ??
+        (blocked
+            ? (isGroupNoMeeting
+                ? '새가족 모임 없음 처리된 주차에는 합조 기록을 저장할 수 없습니다.'
+                : '모임없는 날에는 합조 기록을 저장할 수 없습니다.')
+            : null);
+    return WeeklyJointGroupPanel(
+      key: ValueKey(
+          'weekly-joint-${_currentGroupId ?? ''}-${_dateKey(selectedWeek)}'),
+      actingGroupName: actingGroupName,
+      sourceGroupName: _weeklyJointSourceGroupName ??
+          (_hasWeeklyJointContext ? '합조 대상 조' : '선택한 조'),
+      weekDate: selectedWeek,
+      roster: _weeklyJointRoster,
+      jointGroup: _weeklyJointGroup,
+      canCreate:
+          _canCreateWeeklyJoint() && !blocked && _weeklyJointError == null,
+      canSubmit:
+          _canCreateWeeklyJoint() && !blocked && _weeklyJointError == null,
+      isBusy: _isWeeklyJointBusy || _isLoading,
+      onCreate: _hasWeeklyJointContext ? null : _createWeeklyJoint,
+      onSubmit: _hasWeeklyJointContext ? _saveWeeklyJointDraft : null,
+      errorText: errorText,
     );
   }
 
@@ -2112,7 +2062,7 @@ class _AttendancePrayerScreenState extends ConsumerState<AttendancePrayerScreen>
     return switch (status) {
       RecordCompletionStatus.attendanceMissing => const Color(0xFFEF4444),
       RecordCompletionStatus.prayerMissing => const Color(0xFFF59E0B),
-      RecordCompletionStatus.normal => AppTheme.primaryViolet,
+      RecordCompletionStatus.normal => AppTheme.chartAccent,
     };
   }
 
@@ -2172,7 +2122,7 @@ class _AttendancePrayerScreenState extends ConsumerState<AttendancePrayerScreen>
     final selectedDate = ref.read(attendanceSelectedWeekProvider);
     var visibleMonth = DateTime(selectedDate.year, selectedDate.month, 1);
 
-    showDialog(
+    showAppDialog(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, setDialogState) {
@@ -2186,75 +2136,62 @@ class _AttendancePrayerScreenState extends ConsumerState<AttendancePrayerScreen>
                           .valueOrNull ??
                       const <String, RecordCompletionStatus>{};
 
-              return Center(
-                child: Material(
-                  color: Colors.transparent,
-                  child: Container(
-                    width: 340,
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(24),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withOpacity(0.1),
-                          blurRadius: 20,
-                          offset: const Offset(0, 10),
-                        )
-                      ],
-                    ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 8),
-                          child: Text(
-                            '주차 선택 (일요일)',
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w800,
-                              color: AppTheme.textMain,
-                              fontFamily: 'Pretendard',
-                            ),
+              return AppDialogSurface(
+                maxWidth: 340,
+                padding: EdgeInsets.zero,
+                child: Container(
+                  width: 340,
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 8),
+                        child: Text(
+                          '주차 선택 (일요일)',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                            color: AppTheme.textMain,
+                            fontFamily: 'Pretendard',
                           ),
                         ),
-                        const Divider(height: 24),
-                        _RecordWeekCalendar(
-                          visibleMonth: visibleMonth,
-                          selectedDate: selectedDate,
-                          statusesByDate: statuses,
-                          isSelectable: (date) {
-                            final now = DateTime.now();
-                            final today =
-                                DateTime(now.year, now.month, now.day);
-                            return date.weekday == DateTime.sunday &&
-                                !date.isAfter(today) &&
-                                _isActiveMembershipWeek(date);
-                          },
-                          onPreviousMonth: () {
-                            setDialogState(() {
-                              visibleMonth = DateTime(
-                                  visibleMonth.year, visibleMonth.month - 1);
-                            });
-                          },
-                          onNextMonth: () {
-                            setDialogState(() {
-                              visibleMonth = DateTime(
-                                  visibleMonth.year, visibleMonth.month + 1);
-                            });
-                          },
-                          onDateSelected: (date) {
-                            ref
-                                .read(attendanceSelectedWeekProvider.notifier)
-                                .state = date;
-                            _refreshData();
-                            Navigator.pop(dialogContext);
-                          },
-                        ),
-                        const SizedBox(height: 14),
-                        const _RecordCalendarLegend(),
-                      ],
-                    ),
+                      ),
+                      const Divider(height: 24),
+                      _RecordWeekCalendar(
+                        visibleMonth: visibleMonth,
+                        selectedDate: selectedDate,
+                        statusesByDate: statuses,
+                        isSelectable: (date) {
+                          final now = DateTime.now();
+                          final today = DateTime(now.year, now.month, now.day);
+                          return date.weekday == DateTime.sunday &&
+                              !date.isAfter(today) &&
+                              _isActiveMembershipWeek(date);
+                        },
+                        onPreviousMonth: () {
+                          setDialogState(() {
+                            visibleMonth = DateTime(
+                                visibleMonth.year, visibleMonth.month - 1);
+                          });
+                        },
+                        onNextMonth: () {
+                          setDialogState(() {
+                            visibleMonth = DateTime(
+                                visibleMonth.year, visibleMonth.month + 1);
+                          });
+                        },
+                        onDateSelected: (date) {
+                          ref
+                              .read(attendanceSelectedWeekProvider.notifier)
+                              .state = date;
+                          _refreshData();
+                          Navigator.pop(dialogContext);
+                        },
+                      ),
+                      const SizedBox(height: 14),
+                      const _RecordCalendarLegend(),
+                    ],
                   ),
                 ),
               );
@@ -2375,7 +2312,7 @@ class _AttendancePrayerScreenState extends ConsumerState<AttendancePrayerScreen>
       margin: const EdgeInsets.fromLTRB(20, 8, 20, 0),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        color: const Color(0xFFF5F3FF),
+        color: AppTheme.brandWeak,
         borderRadius: BorderRadius.circular(12),
         border:
             Border.all(color: AppTheme.primaryViolet.withValues(alpha: 0.16)),
@@ -2507,149 +2444,31 @@ class _AttendancePrayerScreenState extends ConsumerState<AttendancePrayerScreen>
     NoMeetingDayModel? noMeeting, {
     bool isGroupNoMeeting = false,
   }) {
-    final isRecordLocked = noMeeting != null || isGroupNoMeeting;
-    bool isPresent = member['isPresent'];
-    final directoryMemberId = member['directoryMemberId'] as String;
-    return Container(
-      decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: const Color(0xFFE2E8F0))),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          ListTile(
-            contentPadding: const EdgeInsets.fromLTRB(16, 16, 8, 4),
-            leading: Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                    color: isPresent
-                        ? AppTheme.accentViolet
-                        : const Color(0xFFF1F5F9), // v1 미참석 시 회색
-                    shape: BoxShape.circle),
-                alignment: Alignment.center,
-                child: Text(member['name'][0],
-                    style: TextStyle(
-                        color: isPresent
-                            ? AppTheme.primaryViolet
-                            : const Color(0xFF94A3B8),
-                        fontWeight: FontWeight.w600,
-                        fontSize: 14))),
-            title: Row(
-              children: [
-                Text(member['name'],
-                    style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: Color(0xFF1A1A1A),
-                        letterSpacing: -0.5,
-                        fontFamily: 'Pretendard')),
-                if (member['source'] == 'current' &&
-                    _hasExistingData &&
-                    (ref.read(attendanceSelectedWeekProvider).isBefore(DateTime(
-                        DateTime.now().year,
-                        DateTime.now().month,
-                        DateTime.now().day))))
-                  Padding(
-                    padding: const EdgeInsets.only(left: 6),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 4, vertical: 1),
-                      decoration: BoxDecoration(
-                        color: Colors.red.withOpacity(0.1),
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                      child: const Text('신규/이동',
-                          style: TextStyle(
-                              fontSize: 10,
-                              color: Colors.red,
-                              fontWeight: FontWeight.bold)),
-                    ),
-                  ),
-              ],
-            ),
-            subtitle: Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Row(
-                children: [
-                  ShadBadge(
-                    backgroundColor: isPresent
-                        ? AppTheme.accentViolet
-                        : const Color(0xFFF1F5F9),
-                    foregroundColor: isPresent
-                        ? AppTheme.primaryViolet
-                        : const Color(0xFF1A1A1A), // v1 미참석 시 검은색 글씨
-                    hoverBackgroundColor: isPresent
-                        ? AppTheme.accentViolet
-                        : const Color(0xFFF1F5F9),
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                    child: Text(isPresent ? '참석' : '미참석',
-                        style: const TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            fontFamily: 'Pretendard')),
-                  ),
-                ],
-              ),
-            ),
-            trailing: ReorderableDragStartListener(
-                index: index,
-                child: const Icon(lucide.LucideIcons.gripVertical,
-                    size: 20, color: Color(0xFF94A3B8))),
-          ),
-          const SizedBox(height: 8),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                TextField(
-                  controller: _controllers[directoryMemberId],
-                  focusNode: _prayerFocusNodeFor(directoryMemberId),
-                  canRequestFocus: !isRecordLocked,
-                  onTapOutside: (_) =>
-                      FocusManager.instance.primaryFocus?.unfocus(),
-                  onChanged: (val) => member['prayerNote'] = val,
-                  readOnly: isRecordLocked,
-                  maxLines: null,
-                  minLines: 2,
-                  style: TextStyle(
-                      fontSize: 14,
-                      height: 1.5,
-                      color: isRecordLocked
-                          ? Colors.grey
-                          : const Color(0xFF475569),
-                      fontFamily: 'Pretendard',
-                      letterSpacing: -0.5),
-                  decoration: InputDecoration(
-                      filled: true,
-                      fillColor: const Color(0xFFF8FAFC),
-                      hintText: isPresent ? '기도제목 입력' : '미참석자 기도제목',
-                      hintStyle: const TextStyle(
-                          color: Color(0xFF94A3B8),
-                          fontSize: 13,
-                          fontFamily: 'Pretendard'),
-                      isDense: true,
-                      contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 16, vertical: 12),
-                      border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(8),
-                          borderSide: BorderSide.none),
-                      enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(8),
-                          borderSide: BorderSide.none),
-                      focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(8),
-                          borderSide: BorderSide.none)),
-                ),
-                _buildDynamicSpouseButton(member),
-              ],
-            ),
-          ),
-        ],
-      ),
+    final id = member['directoryMemberId'] as String;
+    final selected = ref.read(attendanceSelectedWeekProvider);
+    final today = DateTime.now();
+    final isNew = member['source'] == 'current' &&
+        _hasExistingData &&
+        selected.isBefore(DateTime(today.year, today.month, today.day));
+    return PrayerRecordCard(
+      name: member['name'] as String,
+      isPresent: member['isPresent'] == true,
+      controller: _controllers[id],
+      focusNode: _prayerFocusNodeFor(id),
+      readOnly: noMeeting != null || isGroupNoMeeting,
+      onChanged: (value) => member['prayerNote'] = value,
+      nameBadge: isNew
+          ? const Padding(
+              padding: EdgeInsets.only(left: 6),
+              child: Text('신규/이동',
+                  style: TextStyle(fontSize: 10, color: AppTheme.error)),
+            )
+          : null,
+      trailing: ReorderableDragStartListener(
+          index: index,
+          child: const Icon(lucide.LucideIcons.gripVertical,
+              size: 20, color: Color(0xFF94A3B8))),
+      footer: _buildDynamicSpouseButton(member),
     );
   }
 
@@ -2808,7 +2627,7 @@ class _AttendancePrayerScreenState extends ConsumerState<AttendancePrayerScreen>
                                     },
                               backgroundColor: isDisabled
                                   ? const Color(0xFFE2E8F0)
-                                  : const Color(0xFF8B5CF6),
+                                  : AppTheme.actionPrimary,
                               size: ShadButtonSize.lg,
                               child: Text('최종 등록하기',
                                   style: TextStyle(
@@ -2845,164 +2664,16 @@ class _RecordWeekCalendar extends StatelessWidget {
     required this.onDateSelected,
   });
 
-  String _dateKey(DateTime value) {
-    final date = DateTime(value.year, value.month, value.day);
-    final sunday = date.subtract(Duration(days: date.weekday % 7));
-    return '${sunday.year}-${sunday.month.toString().padLeft(2, '0')}-${sunday.day.toString().padLeft(2, '0')}';
-  }
-
-  Color _statusColor(RecordCompletionStatus status) {
-    return switch (status) {
-      RecordCompletionStatus.attendanceMissing => const Color(0xFFEF4444),
-      RecordCompletionStatus.prayerMissing => const Color(0xFFF59E0B),
-      RecordCompletionStatus.normal => AppTheme.primaryViolet,
-    };
-  }
-
-  Color _textColor({
-    required bool selected,
-    required bool selectable,
-    required bool inMonth,
-    required bool isSunday,
-  }) {
-    if (!selectable) return const Color(0xFFCBD5E1);
-    if (selected) return Colors.white;
-    if (!isSunday) return const Color(0xFFCBD5E1);
-    return inMonth ? AppTheme.primaryViolet : const Color(0xFFB8A6F5);
-  }
-
   @override
   Widget build(BuildContext context) {
-    final firstOfMonth = DateTime(visibleMonth.year, visibleMonth.month, 1);
-    final gridStart =
-        firstOfMonth.subtract(Duration(days: firstOfMonth.weekday % 7));
-    final days =
-        List.generate(42, (index) => gridStart.add(Duration(days: index)));
-    const weekdayLabels = ['일', '월', '화', '수', '목', '금', '토'];
-
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Row(
-          children: [
-            IconButton(
-              onPressed: onPreviousMonth,
-              icon: const Icon(lucide.LucideIcons.chevronLeft, size: 18),
-              color: AppTheme.textSub,
-              splashRadius: 20,
-            ),
-            Expanded(
-              child: Text(
-                DateFormat('yyyy년 M월').format(visibleMonth),
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w800,
-                  color: AppTheme.textMain,
-                  fontFamily: 'Pretendard',
-                ),
-              ),
-            ),
-            IconButton(
-              onPressed: onNextMonth,
-              icon: const Icon(lucide.LucideIcons.chevronRight, size: 18),
-              color: AppTheme.textSub,
-              splashRadius: 20,
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        Row(
-          children: weekdayLabels
-              .map(
-                (label) => Expanded(
-                  child: Center(
-                    child: Text(
-                      label,
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color: label == '일'
-                            ? AppTheme.primaryViolet
-                            : AppTheme.textSub.withValues(alpha: 0.55),
-                        fontFamily: 'Pretendard',
-                      ),
-                    ),
-                  ),
-                ),
-              )
-              .toList(),
-        ),
-        const SizedBox(height: 8),
-        GridView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          itemCount: days.length,
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 7,
-            mainAxisSpacing: 8,
-            crossAxisSpacing: 8,
-          ),
-          itemBuilder: (context, index) {
-            final day = days[index];
-            final inMonth = day.month == visibleMonth.month;
-            final isSunday = day.weekday == DateTime.sunday;
-            final selectable = isSelectable(day);
-            final selected = DateUtils.isSameDay(day, selectedDate);
-            final status = isSunday
-                ? statusesByDate[_dateKey(day)] ?? RecordCompletionStatus.normal
-                : RecordCompletionStatus.normal;
-            final hasIssue = status != RecordCompletionStatus.normal;
-            final bgColor = selected
-                ? (hasIssue ? _statusColor(status) : AppTheme.primaryViolet)
-                : Colors.transparent;
-            final textColor = _textColor(
-              selected: selected,
-              selectable: selectable,
-              inMonth: inMonth,
-              isSunday: isSunday,
-            );
-
-            return Opacity(
-              opacity: inMonth ? 1 : 0.38,
-              child: InkWell(
-                onTap: selectable ? () => onDateSelected(day) : null,
-                borderRadius: BorderRadius.circular(12),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 140),
-                  decoration: BoxDecoration(
-                    color: selectable ? bgColor : Colors.transparent,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      Text(
-                        day.day.toString(),
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight:
-                              isSunday ? FontWeight.w800 : FontWeight.w600,
-                          color: textColor,
-                          fontFamily: 'Pretendard',
-                        ),
-                      ),
-                      if (isSunday && hasIssue && !selected)
-                        Positioned(
-                          bottom: 5,
-                          child: _RecordStatusDot(
-                            color: _statusColor(status),
-                            size: 5,
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-            );
-          },
-        ),
-      ],
+    return AppWeekCalendar(
+      visibleMonth: visibleMonth,
+      selectedDate: selectedDate,
+      statusesByDate: statusesByDate,
+      isSelectable: isSelectable,
+      onPreviousMonth: onPreviousMonth,
+      onNextMonth: onNextMonth,
+      onDateSelected: onDateSelected,
     );
   }
 }

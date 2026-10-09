@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:grace_note/core/providers/data_providers.dart';
 import 'package:grace_note/core/theme/app_theme.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
 class AdminPendingScreen extends ConsumerWidget {
   const AdminPendingScreen({super.key});
@@ -67,12 +66,13 @@ class AdminPendingScreen extends ConsumerWidget {
                 SizedBox(
                   width: double.infinity,
                   child: OutlinedButton(
-                    onPressed: () => Supabase.instance.client.auth.signOut(),
+                    onPressed: () => ref.read(repositoryProvider).signOut(),
                     style: OutlinedButton.styleFrom(
                       padding: const EdgeInsets.symmetric(vertical: 16),
                       side: const BorderSide(color: AppTheme.divider),
                     ),
-                    child: const Text('로그아웃', style: TextStyle(color: AppTheme.textSub)),
+                    child: const Text('로그아웃',
+                        style: TextStyle(color: AppTheme.textSub)),
                   ),
                 ),
               ],

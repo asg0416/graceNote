@@ -11,6 +11,7 @@ import 'package:grace_note/features/auth/presentation/screens/registration_scree
 import 'package:grace_note/core/utils/auth_error_helper.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:grace_note/core/widgets/shadcn_spinner.dart';
+import 'package:grace_note/core/widgets/app_dialog.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
@@ -30,7 +31,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final password = _passwordController.text.trim();
 
     if (email.isEmpty || password.isEmpty) {
-      SnackBarUtil.showSnackBar(context, message: '이메일과 비밀번호를 입력해주세요.', isError: true);
+      SnackBarUtil.showSnackBar(context,
+          message: '이메일과 비밀번호를 입력해주세요.', isError: true);
       return;
     }
 
@@ -42,30 +44,33 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       );
     } catch (e) {
       if (mounted) {
-        final isNotConfirmed = e is AuthException && 
-            (e.code == 'email_not_confirmed' || e.message.contains('Email not confirmed'));
-        
+        final isNotConfirmed = e is AuthException &&
+            (e.code == 'email_not_confirmed' ||
+                e.message.contains('Email not confirmed'));
+
         SnackBarUtil.showSnackBar(
           context,
           message: AuthErrorHelper.getFriendlyMessage(e),
           isError: true,
           technicalDetails: e.toString(),
           duration: isNotConfirmed ? const Duration(seconds: 10) : null,
-          action: isNotConfirmed ? SnackBarAction(
-            label: '인증번호 입력',
-            textColor: Colors.white,
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (context) => RegistrationScreen(
-                    initialEmail: email,
-                    showOtpFirst: true,
-                  ),
-                ),
-              );
-            },
-          ) : null,
+          action: isNotConfirmed
+              ? SnackBarAction(
+                  label: '인증번호 입력',
+                  textColor: Colors.white,
+                  onPressed: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => RegistrationScreen(
+                          initialEmail: email,
+                          showOtpFirst: true,
+                        ),
+                      ),
+                    );
+                  },
+                )
+              : null,
         );
       }
     } finally {
@@ -93,16 +98,25 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
   void _showForgotPasswordDialog(BuildContext context) {
     final emailController = TextEditingController();
-    
-    showDialog(
+
+    showAppShadDialog(
       context: context,
       builder: (context) => ShadDialog(
-        title: const Text('비밀번호 찾기', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18, fontFamily: 'Pretendard', letterSpacing: -0.5)),
+        title: const Text('비밀번호 찾기',
+            style: TextStyle(
+                fontWeight: FontWeight.w800,
+                fontSize: 18,
+                fontFamily: 'Pretendard',
+                letterSpacing: -0.5)),
         description: const Padding(
           padding: EdgeInsets.only(top: 8, bottom: 20),
           child: Text(
             '가입하신 이메일 주소를 입력해 주세요.\n비밀번호 재설정 링크를 보내드립니다.',
-            style: TextStyle(fontSize: 14, color: AppTheme.textSub, height: 1.5, fontFamily: 'Pretendard'),
+            style: TextStyle(
+                fontSize: 14,
+                color: AppTheme.textSub,
+                height: 1.5,
+                fontFamily: 'Pretendard'),
           ),
         ),
         actionsAxis: Axis.horizontal, // 모바일에서도 가로 배치 유지
@@ -121,16 +135,27 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('이메일 주소', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppTheme.textSub, fontFamily: 'Pretendard', letterSpacing: -0.2)),
+              const Text('이메일 주소',
+                  style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: AppTheme.textSub,
+                      fontFamily: 'Pretendard',
+                      letterSpacing: -0.2)),
               const SizedBox(height: 10),
               ShadInput(
                 controller: emailController,
-                placeholder: Text('example@email.com', style: TextStyle(color: AppTheme.textSub.withOpacity(0.4), fontSize: 15)),
+                placeholder: Text('example@email.com',
+                    style: TextStyle(
+                        color: AppTheme.textSub.withOpacity(0.4),
+                        fontSize: 15)),
                 keyboardType: TextInputType.emailAddress,
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
                 leading: const Padding(
                   padding: EdgeInsets.only(left: 12, right: 8),
-                  child: Icon(LucideIcons.mail, size: 20, color: AppTheme.textSub),
+                  child:
+                      Icon(LucideIcons.mail, size: 20, color: AppTheme.textSub),
                 ),
               ),
             ],
@@ -139,7 +164,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         actions: [
           ShadButton.ghost(
             onPressed: () => Navigator.pop(context),
-            child: const Text('취소', style: TextStyle(color: AppTheme.textSub, fontFamily: 'Pretendard')),
+            child: const Text('취소',
+                style: TextStyle(
+                    color: AppTheme.textSub, fontFamily: 'Pretendard')),
           ),
           ShadButton(
             onPressed: () async {
@@ -151,12 +178,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               try {
                 await Supabase.instance.client.auth.resetPasswordForEmail(
                   email,
-                  redirectTo: kIsWeb ? null : 'io.supabase.flutter://reset-callback',
+                  redirectTo:
+                      kIsWeb ? null : 'io.supabase.flutter://reset-callback',
                 );
-                
+
                 if (mounted) {
                   SnackBarUtil.showSnackBar(
-                    context, 
+                    context,
                     message: '비밀번호 재설정 링크가 이메일로 발송되었습니다.',
                   );
                 }
@@ -171,7 +199,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 }
               }
             },
-            child: const Text('이메일 발송', style: TextStyle(fontWeight: FontWeight.w700, fontFamily: 'Pretendard')),
+            child: const Text('이메일 발송',
+                style: TextStyle(
+                    fontWeight: FontWeight.w700, fontFamily: 'Pretendard')),
           ),
         ],
       ),
@@ -195,14 +225,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 shape: BoxShape.circle,
                 gradient: RadialGradient(
                   colors: [
-                    AppTheme.primaryViolet.withOpacity(0.08),
+                    AppTheme.brandSolid.withOpacity(0.06),
                     Colors.transparent,
                   ],
                 ),
               ),
             ),
           ),
-          
+
           SafeArea(
             child: Center(
               child: SingleChildScrollView(
@@ -216,27 +246,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     Center(
                       child: Column(
                         children: [
-                          Container(
-                            padding: const EdgeInsets.all(16),
-                            decoration: BoxDecoration(
-                              color: AppTheme.accentViolet,
-                              borderRadius: BorderRadius.circular(24),
-                            ),
-                            child: Image.asset(
-                              'assets/images/logo.png',
-                              height: 60,
-                            ),
-                          ),
-                          const SizedBox(height: 28),
-                          Text(
-                            AppConstants.appName,
-                            style: const TextStyle(
-                              fontSize: 32,
-                              fontWeight: FontWeight.w800,
-                              color: AppTheme.textMain,
-                              letterSpacing: -1.0,
-                              fontFamily: 'Pretendard',
-                            ),
+                          Image.asset(
+                            'assets/brand/rudi.png',
+                            width: 190,
+                            height: 190,
+                            fit: BoxFit.contain,
+                            semanticLabel: '그루 마스코트 루디',
                           ),
                           const SizedBox(height: 8),
                           const Text(
@@ -252,35 +267,57 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       ),
                     ),
                     const SizedBox(height: 52),
-                    
+
                     // Email Input
-                    const Text('이메일', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppTheme.textSub, fontFamily: 'Pretendard', letterSpacing: -0.2)),
+                    const Text('이메일',
+                        style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: AppTheme.textSub,
+                            fontFamily: 'Pretendard',
+                            letterSpacing: -0.2)),
                     const SizedBox(height: 10),
                     ShadInput(
                       controller: _emailController,
-                      placeholder: Text('example@email.com', style: TextStyle(color: AppTheme.textSub.withOpacity(0.4), fontSize: 15)),
+                      placeholder: Text('example@email.com',
+                          style: TextStyle(
+                              color: AppTheme.textSub.withOpacity(0.4),
+                              fontSize: 15)),
                       keyboardType: TextInputType.emailAddress,
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 16, vertical: 16),
                       constraints: const BoxConstraints(minHeight: 56),
                       leading: const Padding(
                         padding: EdgeInsets.only(left: 12, right: 8),
-                        child: Icon(LucideIcons.mail, size: 20, color: AppTheme.textSub),
+                        child: Icon(LucideIcons.mail,
+                            size: 20, color: AppTheme.textSub),
                       ),
                     ),
                     const SizedBox(height: 24),
-                    
+
                     // Password Input
-                    const Text('비밀번호', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppTheme.textSub, fontFamily: 'Pretendard', letterSpacing: -0.2)),
+                    const Text('비밀번호',
+                        style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: AppTheme.textSub,
+                            fontFamily: 'Pretendard',
+                            letterSpacing: -0.2)),
                     const SizedBox(height: 10),
                     ShadInput(
                       controller: _passwordController,
-                      placeholder: Text('••••••••', style: TextStyle(color: AppTheme.textSub.withOpacity(0.4), fontSize: 15)),
+                      placeholder: Text('••••••••',
+                          style: TextStyle(
+                              color: AppTheme.textSub.withOpacity(0.4),
+                              fontSize: 15)),
                       obscureText: !_showPassword,
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 16, vertical: 16),
                       constraints: const BoxConstraints(minHeight: 56),
                       leading: const Padding(
                         padding: EdgeInsets.only(left: 12, right: 8),
-                        child: Icon(LucideIcons.lock, size: 20, color: AppTheme.textSub),
+                        child: Icon(LucideIcons.lock,
+                            size: 20, color: AppTheme.textSub),
                       ),
                       trailing: SizedBox.square(
                         dimension: 36,
@@ -294,13 +331,16 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                             iconSize: 20,
                             foregroundColor: AppTheme.textSub,
                             hoverForegroundColor: AppTheme.primaryViolet,
-                            icon: Icon(_showPassword ? LucideIcons.eyeOff : LucideIcons.eye),
-                            onPressed: () => setState(() => _showPassword = !_showPassword),
+                            icon: Icon(_showPassword
+                                ? LucideIcons.eyeOff
+                                : LucideIcons.eye),
+                            onPressed: () =>
+                                setState(() => _showPassword = !_showPassword),
                           ),
                         ),
                       ),
                     ),
-                    
+
                     Align(
                       alignment: Alignment.centerRight,
                       child: ShadButton.ghost(
@@ -317,28 +357,42 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       ),
                     ),
                     const SizedBox(height: 20),
-                    
+
                     // Login Button
                     ShadButton(
                       onPressed: _isLoading ? null : _handleEmailLogin,
                       size: ShadButtonSize.lg,
-                      child: _isLoading 
-                          ? ShadcnSpinner(color: Colors.white, size: 20) 
-                          : const Text('로그인', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, fontFamily: 'Pretendard')),
+                      child: _isLoading
+                          ? ShadcnSpinner(color: Colors.white, size: 20)
+                          : const Text('로그인',
+                              style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w700,
+                                  fontFamily: 'Pretendard')),
                     ),
-                    
+
                     const SizedBox(height: 12),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        const Text('계정이 없으신가요?', style: TextStyle(color: AppTheme.textSub, fontSize: 14, fontFamily: 'Pretendard')),
+                        const Text('계정이 없으신가요?',
+                            style: TextStyle(
+                                color: AppTheme.textSub,
+                                fontSize: 14,
+                                fontFamily: 'Pretendard')),
                         ShadButton.link(
                           onPressed: () => Navigator.push(
                             context,
-                            MaterialPageRoute(builder: (context) => const RegistrationScreen()),
+                            MaterialPageRoute(
+                                builder: (context) =>
+                                    const RegistrationScreen()),
                           ),
                           padding: const EdgeInsets.symmetric(horizontal: 8),
-                          child: const Text('회원가입', style: TextStyle(fontWeight: FontWeight.w700, color: AppTheme.primaryViolet, fontFamily: 'Pretendard')),
+                          child: const Text('회원가입',
+                              style: TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  color: AppTheme.primaryViolet,
+                                  fontFamily: 'Pretendard')),
                         ),
                       ],
                     ),
@@ -349,19 +403,25 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         const Expanded(child: Divider(color: AppTheme.border)),
                         Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 16),
-                          child: Text('소셜 로그인', style: TextStyle(color: AppTheme.textSub.withOpacity(0.6), fontSize: 12, fontWeight: FontWeight.w500, fontFamily: 'Pretendard')),
+                          child: Text('소셜 로그인',
+                              style: TextStyle(
+                                  color: AppTheme.textSub.withOpacity(0.6),
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w500,
+                                  fontFamily: 'Pretendard')),
                         ),
                         const Expanded(child: Divider(color: AppTheme.border)),
                       ],
                     ),
                     const SizedBox(height: 24),
-                    
+
                     // Social Buttons
                     Row(
                       children: [
                         Expanded(
                           child: ShadButton.outline(
-                            onPressed: () => _signInWithSocial(OAuthProvider.kakao),
+                            onPressed: () =>
+                                _signInWithSocial(OAuthProvider.kakao),
                             backgroundColor: const Color(0xFFFEE500),
                             hoverBackgroundColor: const Color(0xFFFDE100),
                             // 보더 제거를 위해 최신 API에 맞는 속성 사용 또는 명시적 투명 설정
@@ -369,9 +429,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                             child: const Row(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
-                                Icon(LucideIcons.messageCircle, size: 20, color: Color(0xFF191919)),
+                                Icon(LucideIcons.messageCircle,
+                                    size: 20, color: Color(0xFF191919)),
                                 SizedBox(width: 10),
-                                Text('카카오', style: TextStyle(color: Color(0xFF191919), fontWeight: FontWeight.w600, fontFamily: 'Pretendard')),
+                                Text('카카오',
+                                    style: TextStyle(
+                                        color: Color(0xFF191919),
+                                        fontWeight: FontWeight.w600,
+                                        fontFamily: 'Pretendard')),
                               ],
                             ),
                           ),
@@ -379,14 +444,20 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         const SizedBox(width: 12),
                         Expanded(
                           child: ShadButton.outline(
-                            onPressed: () => _signInWithSocial(OAuthProvider.google),
+                            onPressed: () =>
+                                _signInWithSocial(OAuthProvider.google),
                             backgroundColor: Colors.white,
                             child: const Row(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
-                                Icon(Icons.g_mobiledata, size: 28, color: AppTheme.textMain),
+                                Icon(Icons.g_mobiledata,
+                                    size: 28, color: AppTheme.textMain),
                                 SizedBox(width: 4),
-                                Text('Google', style: TextStyle(color: AppTheme.textMain, fontWeight: FontWeight.w600, fontFamily: 'Pretendard')),
+                                Text('Google',
+                                    style: TextStyle(
+                                        color: AppTheme.textMain,
+                                        fontWeight: FontWeight.w600,
+                                        fontFamily: 'Pretendard')),
                               ],
                             ),
                           ),
@@ -397,7 +468,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     Center(
                       child: Text(
                         'Version ${AppConstants.appVersion}',
-                        style: TextStyle(color: AppTheme.textSub.withOpacity(0.5), fontSize: 12, fontFamily: 'Pretendard'),
+                        style: TextStyle(
+                            color: AppTheme.textSub.withOpacity(0.5),
+                            fontSize: 12,
+                            fontFamily: 'Pretendard'),
                       ),
                     ),
                     const SizedBox(height: 20),

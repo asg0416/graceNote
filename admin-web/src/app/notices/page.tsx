@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
+import { dialog } from '@/components/DialogProvider';
 
 function cn(...inputs: ClassValue[]) {
     return twMerge(clsx(inputs));
@@ -64,7 +65,7 @@ export default function NoticesPage() {
                     *,
                     created_by_profile:profiles!created_by(full_name),
                     church:churches(name),
-                    department:departments!department_id(name)
+                    department:departments!notices_department_id_fkey(name)
                 `);
 
             if (userProfile.is_master) {
@@ -88,7 +89,7 @@ export default function NoticesPage() {
     };
 
     const handleDelete = async (id: string) => {
-        if (!confirm('정말 삭제하시겠습니까?')) return;
+        if (!(await dialog.confirm('정말 삭제하시겠습니까?', { destructive: true }))) return;
         try {
             const { error } = await supabase.from('notices').delete().eq('id', id);
             if (error) throw error;
@@ -118,7 +119,7 @@ export default function NoticesPage() {
     if (loading) {
         return (
             <div className="h-[80vh] flex flex-col items-center justify-center gap-4">
-                <Loader2 className="w-10 h-10 text-indigo-600 animate-spin" />
+                <Loader2 className="w-10 h-10 text-groo-600 animate-spin" />
                 <p className="text-slate-400 font-bold text-xs uppercase tracking-widest">공지사항 로딩 중...</p>
             </div>
         );
@@ -128,16 +129,16 @@ export default function NoticesPage() {
         <div className="space-y-8 max-w-7xl mx-auto pb-20">
             <header className="flex flex-col md:flex-row md:items-center justify-between gap-6 px-2">
                 <div className="space-y-2">
-                    <div className="inline-flex items-center gap-2 px-3 py-1 bg-indigo-50 dark:bg-indigo-500/10 border border-indigo-100 dark:border-indigo-500/20 rounded-full">
-                        <Megaphone className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
-                        <span className="text-[10px] font-black text-indigo-600 dark:text-indigo-400 uppercase tracking-widest">커뮤니케이션</span>
+                    <div className="inline-flex items-center gap-2 px-3 py-1 bg-groo-50 dark:bg-groo-500/10 border border-groo-100 dark:border-groo-500/20 rounded-full">
+                        <Megaphone className="w-3.5 h-3.5 text-groo-600 dark:text-groo-400" />
+                        <span className="text-[10px] font-black text-groo-600 dark:text-groo-400 uppercase tracking-widest">커뮤니케이션</span>
                     </div>
                     <h1 className="text-3xl sm:text-4xl font-black text-slate-900 dark:text-white tracking-tighter">공지사항 관리</h1>
                     <p className="text-slate-500 font-bold text-xs sm:text-sm tracking-tight">전체, 교회, 부서별 공지사항을 발행하고 관리합니다.</p>
                 </div>
-                <button
+                <button data-groo-variant="neutralSolid"
                     onClick={() => router.push('/notices/new')}
-                    className="flex items-center justify-center gap-2 px-6 py-4 bg-indigo-600 text-white rounded-2xl font-black text-sm hover:scale-105 active:scale-95 transition-all shadow-xl shadow-indigo-500/20"
+                    className="flex items-center justify-center gap-2 px-6 py-4 bg-groo-600 text-white rounded-2xl font-black text-sm hover:scale-105 active:scale-95 transition-all shadow-xl shadow-groo-500/20"
                 >
                     <Plus className="w-5 h-5" />
                     새 공지사항 작성
@@ -156,14 +157,14 @@ export default function NoticesPage() {
                     notices.map((notice) => {
                         const badges = getTargetBadges(notice);
                         return (
-                            <div key={notice.id} className="group bg-white dark:bg-[#111827]/60 backdrop-blur-xl border border-slate-200 dark:border-slate-800/60 rounded-2xl p-6 sm:p-8 hover:border-indigo-500/50 transition-all duration-300 shadow-sm hover:shadow-2xl">
+                            <div key={notice.id} className="group bg-white dark:bg-[#111827]/60 backdrop-blur-xl border border-slate-200 dark:border-slate-800/60 rounded-2xl p-6 sm:p-8 hover:border-groo-500/50 transition-all duration-300 shadow-sm hover:shadow-2xl">
                                 <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-6">
                                     <div className="space-y-4 flex-1">
                                         <div className="flex flex-wrap items-center gap-2">
                                             {badges.map((badge, i) => (
                                                 <span key={i} className={cn(
                                                     "px-2.5 py-1 text-white text-[9px] font-black rounded-lg uppercase tracking-widest flex items-center gap-1",
-                                                    badge.icon === 'globe' ? 'bg-rose-500' : badge.icon === 'church' ? 'bg-indigo-500' : 'bg-emerald-500'
+                                                    badge.icon === 'globe' ? 'bg-rose-500' : badge.icon === 'church' ? 'bg-teal-500' : 'bg-emerald-500'
                                                 )}>
                                                     {badge.icon === 'globe' && <Globe className="w-3 h-3" />}
                                                     {badge.icon === 'church' && <Church className="w-3 h-3" />}
@@ -181,7 +182,7 @@ export default function NoticesPage() {
                                             )}
                                         </div>
 
-                                        <h3 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white group-hover:text-indigo-600 transition-colors tracking-tight leading-tight">
+                                        <h3 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white group-hover:text-groo-600 transition-colors tracking-tight leading-tight">
                                             {notice.title}
                                         </h3>
 
@@ -207,7 +208,7 @@ export default function NoticesPage() {
                                         <div className="flex sm:flex-col gap-2 shrink-0">
                                             <button
                                                 onClick={() => router.push(`/notices/${notice.id}/edit`)}
-                                                className="flex-1 sm:flex-none p-3 bg-slate-50 dark:bg-slate-800 text-slate-400 hover:text-indigo-600 dark:hover:text-white hover:bg-indigo-50 dark:hover:bg-indigo-600/20 rounded-2xl transition-all border border-transparent hover:border-indigo-500/30"
+                                                className="flex-1 sm:flex-none p-3 bg-slate-50 dark:bg-slate-800 text-slate-400 hover:text-groo-600 dark:hover:text-white hover:bg-groo-50 dark:hover:bg-groo-600/20 rounded-2xl transition-all border border-transparent hover:border-groo-500/30"
                                             >
                                                 <Edit className="w-5 h-5" />
                                             </button>

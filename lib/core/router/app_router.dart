@@ -1,4 +1,9 @@
+import 'package:grace_note/features/personal_space/presentation/screens/personal_space_screen.dart';
+import 'package:grace_note/features/personal_devotion/presentation/screens/personal_devotion_screen.dart';
 import 'dart:async';
+import 'package:grace_note/features/legal/presentation/widgets/policy_consent_gate.dart';
+import 'package:grace_note/features/legal/presentation/screens/legal_document_screen.dart';
+import 'package:grace_note/features/legal/presentation/screens/account_deletion_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:go_router/go_router.dart';
@@ -48,11 +53,9 @@ import 'package:grace_note/core/providers/user_role_provider.dart';
 import 'package:grace_note/core/providers/data_providers.dart';
 import 'package:grace_note/core/services/push_notification_service.dart';
 import 'package:grace_note/core/widgets/shadcn_spinner.dart';
-import 'package:grace_note/core/widgets/push_permission_banner.dart';
 import 'package:grace_note/core/widgets/iam_overlay.dart';
 import 'package:lucide_icons/lucide_icons.dart' as lucide;
 import 'package:intl/intl.dart';
-
 
 /// ChangeNotifier that listens to Supabase auth state changes.
 /// Used as GoRouter's refreshListenable to trigger redirect on auth changes.
@@ -60,7 +63,8 @@ class AuthChangeNotifier extends ChangeNotifier {
   late final StreamSubscription<AuthState> _subscription;
 
   AuthChangeNotifier() {
-    _subscription = Supabase.instance.client.auth.onAuthStateChange.listen((data) {
+    _subscription =
+        Supabase.instance.client.auth.onAuthStateChange.listen((data) {
       notifyListeners();
     });
   }
@@ -71,7 +75,6 @@ class AuthChangeNotifier extends ChangeNotifier {
     super.dispose();
   }
 }
-
 
 /// Navigator keys for each tab branch
 final _rootNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'root');
@@ -94,8 +97,9 @@ GoRouter createAppRouter(AuthChangeNotifier authNotifier) {
       final location = state.matchedLocation;
 
       // Auth routes that don't require login
-      final isAuthRoute = location == '/login' || 
-                          location == '/password-reset';
+      final isAuthRoute = location == '/login' ||
+          location == '/password-reset' ||
+          location.startsWith('/legal/');
 
       // Not logged in → redirect to login (unless already there)
       if (!isLoggedIn && !isAuthRoute) {
@@ -110,6 +114,16 @@ GoRouter createAppRouter(AuthChangeNotifier authNotifier) {
       return null; // No redirect
     },
     routes: [
+      GoRoute(
+          path: '/account-deletion',
+          builder: (context, state) => const AccountDeletionScreen()),
+      GoRoute(
+          path: '/consent-settings',
+          builder: (context, state) => const PolicyConsentSettingsScreen()),
+      GoRoute(
+          path: '/legal/:document',
+          builder: (context, state) =>
+              LegalDocumentScreen(document: state.pathParameters['document']!)),
       // ── Auth Routes (outside shell) ──
       GoRoute(
         path: '/login',
@@ -120,10 +134,23 @@ GoRouter createAppRouter(AuthChangeNotifier authNotifier) {
         builder: (context, state) => const PasswordResetScreen(),
       ),
 
+      // Installed home widgets from older builds may still hold these links.
+      GoRoute(path: '/open', redirect: (context, state) => '/prayer'),
+      GoRoute(path: '/pray', redirect: (context, state) => '/prayer'),
+
       // ── Authenticated Routes (with auth shell + tab shell) ──
       ShellRoute(
-        builder: (context, state, child) => AuthenticatedShell(child: child),
+        builder: (context, state, child) =>
+            PolicyConsentGate(child: AuthenticatedShell(child: child)),
         routes: [
+          GoRoute(
+            path: '/personal-devotion',
+            builder: (context, state) => const PersonalDevotionScreen(),
+          ),
+          GoRoute(
+            path: '/my-prayer-history',
+            builder: (context, state) => const MemberMyPrayerScreen(),
+          ),
           StatefulShellRoute.indexedStack(
             builder: (context, state, navigationShell) {
               return ScaffoldWithNavBar(navigationShell: navigationShell);
@@ -144,7 +171,8 @@ GoRouter createAppRouter(AuthChangeNotifier authNotifier) {
                         builder: (context, state) {
                           final extra = state.extra as Map<String, dynamic>;
                           return AdminMemberDetailScreen(
-                            directoryMemberId: extra['directoryMemberId'] as String,
+                            directoryMemberId:
+                                extra['directoryMemberId'] as String,
                             fullName: extra['fullName'] as String,
                             groupName: extra['groupName'] as String,
                             groupId: extra['groupId'] as String,
@@ -191,10 +219,12 @@ GoRouter createAppRouter(AuthChangeNotifier authNotifier) {
                         builder: (context, state) {
                           final extra = state.extra as Map<String, dynamic>;
                           return AttendanceCheckScreen(
-                            initialMembers: extra['initialMembers'] as List<Map<String, dynamic>>,
+                            initialMembers: extra['initialMembers']
+                                as List<Map<String, dynamic>>,
                             isPastWeek: extra['isPastWeek'] as bool? ?? false,
                             groupId: extra['groupId'] as String?,
-                            isNewFamilyGroup: extra['isNewFamilyGroup'] as bool? ?? false,
+                            isNewFamilyGroup:
+                                extra['isNewFamilyGroup'] as bool? ?? false,
                           );
                         },
                       ),
@@ -222,6 +252,11 @@ GoRouter createAppRouter(AuthChangeNotifier authNotifier) {
                       child: MoreScreen(),
                     ),
                     routes: [
+                      GoRoute(
+                        path: 'personal-devotion',
+                        builder: (context, state) =>
+                            const PersonalDevotionScreen(),
+                      ),
                       GoRoute(
                         path: 'saved-prayers',
                         builder: (context, state) => const SavedPrayersScreen(),
@@ -259,7 +294,8 @@ GoRouter createAppRouter(AuthChangeNotifier authNotifier) {
                       ),
                       GoRoute(
                         path: 'notifications',
-                        builder: (context, state) => const NotificationSettingsScreen(),
+                        builder: (context, state) =>
+                            const NotificationSettingsScreen(),
                       ),
                       GoRoute(
                         path: 'notices',
@@ -274,8 +310,15 @@ GoRouter createAppRouter(AuthChangeNotifier authNotifier) {
                         builder: (context, state) => const ServiceGuideScreen(),
                       ),
                       GoRoute(
+                        path: 'licenses',
+                        builder: (context, state) => const LicensePage(
+                          applicationName: '그루',
+                        ),
+                      ),
+                      GoRoute(
                         path: 'password',
-                        builder: (context, state) => const ChangePasswordScreen(),
+                        builder: (context, state) =>
+                            const ChangePasswordScreen(),
                       ),
                     ],
                   ),
@@ -288,7 +331,6 @@ GoRouter createAppRouter(AuthChangeNotifier authNotifier) {
     ],
   );
 }
-
 
 // ═══════════════════════════════════════════════════════════════════
 // AuthenticatedShell — replaces AuthGate's post-auth logic
@@ -304,9 +346,11 @@ class AuthenticatedShell extends ConsumerStatefulWidget {
   ConsumerState<AuthenticatedShell> createState() => _AuthenticatedShellState();
 }
 
-class _AuthenticatedShellState extends ConsumerState<AuthenticatedShell> with WidgetsBindingObserver {
+class _AuthenticatedShellState extends ConsumerState<AuthenticatedShell>
+    with WidgetsBindingObserver {
   bool _pushRequested = false;
   DateTime? _lastTokenRefresh; // 마지막 토큰 갱신 시각 추적
+  bool _pushRefreshInFlight = false;
 
   @override
   void initState() {
@@ -325,15 +369,13 @@ class _AuthenticatedShellState extends ConsumerState<AuthenticatedShell> with Wi
     if (state == AppLifecycleState.resumed) {
       debugPrint('App resumed: Silently refreshing session and data');
       _refreshAllDataSilently();
-      // 마지막 토큰 갱신으로부터 24시간 경과 시 재갱신 (Service Worker 업데이트 대응)
-      if (kIsWeb && _pushRequested) {
+      // 마지막 토큰 갱신으로부터 24시간 경과 시 네이티브 토큰 재확인
+      if (_pushRequested) {
         final now = DateTime.now();
         final shouldRefresh = _lastTokenRefresh == null ||
             now.difference(_lastTokenRefresh!).inHours >= 24;
         if (shouldRefresh) {
-          _lastTokenRefresh = now;
-          PushNotificationService().requestPermissionAndSaveToken();
-          debugPrint('App resumed: FCM token refreshed (24h interval)');
+          unawaited(_refreshPushToken());
         }
       }
     }
@@ -344,13 +386,16 @@ class _AuthenticatedShellState extends ConsumerState<AuthenticatedShell> with Wi
       await Future.delayed(const Duration(milliseconds: 300));
       final session = Supabase.instance.client.auth.currentSession;
       if (session == null || session.isExpired) {
-        try { await Supabase.instance.client.auth.getUser(); } catch (_) {}
+        try {
+          await Supabase.instance.client.auth.getUser();
+        } catch (_) {}
       }
 
       // 사용자가 텍스트 입력 중이면 data invalidation 건너뜀 (입력 유실 방지)
       final isEditing = ref.read(isUserEditingProvider);
       if (isEditing) {
-        debugPrint('Silent refresh: User is editing, skipping data invalidation');
+        debugPrint(
+            'Silent refresh: User is editing, skipping data invalidation');
         return;
       }
 
@@ -372,16 +417,24 @@ class _AuthenticatedShellState extends ConsumerState<AuthenticatedShell> with Wi
   }
 
   void _requestPushPermission() {
-    if (_pushRequested) return;
+    if (kIsWeb || _pushRequested) return;
     _pushRequested = true;
-    _lastTokenRefresh = DateTime.now();
     Future.delayed(const Duration(seconds: 2), () {
-      PushNotificationService().requestPermissionAndSaveToken();
+      if (mounted) unawaited(_refreshPushToken());
     });
-    if (kIsWeb) {
-      Future.delayed(const Duration(seconds: 1), () {
-        PushNotificationService().checkInitialDeepLink();
-      });
+  }
+
+  Future<void> _refreshPushToken() async {
+    if (_pushRefreshInFlight || !_pushRequested || !mounted) return;
+    _pushRefreshInFlight = true;
+    try {
+      final registered =
+          await PushNotificationService().requestPermissionAndSaveToken();
+      if (registered) {
+        _lastTokenRefresh = DateTime.now();
+      }
+    } finally {
+      _pushRefreshInFlight = false;
     }
   }
 
@@ -392,7 +445,7 @@ class _AuthenticatedShellState extends ConsumerState<AuthenticatedShell> with Wi
     // Without this, the first auth event may not fire on page load,
     // leaving all downstream providers stuck in loading state.
     final authStateAsync = ref.watch(authStateProvider);
-    
+
     // If auth state itself is still loading, show loading screen
     if (authStateAsync.isLoading && !authStateAsync.hasValue) {
       return _buildLoadingScreen('인증 상태 확인 중...');
@@ -412,8 +465,8 @@ class _AuthenticatedShellState extends ConsumerState<AuthenticatedShell> with Wi
         return const PhoneVerificationScreen();
       }
 
-      final bool isPendingAdmin = profile.adminStatus == 'pending' || 
-                                  (profile.role == 'admin' && profile.adminStatus != 'approved');
+      final bool isPendingAdmin = profile.adminStatus == 'pending' ||
+          (profile.role == 'admin' && profile.adminStatus != 'approved');
       if (isPendingAdmin && !profile.isMaster) {
         return const AdminPendingScreen();
       }
@@ -428,10 +481,10 @@ class _AuthenticatedShellState extends ConsumerState<AuthenticatedShell> with Wi
 
     // Transient error handling
     final errorStr = profileAsync.error.toString();
-    final isTransientError = errorStr.contains('Realtime') || 
-                            errorStr.contains('1006') || 
-                            errorStr.contains('Failed to fetch');
-    
+    final isTransientError = errorStr.contains('Realtime') ||
+        errorStr.contains('1006') ||
+        errorStr.contains('Failed to fetch');
+
     if (isTransientError) {
       return _buildLoadingScreen('연결을 복구하고 있습니다...');
     }
@@ -448,7 +501,11 @@ class _AuthenticatedShellState extends ConsumerState<AuthenticatedShell> with Wi
           children: [
             const CircularProgressIndicator(),
             const SizedBox(height: 24),
-            Text(message, style: const TextStyle(color: AppTheme.textSub, fontSize: 14, fontFamily: 'Pretendard')),
+            Text(message,
+                style: const TextStyle(
+                    color: AppTheme.textSub,
+                    fontSize: 14,
+                    fontFamily: 'Pretendard')),
           ],
         ),
       ),
@@ -460,14 +517,13 @@ class _AuthenticatedShellState extends ConsumerState<AuthenticatedShell> with Wi
       error: error,
       onRetry: _refreshAllData,
       onLogout: () async {
-        await Supabase.instance.client.auth.signOut();
+        await ref.read(repositoryProvider).signOut();
         ref.invalidate(userProfileProvider);
         ref.invalidate(userGroupsProvider);
       },
     );
   }
 }
-
 
 // ═══════════════════════════════════════════════════════════════════
 // ScaffoldWithNavBar — Bottom navigation bar management
@@ -494,24 +550,45 @@ class _ScaffoldWithNavBarState extends ConsumerState<ScaffoldWithNavBar> {
     final hasNewNotices = ref.watch(hasNewNoticesProvider).value ?? false;
     final hasBadge = unreadInquiries > 0 || hasNewNotices;
 
+    // A stored work-space choice cannot be resolved until its memberships
+    // have been confirmed. Avoid showing personal space for a moment while
+    // reconnecting; a successful empty list still switches to personal.
+    if (!groupsAsync.hasValue &&
+        ref.read(activeMembershipProvider.notifier).hasStoredWorkSpace) {
+      return Scaffold(
+        backgroundColor: Colors.white,
+        body: Center(
+          child: Text(
+            groupsAsync.hasError ? '연결을 복구하고 있습니다...' : '그루를 준비하고 있습니다',
+            style: const TextStyle(color: AppTheme.textSub, fontSize: 15),
+          ),
+        ),
+      );
+    }
+
     // Role loading: if activeRole is null, check if data is still loading
     final profileAsync = ref.watch(userProfileProvider);
     if (activeRole == null) {
       // profile 또는 groups가 아직 로딩 중이면 로딩 화면 표시
       final isStillLoading = (groupsAsync.isLoading && !groupsAsync.hasValue) ||
-                             (profileAsync.isLoading && !profileAsync.hasValue) ||
-                             (!profileAsync.hasValue);
+          (profileAsync.isLoading && !profileAsync.hasValue) ||
+          (!profileAsync.hasValue);
       if (isStillLoading) {
-        return Scaffold(
+        return const Scaffold(
           backgroundColor: Colors.white,
           body: Center(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 ShadcnSpinner(size: 32),
-                const SizedBox(height: 24),
-                const Text('그레이스노트를 준비하고 있습니다',
-                  style: TextStyle(color: AppTheme.textMain, fontWeight: FontWeight.w700, fontSize: 15, letterSpacing: -0.5, fontFamily: 'Pretendard')),
+                SizedBox(height: 24),
+                Text('그루를 준비하고 있습니다',
+                    style: TextStyle(
+                        color: AppTheme.textMain,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 15,
+                        letterSpacing: -0.5,
+                        fontFamily: 'Pretendard')),
               ],
             ),
           ),
@@ -522,12 +599,15 @@ class _ScaffoldWithNavBarState extends ConsumerState<ScaffoldWithNavBar> {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              const Icon(lucide.LucideIcons.alertCircle, size: 48, color: AppTheme.textSub),
+              const Icon(lucide.LucideIcons.alertCircle,
+                  size: 48, color: AppTheme.textSub),
               const SizedBox(height: 16),
-              const Text('소속 정보를 불러올 수 없습니다', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+              const Text('소속 정보를 불러올 수 없습니다',
+                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
               const SizedBox(height: 8),
               const Text('관리자가 아직 조를 배정하지 않았거나\n데이터 동기화 중일 수 있습니다.',
-                textAlign: TextAlign.center, style: TextStyle(color: AppTheme.textSub, fontSize: 13)),
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: AppTheme.textSub, fontSize: 13)),
               const SizedBox(height: 24),
               ElevatedButton(
                 onPressed: () {
@@ -535,11 +615,15 @@ class _ScaffoldWithNavBarState extends ConsumerState<ScaffoldWithNavBar> {
                   ref.invalidate(userProfileProvider);
                 },
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: AppTheme.primaryViolet, foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 14),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                  backgroundColor: AppTheme.primaryViolet,
+                  foregroundColor: Colors.white,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 32, vertical: 14),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16)),
                 ),
-                child: const Text('다시 시도', style: TextStyle(fontWeight: FontWeight.w700)),
+                child: const Text('다시 시도',
+                    style: TextStyle(fontWeight: FontWeight.w700)),
               ),
             ],
           ),
@@ -554,6 +638,11 @@ class _ScaffoldWithNavBarState extends ConsumerState<ScaffoldWithNavBar> {
       _lastRole = activeRole;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
+        // A widget or notification may open a deep link while the shell is
+        // rebuilding after resume. Initial role setup must not overwrite it.
+        final currentPath =
+            GoRouter.of(context).routerDelegate.currentConfiguration.uri.path;
+        if (previousRole == null && currentPath != '/record') return;
         if (activeRole == AppRole.admin) {
           // 관리자: 기도소식 탭(1)으로 이동 & 현재 탭 스택 초기화
           navigationShell.goBranch(1, initialLocation: true);
@@ -578,10 +667,17 @@ class _ScaffoldWithNavBarState extends ConsumerState<ScaffoldWithNavBar> {
     int currentVisualIndex;
     if (isMember) {
       switch (navigationShell.currentIndex) {
-        case 0: currentVisualIndex = 0; break;
-        case 1: currentVisualIndex = 1; break;
-        case 3: currentVisualIndex = 2; break;
-        default: currentVisualIndex = 0;
+        case 0:
+          currentVisualIndex = 0;
+          break;
+        case 1:
+          currentVisualIndex = 1;
+          break;
+        case 3:
+          currentVisualIndex = 2;
+          break;
+        default:
+          currentVisualIndex = 0;
       }
     } else {
       currentVisualIndex = navigationShell.currentIndex;
@@ -591,7 +687,6 @@ class _ScaffoldWithNavBarState extends ConsumerState<ScaffoldWithNavBar> {
       backgroundColor: Colors.white,
       body: Column(
         children: [
-          const PushPermissionBanner(),
           Expanded(child: navigationShell),
         ],
       ),
@@ -614,10 +709,17 @@ class _ScaffoldWithNavBarState extends ConsumerState<ScaffoldWithNavBar> {
                 int branchIndex;
                 if (isMember) {
                   switch (visualIndex) {
-                    case 0: branchIndex = 0; break;
-                    case 1: branchIndex = 1; break;
-                    case 2: branchIndex = 3; break;
-                    default: branchIndex = 0;
+                    case 0:
+                      branchIndex = 0;
+                      break;
+                    case 1:
+                      branchIndex = 1;
+                      break;
+                    case 2:
+                      branchIndex = 3;
+                      break;
+                    default:
+                      branchIndex = 0;
                   }
                 } else {
                   branchIndex = visualIndex;
@@ -643,35 +745,67 @@ class _ScaffoldWithNavBarState extends ConsumerState<ScaffoldWithNavBar> {
   }) {
     if (activeRole == AppRole.admin || activeRole == AppRole.leader) {
       return [
-        _buildNavItem(index: 0, currentIndex: currentIndex,
-          lucideIcon: lucide.LucideIcons.userCircle,
-          label: activeRole == AppRole.admin ? '구성원' : '기록', onTap: onTap),
-        _buildNavItem(index: 1, currentIndex: currentIndex,
-          lucideIcon: lucide.LucideIcons.scrollText, label: '기도소식', onTap: onTap),
-        _buildNavItem(index: 2, currentIndex: currentIndex,
-          lucideIcon: lucide.LucideIcons.barChart3, label: '출석', onTap: onTap),
-        _buildNavItem(index: 3, currentIndex: currentIndex,
-          lucideIcon: lucide.LucideIcons.moreHorizontal, label: '더보기', hasBadge: hasBadge, onTap: onTap),
+        _buildNavItem(
+            index: 0,
+            currentIndex: currentIndex,
+            lucideIcon: lucide.LucideIcons.userCircle,
+            label: activeRole == AppRole.admin ? '구성원' : '기록',
+            onTap: onTap),
+        _buildNavItem(
+            index: 1,
+            currentIndex: currentIndex,
+            lucideIcon: lucide.LucideIcons.scrollText,
+            label: '기도소식',
+            onTap: onTap),
+        _buildNavItem(
+            index: 2,
+            currentIndex: currentIndex,
+            lucideIcon: lucide.LucideIcons.barChart3,
+            label: '출석',
+            onTap: onTap),
+        _buildNavItem(
+            index: 3,
+            currentIndex: currentIndex,
+            lucideIcon: lucide.LucideIcons.moreHorizontal,
+            label: '더보기',
+            hasBadge: hasBadge,
+            onTap: onTap),
       ];
     } else {
       return [
-        _buildNavItem(index: 0, currentIndex: currentIndex,
-          lucideIcon: lucide.LucideIcons.userCircle, label: '나의 기도', onTap: onTap),
-        _buildNavItem(index: 1, currentIndex: currentIndex,
-          lucideIcon: lucide.LucideIcons.scrollText, label: '기도소식', onTap: onTap),
-        _buildNavItem(index: 2, currentIndex: currentIndex,
-          lucideIcon: lucide.LucideIcons.moreHorizontal, label: '더보기', hasBadge: hasBadge, onTap: onTap),
+        _buildNavItem(
+            index: 0,
+            currentIndex: currentIndex,
+            lucideIcon: lucide.LucideIcons.userCircle,
+            label: '나의 공간',
+            onTap: onTap),
+        _buildNavItem(
+            index: 1,
+            currentIndex: currentIndex,
+            lucideIcon: lucide.LucideIcons.scrollText,
+            label: '기도소식',
+            onTap: onTap),
+        _buildNavItem(
+            index: 2,
+            currentIndex: currentIndex,
+            lucideIcon: lucide.LucideIcons.moreHorizontal,
+            label: '더보기',
+            hasBadge: hasBadge,
+            onTap: onTap),
       ];
     }
   }
 
   Widget _buildNavItem({
-    required int index, required int currentIndex,
-    required IconData lucideIcon, required String label,
-    required void Function(int) onTap, bool hasBadge = false,
+    required int index,
+    required int currentIndex,
+    required IconData lucideIcon,
+    required String label,
+    required void Function(int) onTap,
+    bool hasBadge = false,
   }) {
     final isSelected = currentIndex == index;
-    final color = isSelected ? AppTheme.primaryViolet : const Color(0xFF94A3B8);
+    final color = isSelected ? AppTheme.brandInk : const Color(0xFF94A3B8);
 
     return Expanded(
       child: GestureDetector(
@@ -685,21 +819,30 @@ class _ScaffoldWithNavBarState extends ConsumerState<ScaffoldWithNavBar> {
               children: [
                 Icon(lucideIcon, size: 20, color: color),
                 if (hasBadge)
-                  Positioned(right: -2, top: -2,
-                    child: Container(width: 5, height: 5,
-                      decoration: const BoxDecoration(color: AppTheme.error, shape: BoxShape.circle))),
+                  Positioned(
+                      right: -2,
+                      top: -2,
+                      child: Container(
+                          width: 5,
+                          height: 5,
+                          decoration: const BoxDecoration(
+                              color: AppTheme.error, shape: BoxShape.circle))),
               ],
             ),
             const SizedBox(height: 4),
-            Text(label, style: TextStyle(fontSize: 11, fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
-              color: color, fontFamily: 'Pretendard', letterSpacing: -0.3)),
+            Text(label,
+                style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+                    color: color,
+                    fontFamily: 'Pretendard',
+                    letterSpacing: -0.3)),
           ],
         ),
       ),
     );
   }
 }
-
 
 // ═══════════════════════════════════════════════════════════════════
 // Tab Placeholder Widgets
@@ -713,6 +856,8 @@ class _RecordTabPlaceholder extends ConsumerWidget {
     final activeRole = ref.watch(activeRoleProvider);
     final groupsAsync = ref.watch(userGroupsProvider);
 
+    if (activeRole == AppRole.member) return const PersonalSpaceScreen();
+
     return groupsAsync.when(
       skipLoadingOnReload: true,
       skipError: true, // [FIX] 일시적 네트워크 에러 시 전체 화면 파괴(에러 스크린 전환) 방지
@@ -720,7 +865,8 @@ class _RecordTabPlaceholder extends ConsumerWidget {
         switch (activeRole) {
           case AppRole.admin:
             final profile = ref.watch(userProfileProvider).value;
-            final adminGroup = groups.isNotEmpty ? groups.first : <String, dynamic>{};
+            final adminGroup =
+                groups.isNotEmpty ? groups.first : <String, dynamic>{};
             return DepartmentMemberDirectoryScreen(
               departmentId: profile?.departmentId ?? '',
               departmentName: '',
@@ -732,17 +878,17 @@ class _RecordTabPlaceholder extends ConsumerWidget {
             }
             return const AttendancePrayerScreen(isActive: true);
           case AppRole.member:
-            return const MemberMyPrayerScreen();
+            return const PersonalSpaceScreen();
           default:
             return const Scaffold(body: Center(child: Text('역할을 선택해주세요.')));
         }
       },
-      loading: () => const Scaffold(body: Center(child: CircularProgressIndicator())),
+      loading: () =>
+          const Scaffold(body: Center(child: CircularProgressIndicator())),
       error: (e, _) => Scaffold(body: Center(child: Text('오류: $e'))),
     );
   }
 }
-
 
 class _AttendanceTabPlaceholder extends ConsumerWidget {
   const _AttendanceTabPlaceholder();
@@ -757,10 +903,11 @@ class _AttendanceTabPlaceholder extends ConsumerWidget {
       skipLoadingOnReload: true,
       skipError: true, // [FIX] 일시적 네트워크 에러 시 전체 화면 파괴 방지
       data: (groups) {
-        // [FIX] admin은 group_members에 없을 수 있으므로 groups 체크보다 먼저 분기
+        // [FIX] 관리자는 현재 조 소속 목록이 없어도 부서 대시보드로 진입해야 하므로 목록 검사보다 먼저 분기
         if (activeRole == AppRole.admin) {
           final profile = ref.watch(userProfileProvider).value;
-          final adminGroup = groups.isNotEmpty ? groups.first : <String, dynamic>{};
+          final adminGroup =
+              groups.isNotEmpty ? groups.first : <String, dynamic>{};
           return DepartmentAttendanceDashboardScreen(
             departmentId: profile?.departmentId ?? '',
             departmentName: '',
@@ -773,21 +920,21 @@ class _AttendanceTabPlaceholder extends ConsumerWidget {
         }
 
         // leader
-        final targetGroupId = activeMembership?.groupId ?? 
+        final targetGroupId = activeMembership?.groupId ??
             (groups.isNotEmpty ? groups.first['group_id'] : '');
-        final targetGroupName = activeMembership?.groupName ?? 
+        final targetGroupName = activeMembership?.groupName ??
             (groups.isNotEmpty ? groups.first['group_name'] : '');
         return AttendanceDashboardScreen(
           groupId: targetGroupId,
           groupName: targetGroupName,
         );
       },
-      loading: () => const Scaffold(body: Center(child: CircularProgressIndicator())),
+      loading: () =>
+          const Scaffold(body: Center(child: CircularProgressIndicator())),
       error: (e, _) => Scaffold(body: Center(child: Text('오류: $e'))),
     );
   }
 }
-
 
 // ═══════════════════════════════════════════════════════════════════
 // Auto-Retry Error Screen (moved from main.dart)
@@ -833,7 +980,7 @@ class _AutoRetryErrorScreenState extends State<_AutoRetryErrorScreen> {
   Widget build(BuildContext context) {
     final errorMessage = widget.error.toString();
     final isRealtimeError = errorMessage.contains('Realtime');
-    final displayMessage = '서버와의 연결이 원활하지 않습니다.\n잠시 후 다시 시도해 주세요.';
+    const displayMessage = '서버와의 연결이 원활하지 않습니다.\n잠시 후 다시 시도해 주세요.';
 
     return Scaffold(
       body: Center(
@@ -842,28 +989,54 @@ class _AutoRetryErrorScreenState extends State<_AutoRetryErrorScreen> {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              const Icon(Icons.wifi_off_rounded, size: 64, color: Color(0xFFEF4444)),
+              const Icon(Icons.wifi_off_rounded,
+                  size: 64, color: Color(0xFFEF4444)),
               const SizedBox(height: 16),
-              Text(displayMessage, textAlign: TextAlign.center,
-                style: const TextStyle(color: AppTheme.textMain, fontSize: 16, fontWeight: FontWeight.w600, height: 1.5)),
+              const Text(displayMessage,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                      color: AppTheme.textMain,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      height: 1.5)),
               if (_lastRetryTime != null)
-                Padding(padding: const EdgeInsets.only(top: 8),
-                  child: Text('마지막 재시도: ${DateFormat('HH:mm:ss').format(_lastRetryTime!)}',
-                    style: const TextStyle(fontSize: 11, color: AppTheme.textSub))),
+                Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(
+                        '마지막 재시도: ${DateFormat('HH:mm:ss').format(_lastRetryTime!)}',
+                        style: const TextStyle(
+                            fontSize: 11, color: AppTheme.textSub))),
               if (!isRealtimeError)
-                Padding(padding: const EdgeInsets.only(top: 8),
-                  child: Text(errorMessage, style: const TextStyle(fontSize: 12, color: AppTheme.textSub),
-                    textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis)),
+                Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(errorMessage,
+                        style: const TextStyle(
+                            fontSize: 12, color: AppTheme.textSub),
+                        textAlign: TextAlign.center,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis)),
               const SizedBox(height: 32),
-              SizedBox(width: double.infinity,
-                child: ElevatedButton(onPressed: widget.onRetry,
-                  style: ElevatedButton.styleFrom(backgroundColor: AppTheme.primaryViolet, foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 18),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)), elevation: 0),
-                  child: const Text('다시 시도', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, letterSpacing: -0.5)))),
+              SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton(
+                      onPressed: widget.onRetry,
+                      style: ElevatedButton.styleFrom(
+                          backgroundColor: AppTheme.primaryViolet,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 18),
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(16)),
+                          elevation: 0),
+                      child: const Text('다시 시도',
+                          style: TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: -0.5)))),
               const SizedBox(height: 12),
-              TextButton(onPressed: widget.onLogout,
-                child: const Text('로그아웃 및 계정 전환', style: TextStyle(color: AppTheme.textSub))),
+              TextButton(
+                  onPressed: widget.onLogout,
+                  child: const Text('로그아웃 및 계정 전환',
+                      style: TextStyle(color: AppTheme.textSub))),
             ],
           ),
         ),

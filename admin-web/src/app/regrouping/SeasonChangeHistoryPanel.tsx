@@ -1,5 +1,6 @@
 'use client';
 
+import { displayBrandColor } from '@/lib/brandColors';
 import { useMemo, useState } from 'react';
 import type { ClipboardEvent, DragEvent, KeyboardEvent } from 'react';
 import { ChevronDown } from 'lucide-react';
@@ -283,7 +284,7 @@ export function SeasonChangeHistoryPanel({
                                                 <div className="flex flex-wrap items-center gap-2">
                                                     <span
                                                         className="h-2.5 w-2.5 rounded-full"
-                                                        style={{ backgroundColor: group.color_hex || '#64748b' }}
+                                                        style={{ backgroundColor: displayBrandColor(group.color_hex || '#64748b') }}
                                                     />
                                                     <span className="truncate text-sm font-black text-slate-900 dark:text-white">{group.name}</span>
                                                     {!readOnly && (
@@ -339,7 +340,7 @@ export function SeasonChangeHistoryPanel({
                                                     <div className="flex items-center gap-2">
                                                         <span
                                                             className="h-2.5 w-2.5 rounded-full"
-                                                            style={{ backgroundColor: group.color_hex || '#2563eb' }}
+                                                            style={{ backgroundColor: displayBrandColor(group.color_hex || '#2563eb') }}
                                                         />
                                                         <span className="truncate text-sm font-black text-slate-900 dark:text-white">{group.name}</span>
                                                     </div>

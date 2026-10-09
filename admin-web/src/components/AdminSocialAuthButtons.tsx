@@ -75,7 +75,7 @@ export default function AdminSocialAuthButtons({
               type="button"
               disabled={disabled || Boolean(socialLoading)}
               onClick={() => handleSocialAuth(provider)}
-              className="h-12 w-full rounded-2xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-slate-900/40 text-slate-700 dark:text-slate-200 hover:border-indigo-500/40 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-all flex items-center justify-center gap-3 text-xs font-black disabled:opacity-60 disabled:cursor-not-allowed"
+              className="h-12 w-full rounded-2xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-slate-900/40 text-slate-700 dark:text-slate-200 hover:border-groo-500/40 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-all flex items-center justify-center gap-3 text-xs font-black disabled:opacity-60 disabled:cursor-not-allowed"
             >
               {isLoading ? (
                 <Loader2 className="h-4 w-4 animate-spin" />

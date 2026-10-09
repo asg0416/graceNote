@@ -62,7 +62,7 @@ class SeasonContextChip extends ConsumerWidget {
                       width: 42,
                       height: 42,
                       decoration: BoxDecoration(
-                        color: const Color(0xFFF3F0FF),
+                        color: AppTheme.brandWeak,
                         borderRadius: BorderRadius.circular(14),
                       ),
                       child: const Icon(

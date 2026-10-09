@@ -1,3 +1,7 @@
+@import "tailwindcss" source("../");
+@import "../styles/groo-seed.tokens.css";
+@import "../styles/groo-seed.bridge.css";
+
 @font-face {
   font-family: 'Pretendard';
   src: url('/fonts/PretendardVariable.ttf') format('truetype');
@@ -6,15 +10,70 @@
   font-display: swap;
 }
 
-@import "tailwindcss";
 @plugin "@tailwindcss/typography";
 
 @theme {
-  --font-sans: var(--font-pretendard), var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-pretendard);
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+/* Keep legacy groo-* utility classes neutral in the admin UI.
+   Brand orange remains available through explicit SEED semantic tokens. */
+@theme inline {
+  --color-groo-50: #f8fafc;
+  --color-groo-100: #f1f5f9;
+  --color-groo-200: #e2e8f0;
+  --color-groo-300: #cbd5e1;
+  --color-groo-400: #94a3b8;
+  --color-groo-500: #64748b;
+  --color-groo-600: #475569;
+  --color-groo-700: #334155;
+  --color-groo-800: #1e293b;
+  --color-groo-900: #0f172a;
+  --color-groo-950: #020617;
 }
 
 @variant dark (&:where(.dark, .dark *));
+
+/* Map SEED semantic roles to Groo's service palette; keep the vendor snapshot intact. */
+:root,
+[data-groo-theme="light"] {
+  --groo-seed-fg-brand: #d2470d;
+  --groo-seed-fg-brand-contrast: #d2470d;
+  --groo-seed-bg-brand-solid: #d2470d;
+  --groo-seed-bg-brand-solid-pressed: #b83e0f;
+  --groo-seed-bg-brand-weak: #f6f8fa;
+  --groo-seed-bg-brand-weak-pressed: #eef2f5;
+  --groo-seed-stroke-brand-solid: #b83e0f;
+  --groo-seed-stroke-brand-weak: #dfe6e9;
+  --groo-seed-fg-positive: #16877a;
+  --groo-seed-fg-positive-contrast: #0f6e64;
+  --groo-seed-bg-positive-solid: #16877a;
+  --groo-seed-bg-positive-solid-pressed: #0f6e64;
+  --groo-seed-bg-positive-weak: #e8f6f2;
+  --groo-seed-bg-positive-weak-pressed: #d7eee8;
+  --groo-seed-stroke-positive-solid: #16877a;
+  --groo-seed-stroke-positive-weak: #b8dfd7;
+}
+
+[data-groo-theme="dark"] {
+  --groo-seed-fg-brand: #ff9364;
+  --groo-seed-fg-brand-contrast: #ffb999;
+  --groo-seed-bg-brand-solid: #d2470d;
+  --groo-seed-bg-brand-solid-pressed: #b83e0f;
+  --groo-seed-bg-brand-weak: #31241f;
+  --groo-seed-bg-brand-weak-pressed: #4b291c;
+  --groo-seed-stroke-brand-solid: #ff9364;
+  --groo-seed-stroke-brand-weak: #6b311c;
+  --groo-seed-fg-positive: #69c9b9;
+  --groo-seed-fg-positive-contrast: #a5e4d8;
+  --groo-seed-bg-positive-solid: #16877a;
+  --groo-seed-bg-positive-solid-pressed: #0f6e64;
+  --groo-seed-bg-positive-weak: #202926;
+  --groo-seed-bg-positive-weak-pressed: #20362e;
+  --groo-seed-stroke-positive-solid: #69c9b9;
+  --groo-seed-stroke-positive-weak: #20493b;
+}
 
 :root {
   --background: #f8fafc;
@@ -63,3 +122,10 @@ body {
     background: rgba(51, 65, 85, 0.5);
   }
 }
+
+/* Preserve the existing layered login button and its motion. */
+[data-groo-variant] > [data-groo-surface] {
+  background-image: none;
+  background-color: inherit;
+}
+[data-groo-variant] > [data-groo-label] { color: inherit; }

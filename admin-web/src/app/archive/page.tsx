@@ -14,10 +14,11 @@ import {
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import {
-    setMemberDirectoryActiveStatus,
     setPersonDepartmentActiveStatus,
 } from '@/lib/memberWriteRpc';
 import { cn } from '@/lib/utils';
+import { isOpenAffiliation } from '@/lib/archiveAffiliation';
+import { dialog } from '@/components/DialogProvider';
 
 type Profile = {
     id: string;
@@ -57,10 +58,6 @@ type ArchivedGroup = {
     departments?: { name?: string | null } | null;
 };
 
-type MemberProfilePersonLink = {
-    member_directory_id: string | null;
-    person_id: string | null;
-};
 
 type ArchivedMembershipLink = {
     person_id: string | null;
@@ -137,19 +134,9 @@ export default function ArchivePage() {
             const churchFilter = userProfile.is_master ? null : userProfile.church_id;
 
             let memberQuery = supabase
-                .from('member_directory')
-                .select(`
-                    id,
-                    full_name,
-                    phone,
-                    person_id,
-                    church_id,
-                    department_id,
-                    group_name,
-                    left_at,
-                    departments!department_id(name, color_hex)
-                `)
-                .eq('is_active', false)
+                .from('person_department_directory_read')
+                .select('membership_id, legacy_member_directory_id, full_name, phone, person_id, church_id, department_id, department_name, group_name, left_at, membership_state')
+                .in('membership_state', ['ended', 'dormant'])
                 .order('left_at', { ascending: false, nullsFirst: false });
             if (churchFilter) memberQuery = memberQuery.eq('church_id', churchFilter);
 
@@ -162,7 +149,7 @@ export default function ArchivePage() {
 
             let groupQuery = supabase
                 .from('groups')
-                .select('id, name, church_id, department_id, ended_at, departments!department_id(name)')
+                .select('id, name, church_id, department_id, ended_at, departments!groups_department_id_fkey(name)')
                 .eq('is_active', false)
                 .order('ended_at', { ascending: false, nullsFirst: false });
             if (churchFilter) groupQuery = groupQuery.eq('church_id', churchFilter);
@@ -177,39 +164,31 @@ export default function ArchivePage() {
             if (departmentResult.error) throw departmentResult.error;
             if (groupResult.error) throw groupResult.error;
 
-            const archivedMembers = (memberResult.data || []) as unknown as ArchivedMember[];
-            const missingPersonDirectoryIds = archivedMembers
-                .filter(member => !member.person_id)
-                .map(member => member.id);
-
-            if (missingPersonDirectoryIds.length > 0) {
-                const { data: profileLinks, error: profileLinkError } = await supabase
-                    .from('member_profiles')
-                    .select('member_directory_id, person_id')
-                    .in('member_directory_id', missingPersonDirectoryIds);
-
-                if (profileLinkError) throw profileLinkError;
-
-                const personByDirectoryId = new Map(
-                    ((profileLinks || []) as MemberProfilePersonLink[])
-                        .filter(link => link.member_directory_id && link.person_id)
-                        .map(link => [link.member_directory_id as string, link.person_id as string])
-                );
-
-                archivedMembers.forEach(member => {
-                    if (!member.person_id) {
-                        member.person_id = personByDirectoryId.get(member.id) || null;
-                    }
-                });
-            }
-
+            const archivedMembers: ArchivedMember[] = (memberResult.data || []).map(row => ({
+                ...row,
+                id: row.membership_id,
+                departments: { name: row.department_name },
+            }));
             const personIds = Array.from(new Set(archivedMembers.map(member => member.person_id).filter(Boolean))) as string[];
             const departmentIds = Array.from(new Set(archivedMembers.map(member => member.department_id).filter(Boolean))) as string[];
+
+            if (departmentIds.length > 0) {
+                const { data: departmentStyles, error: stylesError } = await supabase
+                    .from('departments')
+                    .select('id, name, color_hex')
+                    .in('id', departmentIds);
+                if (stylesError) throw stylesError;
+                const styles = new Map((departmentStyles || []).map(row => [row.id, row]));
+                for (const member of archivedMembers) {
+                    const style = member.department_id ? styles.get(member.department_id) : undefined;
+                    if (style) member.departments = { name: style.name, color_hex: style.color_hex };
+                }
+            }
 
             if (personIds.length > 0 && departmentIds.length > 0) {
                 const { data: membershipLinks, error: membershipLinkError } = await supabase
                     .from('memberships')
-                    .select('person_id, department_id, group_id, status, ends_at, archived_by_event_id')
+                    .select('person_id, department_id, group_id, status, starts_at, ends_at, archived_by_event_id')
                     .in('person_id', personIds)
                     .in('department_id', departmentIds)
                     .in('status', ['active', 'inactive', 'ended']);
@@ -227,13 +206,13 @@ export default function ArchivePage() {
 
                 const activeAffiliationKeys = new Set(
                     ((membershipLinks || []) as ArchivedMembershipLink[])
-                        .filter(link => link.status === 'active' && link.person_id && link.department_id)
+                        .filter(link => isOpenAffiliation(link) && link.person_id && link.department_id)
                         .map(link => `${link.person_id}:${link.department_id}`)
                 );
 
                 const groupIds = Array.from(new Set(
                     ((membershipLinks || []) as ArchivedMembershipLink[])
-                        .filter(link => link.status !== 'active')
+                        .filter(link => !isOpenAffiliation(link))
                         .map(link => link.group_id)
                         .filter(Boolean)
                 )) as string[];
@@ -267,7 +246,7 @@ export default function ArchivePage() {
                 });
 
                 ((membershipLinks || []) as ArchivedMembershipLink[]).forEach(link => {
-                    if (link.status === 'active') return;
+                    if (isOpenAffiliation(link)) return;
                     if (!link.person_id || !link.department_id || !link.ends_at) return;
                     const key = `${link.person_id}:${link.department_id}`;
                     const timestamp = new Date(link.ends_at).getTime();
@@ -278,7 +257,7 @@ export default function ArchivePage() {
                 });
 
                 ((membershipLinks || []) as ArchivedMembershipLink[]).forEach(link => {
-                    if (link.status === 'active') return;
+                    if (isOpenAffiliation(link)) return;
                     if (!link.person_id || !link.department_id || !link.group_id) return;
                     const groupName = groupNames.get(link.group_id);
                     if (!groupName) return;
@@ -475,7 +454,7 @@ export default function ArchivePage() {
 
     const restoreMember = async (member: ArchivedMemberAffiliation) => {
         if (!member.department_id) {
-            alert('부서 정보가 없어 복구할 수 없습니다.');
+            await dialog.alert('부서 정보가 없어 복구할 수 없습니다.');
             return;
         }
 
@@ -486,7 +465,7 @@ export default function ArchivePage() {
                 : '조 없이 부서 소속만'
             : '부서 소속';
 
-        if (!confirm(`${member.full_name}님의 ${member.departments?.name || '부서'} 소속을 ${restoreLabel}으로 복구하시겠습니까?`)) return;
+        if (!(await dialog.confirm(`${member.full_name}님의 ${member.departments?.name || '부서'} 소속을 ${restoreLabel}으로 복구하시겠습니까?`))) return;
 
         setRestoringId(member.key);
         try {
@@ -499,18 +478,18 @@ export default function ArchivePage() {
                     restoreGroupIds: selectedGroupIds,
                 });
             } else {
-                await setMemberDirectoryActiveStatus(supabase, member.rows[0].id, true);
+                throw new Error('성도 연결을 확인하지 못했습니다. 새로고침 후 다시 시도해 주세요.');
             }
             await refresh();
         } catch (error) {
-            alert(error instanceof Error ? error.message : '성도 소속 복구 중 오류가 발생했습니다.');
+            await dialog.alert(error instanceof Error ? error.message : '성도 소속 복구 중 오류가 발생했습니다.');
         } finally {
             setRestoringId(null);
         }
     };
 
     const restoreDepartment = async (department: ArchivedDepartment) => {
-        if (!confirm(`${department.name} 부서를 복구하시겠습니까?`)) return;
+        if (!(await dialog.confirm(`${department.name} 부서를 복구하시겠습니까?`))) return;
         setRestoringId(department.id);
         try {
             const { error } = await supabase
@@ -520,7 +499,7 @@ export default function ArchivePage() {
             if (error) throw error;
             await refresh();
         } catch (error) {
-            alert(error instanceof Error ? error.message : '부서 복구 중 오류가 발생했습니다.');
+            await dialog.alert(error instanceof Error ? error.message : '부서 복구 중 오류가 발생했습니다.');
         } finally {
             setRestoringId(null);
         }
@@ -537,8 +516,8 @@ export default function ArchivePage() {
     const tabClass = (tab: ArchiveTab) => cn(
         'px-4 py-2 rounded-2xl text-xs font-black transition-all border',
         activeTab === tab
-            ? 'bg-indigo-600 text-white border-indigo-600 shadow-lg shadow-indigo-600/20'
-            : 'bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-800 hover:border-indigo-200'
+            ? 'bg-groo-600 text-white border-groo-600 shadow-lg shadow-groo-600/20'
+            : 'bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-800 hover:border-groo-200'
     );
 
     return (
@@ -559,7 +538,7 @@ export default function ArchivePage() {
                 <button
                     onClick={refresh}
                     disabled={loading}
-                    className="inline-flex items-center gap-2 px-4 py-3 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-black text-slate-600 dark:text-slate-300 hover:border-indigo-200 transition-all"
+                    className="inline-flex items-center gap-2 px-4 py-3 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-black text-slate-600 dark:text-slate-300 hover:border-groo-200 transition-all"
                 >
                     {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
                     새로고침
@@ -585,7 +564,7 @@ export default function ArchivePage() {
                             value={query}
                             onChange={event => setQuery(event.target.value)}
                             placeholder="이름, 전화번호, 부서, 조 검색"
-                            className="w-full pl-11 pr-4 py-3 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-sm font-bold text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                            className="w-full pl-11 pr-4 py-3 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-sm font-bold text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-teal-500/20"
                         />
                     </div>
                 </div>
@@ -600,7 +579,7 @@ export default function ArchivePage() {
                             <article key={member.key} className="p-5 rounded-3xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/30 space-y-4">
                                 <div className="flex items-start justify-between gap-4">
                                     <div className="flex items-start gap-3">
-                                        <div className="w-11 h-11 rounded-2xl bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center font-black">
+                                        <div className="w-11 h-11 rounded-2xl bg-groo-50 dark:bg-groo-500/10 text-groo-600 dark:text-groo-400 flex items-center justify-center font-black">
                                             {member.full_name?.[0]}
                                         </div>
                                         <div>
@@ -748,7 +727,7 @@ function ArchiveRow({
     return (
         <article className="p-5 rounded-3xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/30 flex items-center justify-between gap-4">
             <div className="flex items-center gap-3">
-                <div className="w-11 h-11 rounded-2xl bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
+                <div className="w-11 h-11 rounded-2xl bg-groo-50 dark:bg-groo-500/10 text-groo-600 dark:text-groo-400 flex items-center justify-center">
                     {icon}
                 </div>
                 <div>

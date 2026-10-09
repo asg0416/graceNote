@@ -64,7 +64,7 @@ test('buildRegroupingSeasonGroupsPayload keeps client id and separates source gr
   );
 });
 
-test('buildRegroupingSeasonAssignmentsPayload maps temp group ids and phase2 ids', () => {
+test('buildRegroupingSeasonAssignmentsPayload maps canonical ids without deriving a legacy pointer', () => {
   assert.deepEqual(
     buildRegroupingSeasonAssignmentsPayload([
       {
@@ -93,7 +93,7 @@ test('buildRegroupingSeasonAssignmentsPayload maps temp group ids and phase2 ids
         previous_source_group_id: null,
         previous_group_name: null,
         source_membership_id: '44444444-4444-4444-8444-444444444444',
-        source_member_directory_id: '22222222-2222-4222-8222-222222222222',
+        source_member_directory_id: null,
         starts_week_date: '2026-07-12',
         ends_week_date: '2026-11-29',
       },
@@ -161,7 +161,7 @@ test('buildRegroupingSeasonAssignmentsPayload keeps removed source membership ro
         previous_source_group_id: '66666666-6666-4666-8666-666666666666',
         previous_group_name: '효석 해비 조',
         source_membership_id: '44444444-4444-4444-8444-444444444444',
-        source_member_directory_id: '22222222-2222-4222-8222-222222222222',
+        source_member_directory_id: null,
         starts_week_date: '2026-01-04',
         ends_week_date: '2026-05-31',
       },
@@ -223,7 +223,7 @@ test('buildRegroupingSeasonAssignmentsPayload keeps removed history and unassign
         previous_source_group_id: '66666666-6666-4666-8666-666666666666',
         previous_group_name: '기존 조',
         source_membership_id: '44444444-4444-4444-8444-444444444444',
-        source_member_directory_id: '22222222-2222-4222-8222-222222222222',
+        source_member_directory_id: null,
         starts_week_date: '2026-01-04',
         ends_week_date: '2026-05-17',
       },
@@ -429,6 +429,37 @@ test('mapRegroupingSeasonDraftToBoard restores added copy family fields and targ
   assert.equal(result.members[0].previous_source_group_id, '77777777-7777-4777-8777-777777777777');
   assert.equal(result.members[0].source_membership_group_name, '동준 상희 조');
   assert.equal(result.members[0].source_member_directory_id, 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb');
+});
+
+test('mapRegroupingSeasonDraftToBoard consumes canonical member details without a legacy join', () => {
+  const result = mapRegroupingSeasonDraftToBoard({
+    planGroups: [],
+    assignments: [
+      {
+        id: '88888888-8888-4888-8888-888888888889',
+        plan_group_id: '77777777-7777-4777-8777-777777777779',
+        person_id: '99999999-9999-4999-8999-999999999999',
+        role_in_group: 'member',
+        sort_order: 1,
+        source_member_directory_id: null,
+        canonical_member: {
+          membership_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaab',
+          person_id: '99999999-9999-4999-8999-999999999999',
+          display_name: '정본 성도',
+          normalized_phone: '01011112222',
+          family_name: '정',
+          spouse_name: '배우자',
+          legacy_member_directory_id: null,
+          is_active: true,
+        },
+      },
+    ],
+  });
+
+  assert.equal(result.members[0].full_name, '정본 성도');
+  assert.equal(result.members[0].phone, '01011112222');
+  assert.equal(result.members[0].family_name, '정');
+  assert.equal(result.members[0].source_member_directory_id, null);
 });
 
 test('mapRegroupingSeasonDraftToBoard keeps duplicate person assignments as separate cards', () => {

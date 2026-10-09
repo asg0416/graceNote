@@ -126,7 +126,7 @@ export const PeriodEditPopover: React.FC<PeriodEditPopoverProps> = ({
                         min={minValue || undefined}
                         max={startMaxValue || maxValue || draftEnd || undefined}
                         onChange={(event) => setDraftStart(event.target.value)}
-                        className="h-10 w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 text-xs font-black text-slate-900 outline-none transition focus:border-indigo-300 focus:bg-white focus:ring-4 focus:ring-indigo-500/10 dark:border-slate-800 dark:bg-slate-900 dark:text-white"
+                        className="h-10 w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 text-xs font-black text-slate-900 outline-none transition focus:border-teal-300 focus:bg-white focus:ring-4 focus:ring-teal-500/10 dark:border-slate-800 dark:bg-slate-900 dark:text-white"
                     />
                 </label>
                 <label className="space-y-1">
@@ -137,7 +137,7 @@ export const PeriodEditPopover: React.FC<PeriodEditPopoverProps> = ({
                         min={draftStart || minValue || undefined}
                         max={endMaxValue || maxValue || undefined}
                         onChange={(event) => setDraftEnd(event.target.value)}
-                        className="h-10 w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 text-xs font-black text-slate-900 outline-none transition focus:border-indigo-300 focus:bg-white focus:ring-4 focus:ring-indigo-500/10 dark:border-slate-800 dark:bg-slate-900 dark:text-white"
+                        className="h-10 w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 text-xs font-black text-slate-900 outline-none transition focus:border-teal-300 focus:bg-white focus:ring-4 focus:ring-teal-500/10 dark:border-slate-800 dark:bg-slate-900 dark:text-white"
                     />
                 </label>
             </div>
@@ -148,10 +148,10 @@ export const PeriodEditPopover: React.FC<PeriodEditPopoverProps> = ({
                 </p>
             )}
 
-            <button
+            <button data-groo-variant="neutralSolid"
                 type="button"
                 onClick={apply}
-                className="mt-3 inline-flex h-10 w-full items-center justify-center gap-2 rounded-2xl bg-indigo-600 text-xs font-black text-white shadow-lg shadow-indigo-600/20 transition hover:bg-indigo-500 active:scale-[0.98]"
+                className="mt-3 inline-flex h-10 w-full items-center justify-center gap-2 rounded-2xl bg-groo-600 text-xs font-black text-white shadow-lg shadow-groo-600/20 transition hover:bg-groo-500 active:scale-[0.98]"
             >
                 <Check className="h-4 w-4" />
                 기간 입력

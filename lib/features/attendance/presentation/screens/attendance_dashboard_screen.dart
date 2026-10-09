@@ -10,6 +10,7 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:intl/intl.dart';
 import 'package:grace_note/core/widgets/shadcn_spinner.dart';
 import 'package:grace_note/core/widgets/season_context_chip.dart';
+import 'package:grace_note/core/widgets/attendance_summary_surface.dart';
 import 'package:lucide_icons/lucide_icons.dart' as lucide;
 
 class AttendanceDashboardScreen extends ConsumerStatefulWidget {
@@ -165,8 +166,7 @@ class _AttendanceDashboardScreenState
               height: 2,
               child: LinearProgressIndicator(
                 backgroundColor: Colors.transparent,
-                valueColor:
-                    AlwaysStoppedAnimation<Color>(AppTheme.primaryViolet),
+                valueColor: AlwaysStoppedAnimation<Color>(AppTheme.chartAccent),
               ),
             ),
           Expanded(
@@ -174,7 +174,7 @@ class _AttendanceDashboardScreenState
             child: (_cachedHistory == null &&
                     (isLoading || historyAsync.hasError))
                 ? const Center(
-                    child: ShadcnSpinner(color: AppTheme.primaryViolet))
+                    child: ShadcnSpinner(color: AppTheme.chartAccent))
                 : RefreshIndicator(
                     onRefresh: () async {
                       ref.invalidate(attendanceHistoryProvider(
@@ -193,7 +193,7 @@ class _AttendanceDashboardScreenState
                               '${widget.groupId}:$_viewYear:$_viewMonth')
                           .future);
                     },
-                    color: AppTheme.primaryViolet,
+                    color: AppTheme.chartAccent,
                     child: SingleChildScrollView(
                       physics: const AlwaysScrollableScrollPhysics(
                           parent: BouncingScrollPhysics()),
@@ -286,181 +286,39 @@ class _AttendanceDashboardScreenState
             .reason
         : null;
 
-    return Opacity(
-      opacity: isLoading ? 0.6 : 1.0,
-      child: Container(
-        margin: const EdgeInsets.fromLTRB(20, 20, 20, 10),
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: isNoMeeting
-                ? [const Color(0xFFF97316), const Color(0xFFEA580C)]
-                : [const Color(0xFF8B5CF6), const Color(0xFF6366F1)],
-          ),
-          borderRadius: BorderRadius.circular(24),
-          border:
-              Border.all(color: AppTheme.border.withOpacity(0.5), width: 1.0),
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(24),
-          child: Stack(
-            children: [
-              // [STYLE] 배경 데코레이션 (추상적인 원형 패턴)
-              Positioned(
-                right: -20,
-                top: -20,
-                child: Container(
-                  width: 100,
-                  height: 100,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: Colors.white.withOpacity(0.1),
-                  ),
+    return AttendanceSummarySurface(
+      title: '우리 조 출석 요약',
+      icon: lucide.LucideIcons.barChart3,
+      isNoMeeting: isNoMeeting,
+      isLoading: isLoading,
+      child: isNoMeeting
+          ? AttendanceSummaryNotice(
+              title: '이번 주는 모임이 없습니다',
+              message: noMeetingReason,
+            )
+          : AttendanceSummaryMetrics(
+              items: [
+                AttendanceSummaryMetricData(
+                  label: '선택 주차',
+                  value: activeWeek['week_id'] != null
+                      ? '${activeWeek['present_count']}명'
+                      : '-',
+                  icon: lucide.LucideIcons.calendarCheck2,
                 ),
-              ),
-              Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        const Icon(lucide.LucideIcons.barChart3,
-                            color: Colors.white, size: 20),
-                        const SizedBox(width: 8),
-                        const Text(
-                          '우리 조 출석 요약',
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w900,
-                            color: Colors.white,
-                            fontFamily: 'Pretendard',
-                            letterSpacing: -0.5,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 24),
-                    if (isNoMeeting)
-                      Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.symmetric(
-                            vertical: 16, horizontal: 16),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withOpacity(0.15),
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(
-                              color: Colors.white.withOpacity(0.2), width: 1),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text(
-                              '이번 주는 모임이 없습니다',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w700,
-                                fontSize: 18,
-                                fontFamily: 'Pretendard',
-                                letterSpacing: -0.5,
-                              ),
-                            ),
-                            if (noMeetingReason != null &&
-                                noMeetingReason.isNotEmpty) ...[
-                              const SizedBox(height: 4),
-                              Text(
-                                noMeetingReason,
-                                style: const TextStyle(
-                                  color: Colors.white70,
-                                  fontSize: 13,
-                                  fontFamily: 'Pretendard',
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                      )
-                    else
-                      // [STYLE] 글래스모피즘 카드 레이아웃
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            vertical: 16, horizontal: 8),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withOpacity(0.15),
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(
-                              color: Colors.white.withOpacity(0.2), width: 1),
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceAround,
-                          children: [
-                            _buildSummaryItem(
-                              '선택 주차',
-                              activeWeek['week_id'] != null
-                                  ? '${activeWeek['present_count']}명'
-                                  : '-',
-                              lucide.LucideIcons.calendarCheck2,
-                            ),
-                            Container(
-                                width: 1,
-                                height: 30,
-                                color: Colors.white.withOpacity(0.2)),
-                            _buildSummaryItem(
-                              '평균 출석',
-                              history.isNotEmpty
-                                  ? '${(history.map((e) => e['present_count'] as int).reduce((a, b) => a + b) / history.length).toStringAsFixed(1)}명'
-                                  : '-',
-                              lucide.LucideIcons.users,
-                            ),
-                            Container(
-                                width: 1,
-                                height: 30,
-                                color: Colors.white.withOpacity(0.2)),
-                            _buildSummaryItem(
-                              '기록 주차',
-                              '${history.length}회',
-                              lucide.LucideIcons.history,
-                            ),
-                          ],
-                        ),
-                      ),
-                  ],
+                AttendanceSummaryMetricData(
+                  label: '평균 출석',
+                  value: history.isNotEmpty
+                      ? '${(history.map((e) => e['present_count'] as int).reduce((a, b) => a + b) / history.length).toStringAsFixed(1)}명'
+                      : '-',
+                  icon: lucide.LucideIcons.users,
                 ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSummaryItem(String label, String value, IconData icon) {
-    return Column(
-      children: [
-        Icon(icon, color: Colors.white.withOpacity(0.8), size: 16),
-        const SizedBox(height: 6),
-        Text(
-          label,
-          style: TextStyle(
-            color: Colors.white.withOpacity(0.7),
-            fontSize: 11,
-            fontWeight: FontWeight.w600,
-            fontFamily: 'Pretendard',
-          ),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          value,
-          style: const TextStyle(
-            color: Colors.white,
-            fontSize: 16,
-            fontWeight: FontWeight.w900,
-            fontFamily: 'Pretendard',
-            letterSpacing: -0.5,
-          ),
-        ),
-      ],
+                AttendanceSummaryMetricData(
+                  label: '기록 주차',
+                  value: '${history.length}회',
+                  icon: lucide.LucideIcons.history,
+                ),
+              ],
+            ),
     );
   }
 
@@ -500,19 +358,16 @@ class _AttendanceDashboardScreenState
     final churchId = groupsAsync.value?.first['church_id'] ?? '';
     if (churchId.isEmpty) return;
 
-    // 1. 멤버 목록 및 기존 출석 데이터 가져오기
+    // The roster and attendance snapshot are independent reads. This modal
+    // consumes attendance only, so avoid loading prayers and submission data.
     final selectedWeekDate = DateTime.tryParse(weekDateStr);
-    final membersData = await repo.getGroupMembers(
-      widget.groupId,
-      weekDate: selectedWeekDate,
-    );
-    final weeklyData = await repo.getWeeklyData(
-      widget.groupId,
-      weekId,
-      preloadedMembers: List<Map<String, dynamic>>.from(membersData),
-    );
+    final reads = await Future.wait<dynamic>([
+      repo.getGroupMembers(widget.groupId, weekDate: selectedWeekDate),
+      repo.getGroupAttendanceForWeek(widget.groupId, weekId),
+    ]);
+    final membersData = List<Map<String, dynamic>>.from(reads[0] as List);
     final existingAttendance =
-        List<Map<String, dynamic>>.from(weeklyData['attendance']);
+        List<Map<String, dynamic>>.from(reads[1] as List);
 
     // 2. 멤버 리스트 구성 (AttendancePrayerScreen._fetchInitialData 로직과 동일)
     final Map<String, Map<String, dynamic>> combinedMembers = {};
@@ -601,7 +456,6 @@ class _AttendanceDashboardScreenState
         attendance.add(AttendanceModel(
           weekId: weekIdResult,
           groupId: widget.groupId,
-          groupMemberId: m['groupMemberId'],
           directoryMemberId: m['directoryMemberId'],
           status: m['isPresent'] == true ? 'present' : 'absent',
         ));
@@ -624,6 +478,8 @@ class _AttendanceDashboardScreenState
 
       // 7. 대시보드 데이터 갱신
       ref.invalidate(weeklyDataProvider);
+      ref.invalidate(weeklyPrayerFeedDataProvider);
+      ref.invalidate(departmentPrayerFeedDataProvider);
       ref.invalidate(attendanceHistoryProvider);
       ref.invalidate(recordCompletionStatusesProvider);
     }
@@ -696,7 +552,7 @@ class _AttendanceDashboardScreenState
                 child: SizedBox(
                   width: 30,
                   height: 30,
-                  child: ShadcnSpinner(color: AppTheme.primaryViolet),
+                  child: ShadcnSpinner(color: AppTheme.chartAccent),
                 ),
               ),
             )
@@ -745,7 +601,7 @@ class _AttendanceDashboardScreenState
                         return BarTooltipItem(
                           '${rod.toY.toInt()}명',
                           const TextStyle(
-                            color: AppTheme.primaryViolet,
+                            color: AppTheme.chartAccent,
                             fontWeight: FontWeight.w800,
                             fontSize: 12,
                             fontFamily: 'Pretendard',
@@ -814,8 +670,8 @@ class _AttendanceDashboardScreenState
                         BarChartRodData(
                           toY: attendance,
                           color: isSelected
-                              ? AppTheme.primaryViolet
-                              : AppTheme.primaryViolet.withOpacity(0.3),
+                              ? AppTheme.chartAccent
+                              : AppTheme.chartAccent.withOpacity(0.3),
                           width: 16,
                           borderRadius: BorderRadius.circular(4),
                           backDrawRodData: BackgroundBarChartRodData(
@@ -879,13 +735,13 @@ class _AttendanceDashboardScreenState
                         horizontal: 20, vertical: 0), // [STYLE] 좌우 넓히고 상하 패딩 제거
                     decoration: BoxDecoration(
                       color: isSelected
-                          ? AppTheme.primaryViolet
+                          ? AppTheme.chartAccent
                           : const Color(0xFFF1F5F9), // [STYLE] 미선택 시 연한 회색 배경
                       borderRadius:
                           BorderRadius.circular(10), // [STYLE] 더 샤프한 뱃지 느낌
                       border: Border.all(
                           color: isSelected
-                              ? AppTheme.primaryViolet
+                              ? AppTheme.chartAccent
                               : AppTheme.border), // [STYLE] 테두리 복원
                     ),
                     child: Center(
@@ -958,7 +814,7 @@ class _AttendanceDashboardScreenState
                             }
                           },
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: AppTheme.primaryViolet,
+                            backgroundColor: AppTheme.actionPrimary,
                             foregroundColor: Colors.white,
                             padding: const EdgeInsets.symmetric(vertical: 16),
                             shape: RoundedRectangleBorder(
@@ -1036,13 +892,13 @@ class _AttendanceDashboardScreenState
                                       vertical: 8), // [STYLE] 패딩 축소
                                   decoration: BoxDecoration(
                                     color: isPresent
-                                        ? AppTheme.accentViolet
+                                        ? AppTheme.completionSurface
                                         : const Color(0xFFF8FAFC),
                                     borderRadius: BorderRadius.circular(
                                         12), // [STYLE] 조금 더 샤프한 어드민 스타일 뱃지
                                     border: Border.all(
                                       color: isPresent
-                                          ? AppTheme.primaryViolet
+                                          ? AppTheme.chartAccent
                                               .withOpacity(0.4)
                                           : AppTheme.border.withOpacity(0.6),
                                       width: 1.0,
@@ -1056,7 +912,7 @@ class _AttendanceDashboardScreenState
                                           ? FontWeight.w800
                                           : FontWeight.w600,
                                       color: isPresent
-                                          ? AppTheme.primaryViolet
+                                          ? AppTheme.chartAccent
                                           : AppTheme.textSub,
                                       fontFamily: 'Pretendard',
                                       letterSpacing: -0.3,
@@ -1080,9 +936,9 @@ class _AttendanceDashboardScreenState
                               }
                             },
                             style: OutlinedButton.styleFrom(
-                              foregroundColor: AppTheme.primaryViolet,
-                              side: const BorderSide(
-                                  color: AppTheme.primaryViolet),
+                              foregroundColor: AppTheme.chartAccent,
+                              side:
+                                  const BorderSide(color: AppTheme.chartAccent),
                               padding: const EdgeInsets.symmetric(vertical: 14),
                               shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(16)),
@@ -1151,8 +1007,8 @@ class _AttendanceDashboardScreenState
   }
 
   Color _getRateColor(int rate) {
-    if (rate >= 80) return Colors.green;
-    if (rate >= 50) return Colors.orange;
-    return Colors.red;
+    if (rate >= 80) return AppTheme.success;
+    if (rate >= 50) return AppTheme.warning;
+    return AppTheme.error;
   }
 }

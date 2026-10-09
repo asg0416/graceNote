@@ -1,10 +1,12 @@
+import { ApiRequestError, readBoundedJson, requireAdminAiUser } from "@/lib/admin-api-auth";
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import { NextResponse } from "next/server";
 
 export async function POST(req: Request) {
     try {
-        const { prayers } = await req.json();
-        if (!prayers || !Array.isArray(prayers)) {
+        await requireAdminAiUser(req);
+        const { prayers } = await readBoundedJson(req, 131072);
+        if (!Array.isArray(prayers) || prayers.length > 100 || prayers.some(p => typeof p !== "string")) {
             return NextResponse.json({ error: "Prayers array is required" }, { status: 400 });
         }
 
@@ -15,13 +17,8 @@ export async function POST(req: Request) {
 
         const genAI = new GoogleGenerativeAI(apiKey);
 
-        // Fallback strategy: try several models that are known to work in different regions/versions
-        const modelNames = [
-            "gemini-2.0-flash",
-            "gemini-1.5-flash",
-            "gemini-1.5-flash-8b",
-            "gemini-pro"
-        ];
+        // Keep the same verified stable model order as the Flutter server gateway.
+        const modelNames = ["gemini-3.5-flash", "gemini-2.5-flash"];
 
         const prompt = `
 다음은 기독교 소그룹 조원들의 거친 기도제목 메모들입니다. 
@@ -39,7 +36,7 @@ ${prayers.join('\n[NEXT]\n')}
         let lastError = null;
         for (const modelName of modelNames) {
             try {
-                const model = genAI.getGenerativeModel({ model: modelName }, { apiVersion: "v1beta" });
+                const model = genAI.getGenerativeModel({ model: modelName }, { apiVersion: "v1beta", timeout: 25000 });
                 const result = await model.generateContent(prompt);
                 const response = await result.response;
                 const text = response.text();
@@ -53,7 +50,7 @@ ${prayers.join('\n[NEXT]\n')}
                     return NextResponse.json({ data: refinedList });
                 }
             } catch (err: any) {
-                console.warn(`AI Proxy failed with ${modelName}:`, err.message);
+                console.warn(`AI Proxy failed with ${modelName}`);
                 lastError = err;
                 continue;
             }
@@ -62,7 +59,8 @@ ${prayers.join('\n[NEXT]\n')}
         throw lastError || new Error("All AI models failed");
 
     } catch (error: any) {
-        console.error("AI Proxy Error:", error);
-        return NextResponse.json({ error: error.message }, { status: 500 });
+        if (error instanceof ApiRequestError) return NextResponse.json({ error: error.message }, { status: error.status });
+        console.error("AI Proxy request failed");
+        return NextResponse.json({ error: "AI 요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요." }, { status: 502 });
     }
 }

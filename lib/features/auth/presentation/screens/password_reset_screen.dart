@@ -99,7 +99,7 @@ class _PasswordResetScreenState extends State<PasswordResetScreen> {
               onPressed: _isLoading ? null : _updatePassword,
               style: ElevatedButton.styleFrom(
                 padding: const EdgeInsets.symmetric(vertical: 16),
-                backgroundColor: AppTheme.primaryViolet,
+                backgroundColor: AppTheme.neutralSolid,
                 foregroundColor: Colors.white,
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               ),

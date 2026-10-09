@@ -62,7 +62,7 @@ export const ExportTableView: React.FC<ExportTableViewProps> = ({
                                         {(() => {
                                             if (profileMode !== 'couple') {
                                                 return leaders.map(l => (
-                                                    <span key={l.id} className="font-black text-indigo-600 text-base">{l.full_name}</span>
+                                                    <span key={l.id} className="font-black text-groo-600 text-base">{l.full_name}</span>
                                                 ));
                                             }
 
@@ -91,7 +91,7 @@ export const ExportTableView: React.FC<ExportTableViewProps> = ({
                                                 <div key={i} className="flex flex-col items-center">
                                                     {fam.type === 'couple' ? (
                                                         <>
-                                                            <span className="font-black text-indigo-600 text-base">
+                                                            <span className="font-black text-groo-600 text-base">
                                                                 {fam.m1.full_name}, {fam.m2.full_name}
                                                             </span>
                                                             {(fam.m1.children_info || fam.m2.children_info) && (
@@ -100,7 +100,7 @@ export const ExportTableView: React.FC<ExportTableViewProps> = ({
                                                         </>
                                                     ) : (
                                                         <>
-                                                            <span className="font-black text-indigo-600 text-base">{fam.m.full_name}</span>
+                                                            <span className="font-black text-groo-600 text-base">{fam.m.full_name}</span>
                                                             {fam.m.children_info && (
                                                                 <span className="text-[10px] text-slate-400 font-bold">({fam.m.children_info})</span>
                                                             )}
@@ -182,7 +182,7 @@ export const ExportTableView: React.FC<ExportTableViewProps> = ({
             </table>
 
             <div className="mt-12 text-center text-[10px] font-black text-slate-300 uppercase tracking-[0.2em]">
-                Grace Note Administrative System
+                Groo Admin
             </div>
         </div>
     );

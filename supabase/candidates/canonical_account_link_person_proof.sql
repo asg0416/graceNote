@@ -1,0 +1,57 @@
+-- Account ownership proof reads canonical person fields, not a legacy projection.
+BEGIN;
+CREATE OR REPLACE FUNCTION public.link_member_account(p_member_directory_id uuid, p_profile_id uuid)
+ RETURNS member_directory
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE directory public.member_directory; account public.profiles; old_person uuid; target public.people;
+BEGIN
+ IF auth.uid() IS NULL THEN RAISE EXCEPTION USING ERRCODE='42501',MESSAGE='Authentication required.'; END IF;
+ SELECT * INTO account FROM public.profiles WHERE id=p_profile_id FOR UPDATE;
+ IF NOT FOUND THEN RAISE EXCEPTION USING ERRCODE='23514',MESSAGE='Account not found.'; END IF;
+ SELECT * INTO directory FROM public.member_directory WHERE id=p_member_directory_id FOR UPDATE;
+ IF NOT FOUND THEN RAISE EXCEPTION USING ERRCODE='23514',MESSAGE='Directory not found.'; END IF;
+ IF NOT coalesce(public.can_manage_department(directory.church_id,NULL),false) AND NOT coalesce(public.check_is_master(),false) THEN
+  RAISE EXCEPTION USING ERRCODE='42501',MESSAGE='Approved church administrator required.';
+ END IF;
+ IF account.church_id IS DISTINCT FROM directory.church_id OR directory.person_id IS NULL THEN
+  RAISE EXCEPTION USING ERRCODE='23514',MESSAGE='Account and directory church must match.';
+ END IF;
+ IF directory.profile_id IS NOT NULL AND directory.profile_id<>account.id THEN
+  RAISE EXCEPTION USING ERRCODE='23514',MESSAGE='Directory already belongs to another account.';
+ END IF;
+ SELECT * INTO target FROM public.people WHERE id=directory.person_id FOR UPDATE;
+ IF NOT FOUND OR (target.primary_profile_id IS NOT NULL AND target.primary_profile_id<>account.id) THEN
+  RAISE EXCEPTION USING ERRCODE='23514',MESSAGE='Person already belongs to another account or is missing.';
+ END IF;
+ IF account.person_id IS DISTINCT FROM directory.person_id THEN
+  IF public.phase2_normalize_phone(account.phone) IS NULL
+    OR public.phase2_normalize_phone(account.phone) IS DISTINCT FROM target.normalized_phone
+    OR btrim(account.full_name) IS DISTINCT FROM btrim(target.display_name) THEN
+   RAISE EXCEPTION USING ERRCODE='23514',MESSAGE='Confirm the same name and verified account phone before linking.';
+  END IF;
+  IF EXISTS(SELECT 1 FROM public.memberships WHERE person_id=directory.person_id AND church_id<>directory.church_id)
+    AND NOT coalesce(private.can_claim_verified_person(directory.person_id,account.id,account.full_name,account.phone),false) THEN
+   RAISE EXCEPTION USING ERRCODE='42501',MESSAGE='Verified ownership required for cross-church history.';
+  END IF;
+  old_person:=account.person_id;
+  PERFORM 1 FROM public.people WHERE id=old_person FOR UPDATE;
+  IF private.profile_person_has_history(old_person,account.id,account.church_id) THEN
+   RAISE EXCEPTION USING ERRCODE='23514',MESSAGE='Account already has person history; an explicit reviewed merge is required.';
+  END IF;
+  -- Release only the verified empty placeholder before assigning the same account.
+  -- The transaction restores this link if any subsequent write fails.
+  UPDATE public.people SET primary_profile_id=NULL
+  WHERE id=old_person AND primary_profile_id=account.id;
+  UPDATE public.profiles SET person_id=directory.person_id WHERE id=account.id;
+  -- Profile sync moves its own detail and identifiers, then links this person's directory rows.
+  IF old_person IS NOT NULL THEN DELETE FROM public.people WHERE id=old_person; END IF;
+ END IF;
+ UPDATE public.member_directory SET profile_id=account.id,is_linked=true WHERE id=directory.id;
+ SELECT * INTO directory FROM public.member_directory WHERE id=directory.id;
+ RETURN directory;
+END;
+$function$;
+COMMIT;

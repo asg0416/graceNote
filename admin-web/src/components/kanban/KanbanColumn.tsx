@@ -1,8 +1,11 @@
+import { displayBrandColor } from '@/lib/brandColors';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useDroppable } from '@dnd-kit/core';
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { DraggableCard } from './DraggableCard';
 import { cn } from '@/lib/utils';
+import { dialog } from '@/components/DialogProvider';
+import { Modal } from '@/components/Modal';
 import { Users, MoreVertical, Plus, Trash2, Edit2, X, Search } from 'lucide-react';
 import { PeriodEditPopover } from './PeriodEditPopover';
 import { isPeriodEdited } from '@/lib/periodBadgeState';
@@ -54,7 +57,7 @@ export const KanbanColumn: React.FC<KanbanColumnProps> = ({
     selectedMemberIds,
     onMemberClick,
     onMemberDoubleClick,
-    color = '#4f46e5',
+    color = '#0d9488',
     isNewMemberGroup = false,
     climbingThreshold,
     startsWeekDate,
@@ -95,12 +98,12 @@ export const KanbanColumn: React.FC<KanbanColumnProps> = ({
     const menuRef = useRef<HTMLDivElement>(null);
 
     const colorPresets = [
-        '#4f46e5', // Indigo
+        '#0d9488', // Indigo
         '#0ea5e9', // Sky
         '#10b981', // Emerald
         '#f59e0b', // Amber
         '#ef4444', // Red
-        '#8b5cf6', // Violet
+        '#0284c7', // Violet
         '#ec4899', // Pink
         '#64748b', // Slate
     ];
@@ -207,11 +210,11 @@ export const KanbanColumn: React.FC<KanbanColumnProps> = ({
                 <div className="flex items-center gap-3 flex-1 min-w-0">
                     <div
                         className="w-2 h-6 rounded-full shrink-0"
-                        style={{ backgroundColor: color }}
+                        style={{ backgroundColor: displayBrandColor(color) }}
                     />
                     <div className="flex-1 min-w-0">
                         <div onDoubleClick={() => !readOnly && openSettings()} className={cn("group/title", readOnly ? "cursor-default" : "cursor-pointer")}>
-                            <h3 className="font-black text-slate-900 dark:text-white text-sm tracking-tight leading-none uppercase truncate group-hover/title:text-indigo-600 transition-colors">
+                            <h3 className="font-black text-slate-900 dark:text-white text-sm tracking-tight leading-none uppercase truncate group-hover/title:text-groo-600 transition-colors">
                                 {title}
                             </h3>
                             <div className="flex items-center gap-3">
@@ -234,9 +237,9 @@ export const KanbanColumn: React.FC<KanbanColumnProps> = ({
                                             className={cn(
                                                 "rounded-full border px-2.5 py-0.5 text-[9px] font-black transition",
                                                 hasEditedPeriod
-                                                    ? "border-indigo-200 bg-indigo-50 text-indigo-700 shadow-sm shadow-indigo-500/10 dark:border-indigo-500/25 dark:bg-indigo-500/10 dark:text-indigo-200"
+                                                    ? "border-groo-200 bg-groo-50 text-groo-700 shadow-sm shadow-groo-500/10 dark:border-groo-500/25 dark:bg-groo-500/10 dark:text-groo-200"
                                                     : "border-transparent bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-300",
-                                                !readOnly && onUpdateGroupPeriod && "cursor-pointer hover:ring-4 hover:ring-indigo-500/10"
+                                                !readOnly && onUpdateGroupPeriod && "cursor-pointer hover:ring-4 hover:ring-groo-500/10"
                                             )}
                                             title={!readOnly && onUpdateGroupPeriod ? "더블클릭해서 조 기간을 수정합니다." : undefined}
                                         >
@@ -274,7 +277,7 @@ export const KanbanColumn: React.FC<KanbanColumnProps> = ({
                     {onAddMembers && !readOnly && (
                         <button
                             onClick={onAddMembers}
-                            className="p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-all"
+                            className="p-1.5 text-slate-400 hover:text-groo-600 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-all"
                         >
                             <Plus className="w-4 h-4" />
                         </button>
@@ -308,11 +311,11 @@ export const KanbanColumn: React.FC<KanbanColumnProps> = ({
                             </button>
                             {onDelete && (
                                 <button
-                                    onClick={() => {
-                                        if (confirm('이 조를 종료하시겠습니까? 소속된 인원은 미편성으로 이동됩니다. 기존 출석과 기도 기록은 보존됩니다.')) {
+                                    onClick={async () => {
+                                        setShowMenu(false);
+                                        if (await dialog.confirm('이 조를 종료하시겠습니까? 소속된 인원은 미편성으로 이동됩니다. 기존 출석과 기도 기록은 보존됩니다.', { destructive: true })) {
                                             onDelete();
                                         }
-                                        setShowMenu(false);
                                     }}
                                     className="w-full flex items-center gap-2 px-4 py-2 text-xs font-bold text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors"
                                 >
@@ -331,14 +334,14 @@ export const KanbanColumn: React.FC<KanbanColumnProps> = ({
                 <div className="relative group/search">
                     <Search className={cn(
                         "absolute left-3 top-1/2 -translate-y-1/2 w-3 h-3 transition-colors",
-                        searchQuery ? "text-indigo-500" : "text-slate-300 dark:text-slate-600 group-focus-within/search:text-indigo-400"
+                        searchQuery ? "text-groo-500" : "text-slate-300 dark:text-slate-600 group-focus-within/search:text-teal-400"
                     )} />
                     <input
                         type="text"
                         placeholder={`${title} 검색...`}
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
-                        className="w-full pl-8 pr-8 h-9 bg-slate-50 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800/60 rounded-xl text-[11px] font-bold focus:ring-4 focus:ring-indigo-500/5 outline-none transition-all placeholder:text-slate-300 dark:placeholder:text-slate-600"
+                        className="w-full pl-8 pr-8 h-9 bg-slate-50 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800/60 rounded-xl text-[11px] font-bold focus:ring-4 focus:ring-teal-500/5 outline-none transition-all placeholder:text-slate-300 dark:placeholder:text-slate-600"
                     />
                     {searchQuery && (
                         <button
@@ -356,7 +359,7 @@ export const KanbanColumn: React.FC<KanbanColumnProps> = ({
                 ref={setNodeRef}
                 className={cn(
                     "flex-1 p-5 space-y-4 transition-colors overflow-y-auto custom-scrollbar bg-white/40 dark:bg-transparent min-h-[150px] flex flex-col",
-                    isOver && "bg-indigo-500/[0.04]"
+                    isOver && "bg-groo-500/[0.04]"
                 )}
             >
                 <div className="flex-1 space-y-4">
@@ -401,7 +404,7 @@ export const KanbanColumn: React.FC<KanbanColumnProps> = ({
                 ) : (
                     <button
                         onClick={() => onAddMembers?.()}
-                        className="w-full flex items-center justify-center gap-2 h-11 border border-dashed border-slate-200 dark:border-slate-800 rounded-2xl text-slate-400 hover:text-indigo-600 hover:border-indigo-500/50 hover:bg-white dark:hover:bg-slate-900 transition-all group active:scale-95 shadow-sm"
+                        className="w-full flex items-center justify-center gap-2 h-11 border border-dashed border-slate-200 dark:border-slate-800 rounded-2xl text-slate-400 hover:text-groo-600 hover:border-groo-500/50 hover:bg-white dark:hover:bg-slate-900 transition-all group active:scale-95 shadow-sm"
                     >
                         <Plus className="w-4 h-4 group-hover:scale-110 transition-transform" />
                         <span className="text-xs font-black uppercase tracking-widest">성도 추가</span>
@@ -409,23 +412,15 @@ export const KanbanColumn: React.FC<KanbanColumnProps> = ({
                 )}
             </div>
             {isRenaming && !readOnly && (
-                <div className="fixed inset-0 z-[200] flex items-center justify-center bg-slate-950/35 px-4 backdrop-blur-sm">
-                    <div className="w-full max-w-lg rounded-[2rem] border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-slate-950">
-                        <div className="mb-6 flex items-start justify-between gap-4">
-                            <div>
-                                <p className="text-[10px] font-black uppercase tracking-[0.2em] text-indigo-500">Group Settings</p>
-                                <h3 className="mt-1 text-2xl font-black tracking-tight text-slate-950 dark:text-white">조 정보 수정</h3>
-                            </div>
-                            <button
-                                type="button"
-                                onClick={closeSettings}
-                                className="rounded-2xl border border-slate-200 p-2 text-slate-400 transition hover:text-slate-700 dark:border-slate-800 dark:hover:text-slate-100"
-                            >
-                                <X className="h-5 w-5" />
-                            </button>
-                        </div>
-
-                        <div className="space-y-6">
+                <Modal
+                    isOpen={isRenaming}
+                    onClose={closeSettings}
+                    title="조 정보 수정"
+                    subtitle="Group Settings"
+                    maxWidth="lg"
+                    contentClassName="p-0"
+                >
+                    <div className="space-y-6 p-6">
                             <label className="block space-y-2">
                                 <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">조 이름</span>
                                 <input
@@ -441,7 +436,7 @@ export const KanbanColumn: React.FC<KanbanColumnProps> = ({
                                             closeSettings();
                                         }
                                     }}
-                                    className="h-12 w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 text-base font-black text-slate-900 outline-none transition focus:border-indigo-300 focus:ring-4 focus:ring-indigo-500/10 dark:border-slate-800 dark:bg-slate-900 dark:text-white"
+                                    className="h-12 w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 text-base font-black text-slate-900 outline-none transition focus:border-teal-300 focus:ring-4 focus:ring-teal-500/10 dark:border-slate-800 dark:bg-slate-900 dark:text-white"
                                 />
                             </label>
 
@@ -455,7 +450,7 @@ export const KanbanColumn: React.FC<KanbanColumnProps> = ({
                                             onClick={() => setNewColor(c)}
                                             className={cn(
                                                 "h-9 w-9 rounded-full transition-all hover:scale-110",
-                                                newColor === c && "ring-4 ring-indigo-500/20 ring-offset-2 dark:ring-offset-slate-950"
+                                                newColor === c && "ring-4 ring-groo-500/20 ring-offset-2 dark:ring-offset-slate-950"
                                             )}
                                             style={{ backgroundColor: c }}
                                         />
@@ -485,7 +480,7 @@ export const KanbanColumn: React.FC<KanbanColumnProps> = ({
                                             max={52}
                                             value={newClimbingThreshold}
                                             onChange={(event) => setNewClimbingThreshold(Number(event.target.value) || 4)}
-                                            className="h-10 w-24 rounded-xl border border-slate-200 bg-white px-3 text-right text-sm font-black text-slate-900 outline-none focus:ring-4 focus:ring-indigo-500/10 dark:border-slate-800 dark:bg-slate-900 dark:text-white"
+                                            className="h-10 w-24 rounded-xl border border-slate-200 bg-white px-3 text-right text-sm font-black text-slate-900 outline-none focus:ring-4 focus:ring-teal-500/10 dark:border-slate-800 dark:bg-slate-900 dark:text-white"
                                         />
                                     </label>
                                 )}
@@ -500,16 +495,15 @@ export const KanbanColumn: React.FC<KanbanColumnProps> = ({
                             >
                                 취소
                             </button>
-                            <button
+                            <button data-groo-variant="neutralSolid"
                                 type="button"
                                 onClick={saveSettings}
-                                className="h-12 flex-1 rounded-2xl bg-indigo-600 text-sm font-black text-white shadow-lg shadow-indigo-600/15 transition hover:bg-indigo-500 active:scale-95"
+                                className="h-12 flex-1 rounded-2xl bg-groo-600 text-sm font-black text-white shadow-lg shadow-groo-600/15 transition hover:bg-groo-500 active:scale-95"
                             >
                                 저장
                             </button>
                         </div>
-                    </div>
-                </div>
+                </Modal>
             )}
         </div>
     );

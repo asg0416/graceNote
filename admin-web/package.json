@@ -4,7 +4,8 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "next build && node scripts/verify-built-styles.mjs",
+    "build:standalone": "node scripts/package-standalone-notices.mjs --check-host && GRACENOTE_ADMIN_STANDALONE=1 next build && node scripts/package-standalone-notices.mjs && node scripts/verify-built-styles.mjs",
     "start": "next start",
     "lint": "eslint"
   },
@@ -31,13 +32,13 @@
     "dompurify": "^3.4.0",
     "html-to-image": "^1.11.13",
     "lucide-react": "^0.562.0",
-    "next": "16.1.1",
+    "next": "16.3.4",
     "next-themes": "^0.4.6",
     "papaparse": "^5.5.3",
     "react": "19.2.3",
     "react-dom": "19.2.3",
     "tailwind-merge": "^3.4.0",
-    "xlsx": "^0.18.5"
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
@@ -45,7 +46,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
-    "eslint-config-next": "16.1.1",
+    "eslint-config-next": "16.3.4",
     "tailwindcss": "^4",
     "typescript": "^5"
   }

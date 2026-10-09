@@ -19,6 +19,9 @@ export default function RegisterPage() {
     const [churches, setChurches] = useState<{ id: string; name: string }[]>([]);
     const [departments, setDepartments] = useState<{ id: string; name: string }[]>([]);
     const [loading, setLoading] = useState(false);
+    const [ageConfirmed, setAgeConfirmed] = useState(false);
+    const [termsAccepted, setTermsAccepted] = useState(false);
+    const [privacyAccepted, setPrivacyAccepted] = useState(false);
     const [fetchingChurches, setFetchingChurches] = useState(true);
     const [fetchingDepartments, setFetchingDepartments] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -111,6 +114,7 @@ export default function RegisterPage() {
 
     const handleRegister = async (e: React.FormEvent) => {
         e.preventDefault();
+        if (!ageConfirmed || !termsAccepted || !privacyAccepted) { setError('만 14세 이상 확인과 필수 동의를 완료해 주세요.'); return; }
         setLoading(true);
         setError(null);
 
@@ -147,36 +151,7 @@ export default function RegisterPage() {
         }
 
         try {
-            // Check if phone number is already registered using a secure RPC
-            let phoneCheckData: { p_exists: boolean; p_full_name: string; p_masked_email: string | null }[] | null = null;
-            let phoneCheckError: { message: string; code?: string } | null = null;
-
-            try {
-                const response = await supabase.rpc('check_phone_exists', { p_phone: sanitizedPhone });
-                phoneCheckData = response.data;
-                phoneCheckError = response.error;
-            } catch (err) {
-                console.error('Phone check RPC call failed:', err);
-            }
-
-            if (phoneCheckError && phoneCheckError.code !== 'PGRST202') {
-                setError('본인 인증 확인 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.');
-                setLoading(false);
-                return;
-            }
-
-            const result = phoneCheckData && phoneCheckData[0];
-            if (result && result.p_exists) {
-                const masked = result.p_masked_email;
-                if (masked) {
-                    setError(`이미 등록된 전화번호입니다: ${result.p_full_name} (${masked}). 해당 계정으로 로그인 후 관리자 권한을 신청해 주세요.`);
-                } else {
-                    setError(`이미 등록된 전화번호입니다: ${result.p_full_name}. 해당 계정으로 로그인 후 관리자 권한을 신청해 주세요.`);
-                }
-                setLoading(false);
-                return;
-            }
-
+            // Account lookup follows phone ownership verification in the upgrade flow.
             const metadata = {
                 full_name: fullName,
                 role_request: 'admin',
@@ -309,10 +284,10 @@ export default function RegisterPage() {
 
     return (
         <div className="min-h-screen flex flex-col lg:flex-row bg-slate-50 dark:bg-[#0a0f1d] transition-colors duration-500 overflow-hidden">
-            <div className="hidden lg:flex lg:w-1/2 relative bg-indigo-600 items-center justify-center p-20 overflow-hidden">
-                <div className="absolute inset-0 bg-gradient-to-br from-indigo-600 via-indigo-700 to-purple-800" />
+            <div className="hidden lg:flex lg:w-1/2 relative bg-groo-600 items-center justify-center p-20 overflow-hidden">
+                <div className="absolute inset-0 bg-gradient-to-br from-groo-600 via-groo-700 to-groo-800" />
                 <div className="absolute top-[-10%] left-[-10%] w-[500px] h-[500px] bg-white/10 rounded-full blur-[100px]" />
-                <div className="absolute bottom-[-10%] right-[-10%] w-[400px] h-[400px] bg-purple-400/20 rounded-full blur-[80px]" />
+                <div className="absolute bottom-[-10%] right-[-10%] w-[400px] h-[400px] bg-groo-400/20 rounded-full blur-[80px]" />
 
                 <div className="relative z-10 max-w-lg space-y-8">
                     <div className="w-24 h-24 bg-white/20 backdrop-blur-xl rounded-2xl flex items-center justify-center shadow-2xl border border-white/30">
@@ -321,20 +296,20 @@ export default function RegisterPage() {
                     <div className="space-y-4">
                         <h2 className="text-5xl font-black text-white leading-tight tracking-tighter uppercase">
                             성장을 돕는 <br />
-                            <span className="text-indigo-200">커뮤니티 파트너</span>
+                            <span className="text-groo-200">커뮤니티 파트너</span>
                         </h2>
-                        <p className="text-indigo-100/70 text-lg font-medium leading-relaxed">
-                            그레이스노트 관리자 시스템은 성도 관리부터 조 편성까지, 교회의 모든 효율을 극대화하는 스마트 솔루션입니다.
+                        <p className="text-groo-100/70 text-lg font-medium leading-relaxed">
+                            그루 관리자 시스템은 성도 관리부터 조 편성까지, 교회의 모든 효율을 극대화하는 스마트 솔루션입니다.
                         </p>
                     </div>
                     <div className="grid grid-cols-2 gap-6 pt-10">
                         <div className="p-6 bg-white/5 backdrop-blur-lg border border-white/10 rounded-2xl">
                             <p className="text-white font-black text-2xl">99.9%</p>
-                            <p className="text-indigo-200/60 text-xs font-bold uppercase tracking-widest mt-1">Uptime SLA</p>
+                            <p className="text-groo-200/60 text-xs font-bold uppercase tracking-widest mt-1">Uptime SLA</p>
                         </div>
                         <div className="p-6 bg-white/5 backdrop-blur-lg border border-white/10 rounded-2xl">
                             <p className="text-white font-black text-2xl">24/7</p>
-                            <p className="text-indigo-200/60 text-xs font-bold uppercase tracking-widest mt-1">Security Monitoring</p>
+                            <p className="text-groo-200/60 text-xs font-bold uppercase tracking-widest mt-1">Security Monitoring</p>
                         </div>
                     </div>
                 </div>
@@ -344,13 +319,13 @@ export default function RegisterPage() {
                 <div className="absolute top-8 right-8 flex items-center gap-4 z-20">
                     <button
                         onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-                        className="w-12 h-12 bg-white dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 rounded-2xl flex items-center justify-center text-slate-500 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-white transition-all shadow-lg dark:shadow-none"
+                        className="w-12 h-12 bg-white dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 rounded-2xl flex items-center justify-center text-slate-500 dark:text-slate-400 hover:text-groo-600 dark:hover:text-white transition-all shadow-lg dark:shadow-none"
                     >
                         {theme === 'dark' ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
                     </button>
                     <Link
                         href="/login"
-                        className="flex items-center gap-2 text-xs font-black text-slate-400 dark:text-slate-500 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors uppercase tracking-widest"
+                        className="flex items-center gap-2 text-xs font-black text-slate-400 dark:text-slate-500 hover:text-groo-600 dark:hover:text-groo-400 transition-colors uppercase tracking-widest"
                     >
                         <ChevronLeft className="w-4 h-4" /> 로그인으로 돌아가기
                     </Link>
@@ -358,7 +333,7 @@ export default function RegisterPage() {
 
                 <div className="w-full max-w-[480px] space-y-10 animate-in fade-in slide-in-from-right-8 duration-1000">
                     <div className="space-y-2 lg:hidden">
-                        <div className="inline-flex items-center justify-center w-16 h-16 bg-indigo-600 rounded-2xl shadow-xl shadow-indigo-600/20 mb-2">
+                        <div className="inline-flex items-center justify-center w-16 h-16 bg-groo-600 rounded-2xl shadow-xl shadow-groo-600/20 mb-2">
                             <Church className="w-8 h-8 text-white" />
                         </div>
                         <h1 className="text-3xl font-black text-slate-900 dark:text-white tracking-tighter">관리자 계정 신청</h1>
@@ -380,14 +355,14 @@ export default function RegisterPage() {
                                         {error}
                                     </div>
                                 )}
-                                <form onSubmit={handleVerifyOTP} className="rounded-3xl border border-indigo-100 dark:border-indigo-500/20 bg-indigo-50/70 dark:bg-indigo-500/10 p-6 space-y-5">
-                                    <div className="w-14 h-14 rounded-2xl bg-indigo-600 text-white flex items-center justify-center shadow-xl shadow-indigo-600/20">
+                                <form onSubmit={handleVerifyOTP} className="rounded-3xl border border-groo-100 dark:border-groo-500/20 bg-groo-50/70 dark:bg-groo-500/10 p-6 space-y-5">
+                                    <div className="w-14 h-14 rounded-2xl bg-groo-600 text-white flex items-center justify-center shadow-xl shadow-groo-600/20">
                                         <Mail className="w-7 h-7" />
                                     </div>
                                     <div className="space-y-2">
                                         <h2 className="text-xl font-black text-slate-900 dark:text-white tracking-tight">인증 번호를 보냈습니다</h2>
                                         <p className="text-sm font-bold leading-relaxed text-slate-500 dark:text-slate-400">
-                                            <span className="text-indigo-600 dark:text-indigo-300">{email}</span> 메일함에서 6자리 인증 번호를 확인해 주세요.<br />
+                                            <span className="text-groo-600 dark:text-groo-300">{email}</span> 메일함에서 6자리 인증 번호를 확인해 주세요.<br />
                                             인증이 완료되면 관리자 승인 대기 화면으로 이동합니다.
                                         </p>
                                     </div>
@@ -424,11 +399,11 @@ export default function RegisterPage() {
                                                     return (
                                                         <div
                                                             key={index}
-                                                            className={`flex h-14 items-center justify-center rounded-2xl border bg-white text-xl font-black text-indigo-600 shadow-sm transition-all dark:bg-slate-950/40 sm:h-16 sm:text-2xl ${
+                                                            className={`flex h-14 items-center justify-center rounded-2xl border bg-white text-xl font-black text-groo-600 shadow-sm transition-all dark:bg-slate-950/40 sm:h-16 sm:text-2xl ${
                                                                 isFocused
-                                                                    ? 'border-indigo-500 ring-4 ring-indigo-500/10'
+                                                                    ? 'border-groo-500 ring-4 ring-groo-500/10'
                                                                     : isFilled
-                                                                        ? 'border-indigo-200 dark:border-indigo-500/30'
+                                                                        ? 'border-groo-200 dark:border-groo-500/30'
                                                                         : 'border-slate-200 dark:border-slate-800'
                                                             }`}
                                                         >
@@ -439,10 +414,10 @@ export default function RegisterPage() {
                                             </div>
                                         </div>
                                     </div>
-                                    <button
+                                    <button data-groo-variant="neutralSolid"
                                         type="submit"
                                         disabled={loading || otpCode.length !== 6}
-                                        className="w-full bg-indigo-600 hover:bg-indigo-500 text-white py-4 rounded-2xl font-black text-sm flex items-center justify-center gap-3 transition-all shadow-xl shadow-indigo-600/20 active:scale-95 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-400 dark:disabled:text-slate-600"
+                                        className="w-full bg-groo-600 hover:bg-groo-500 text-white py-4 rounded-2xl font-black text-sm flex items-center justify-center gap-3 transition-all shadow-xl shadow-groo-600/20 active:scale-95 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-400 dark:disabled:text-slate-600"
                                     >
                                         {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : '인증 완료'}
                                     </button>
@@ -465,7 +440,7 @@ export default function RegisterPage() {
                                         type="button"
                                         onClick={handleResendOTP}
                                         disabled={loading || resendCooldown > 0}
-                                        className="w-full py-4 rounded-2xl border border-slate-200 dark:border-slate-800 text-sm font-black text-slate-700 dark:text-slate-200 hover:border-indigo-300 hover:text-indigo-600 dark:hover:text-indigo-300 transition-all disabled:text-slate-300 dark:disabled:text-slate-700 disabled:hover:border-slate-200 dark:disabled:hover:border-slate-800 flex items-center justify-center gap-2"
+                                        className="w-full py-4 rounded-2xl border border-slate-200 dark:border-slate-800 text-sm font-black text-slate-700 dark:text-slate-200 hover:border-groo-300 hover:text-groo-600 dark:hover:text-groo-300 transition-all disabled:text-slate-300 dark:disabled:text-slate-700 disabled:hover:border-slate-200 dark:disabled:hover:border-slate-800 flex items-center justify-center gap-2"
                                     >
                                         {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
                                         {resendCooldown > 0 ? `인증 번호 재전송 (${resendCooldown}초)` : '인증 번호 다시 보내기'}
@@ -474,7 +449,7 @@ export default function RegisterPage() {
                                     <button
                                         type="button"
                                         onClick={() => setOtpSent(false)}
-                                        className="w-full text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest hover:text-indigo-600 transition-colors"
+                                        className="w-full text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest hover:text-groo-600 transition-colors"
                                     >
                                         이메일 주소 수정하기
                                     </button>
@@ -499,7 +474,7 @@ export default function RegisterPage() {
                                             <button
                                                 type="button"
                                                 onClick={() => router.push('/login')}
-                                                className="w-full py-3 bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 rounded-xl text-[11px] font-black uppercase tracking-wider hover:bg-indigo-100 transition-all flex items-center justify-center gap-2"
+                                                className="w-full py-3 bg-groo-50 dark:bg-groo-500/10 text-groo-600 dark:text-groo-400 rounded-xl text-[11px] font-black uppercase tracking-wider hover:bg-groo-100 transition-all flex items-center justify-center gap-2"
                                             >
                                                 해당 계정으로 로그인하여 신청하기
                                                 <ArrowRight className="w-3 h-3" />
@@ -512,13 +487,13 @@ export default function RegisterPage() {
                                     <div className="space-y-2">
                                         <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-[0.2em] ml-1">관리자 성함</label>
                                         <div className="relative group">
-                                            <User className="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 dark:text-slate-600 group-focus-within:text-indigo-600 dark:group-focus-within:text-indigo-400 transition-colors" />
+                                            <User className="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 dark:text-slate-600 group-focus-within:text-teal-600 dark:group-focus-within:text-teal-400 transition-colors" />
                                             <input
                                                 type="text"
                                                 required
                                                 value={fullName}
                                                 onChange={(e) => setFullName(e.target.value)}
-                                                className="w-full pl-14 pr-6 py-4 bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800/60 rounded-2xl focus:outline-none focus:border-indigo-500/50 text-slate-900 dark:text-white font-bold placeholder:text-slate-300 dark:placeholder:text-slate-700 transition-all text-sm"
+                                                className="w-full pl-14 pr-6 py-4 bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800/60 rounded-2xl focus:outline-none focus:border-teal-500/50 text-slate-900 dark:text-white font-bold placeholder:text-slate-300 dark:placeholder:text-slate-700 transition-all text-sm"
                                                 placeholder="홍길동"
                                             />
                                         </div>
@@ -527,13 +502,13 @@ export default function RegisterPage() {
                                     <div className="space-y-2">
                                         <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-[0.2em] ml-1">관리자 이메일 주소</label>
                                         <div className="relative group">
-                                            <Mail className="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 dark:text-slate-600 group-focus-within:text-indigo-600 dark:group-focus-within:text-indigo-400 transition-colors" />
+                                            <Mail className="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 dark:text-slate-600 group-focus-within:text-teal-600 dark:group-focus-within:text-teal-400 transition-colors" />
                                             <input
                                                 type="email"
                                                 required
                                                 value={email}
                                                 onChange={(e) => setEmail(e.target.value)}
-                                                className="w-full pl-14 pr-6 py-4 bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800/60 rounded-2xl focus:outline-none focus:border-indigo-500/50 text-slate-900 dark:text-white font-bold placeholder:text-slate-300 dark:placeholder:text-slate-700 transition-all text-sm"
+                                                className="w-full pl-14 pr-6 py-4 bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800/60 rounded-2xl focus:outline-none focus:border-teal-500/50 text-slate-900 dark:text-white font-bold placeholder:text-slate-300 dark:placeholder:text-slate-700 transition-all text-sm"
                                                 placeholder="admin@church.com"
                                             />
                                         </div>
@@ -542,13 +517,13 @@ export default function RegisterPage() {
                                     <div className="space-y-2">
                                         <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-[0.2em] ml-1">휴대폰 번호 (앱 본인 인증용)</label>
                                         <div className="relative group">
-                                            <Lock className="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 dark:text-slate-600 group-focus-within:text-indigo-600 dark:group-focus-within:text-indigo-400 transition-colors" />
+                                            <Lock className="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 dark:text-slate-600 group-focus-within:text-teal-600 dark:group-focus-within:text-teal-400 transition-colors" />
                                             <input
                                                 type="tel"
                                                 required
                                                 value={phone}
                                                 onChange={(e) => setPhone(e.target.value.replace(/[^0-9]/g, ''))}
-                                                className="w-full pl-14 pr-6 py-4 bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800/60 rounded-2xl focus:outline-none focus:border-indigo-500/50 text-slate-900 dark:text-white font-bold placeholder:text-slate-300 dark:placeholder:text-slate-700 transition-all text-sm"
+                                                className="w-full pl-14 pr-6 py-4 bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800/60 rounded-2xl focus:outline-none focus:border-teal-500/50 text-slate-900 dark:text-white font-bold placeholder:text-slate-300 dark:placeholder:text-slate-700 transition-all text-sm"
                                                 placeholder="01012345678"
                                             />
                                         </div>
@@ -557,13 +532,13 @@ export default function RegisterPage() {
                                     <div className="space-y-2">
                                         <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-[0.2em] ml-1">관리 대상 교회</label>
                                         <div className="relative group">
-                                            <Church className="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 dark:text-slate-600 group-focus-within:text-indigo-600 dark:group-focus-within:text-indigo-400 transition-colors pointer-events-none" />
+                                            <Church className="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 dark:text-slate-600 group-focus-within:text-teal-600 dark:group-focus-within:text-teal-400 transition-colors pointer-events-none" />
                                             <select
                                                 required
                                                 value={selectedChurchId}
                                                 onChange={(e) => setSelectedChurchId(e.target.value)}
                                                 disabled={fetchingChurches}
-                                                className="w-full pl-14 pr-10 py-4 bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800/60 rounded-2xl focus:outline-none focus:border-indigo-500/50 text-slate-900 dark:text-white font-bold appearance-none transition-all text-sm"
+                                                className="w-full pl-14 pr-10 py-4 bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800/60 rounded-2xl focus:outline-none focus:border-teal-500/50 text-slate-900 dark:text-white font-bold appearance-none transition-all text-sm"
                                             >
                                                 <option value="" disabled>{fetchingChurches ? '로딩 중...' : '소속 교회를 선택해 주세요'}</option>
                                                 {churches.map((church) => (
@@ -571,7 +546,7 @@ export default function RegisterPage() {
                                                 ))}
                                             </select>
                                             <div className="absolute right-5 top-1/2 -translate-y-1/2 pointer-events-none border-l pl-3 border-slate-200 dark:border-slate-700 flex items-center justify-center">
-                                                <div className="w-1.5 h-1.5 rounded-full bg-slate-400 group-hover:bg-indigo-500" />
+                                                <div className="w-1.5 h-1.5 rounded-full bg-slate-400 group-hover:bg-groo-500" />
                                             </div>
                                         </div>
                                     </div>
@@ -579,13 +554,13 @@ export default function RegisterPage() {
                                     <div className="space-y-2">
                                         <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-[0.2em] ml-1">관리 대상 부서</label>
                                         <div className="relative group">
-                                            <ShieldCheck className="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 dark:text-slate-600 group-focus-within:text-indigo-600 dark:group-focus-within:text-indigo-400 transition-colors pointer-events-none" />
+                                            <ShieldCheck className="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 dark:text-slate-600 group-focus-within:text-teal-600 dark:group-focus-within:text-teal-400 transition-colors pointer-events-none" />
                                             <select
                                                 required
                                                 value={selectedDepartmentId}
                                                 onChange={(e) => setSelectedDepartmentId(e.target.value)}
                                                 disabled={!selectedChurchId || fetchingDepartments}
-                                                className="w-full pl-14 pr-10 py-4 bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800/60 rounded-2xl focus:outline-none focus:border-indigo-500/50 text-slate-900 dark:text-white font-bold appearance-none transition-all text-sm disabled:opacity-50"
+                                                className="w-full pl-14 pr-10 py-4 bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800/60 rounded-2xl focus:outline-none focus:border-teal-500/50 text-slate-900 dark:text-white font-bold appearance-none transition-all text-sm disabled:opacity-50"
                                             >
                                                 <option value="" disabled>{!selectedChurchId ? '교회를 먼저 선택해 주세요' : fetchingDepartments ? '로딩 중...' : '관리할 부서를 선택해 주세요'}</option>
                                                 {departments.map((dept) => (
@@ -593,7 +568,7 @@ export default function RegisterPage() {
                                                 ))}
                                             </select>
                                             <div className="absolute right-5 top-1/2 -translate-y-1/2 pointer-events-none border-l pl-3 border-slate-200 dark:border-slate-700 flex items-center justify-center">
-                                                <div className="w-1.5 h-1.5 rounded-full bg-slate-400 group-hover:bg-indigo-500" />
+                                                <div className="w-1.5 h-1.5 rounded-full bg-slate-400 group-hover:bg-groo-500" />
                                             </div>
                                         </div>
                                     </div>
@@ -602,13 +577,13 @@ export default function RegisterPage() {
                                         <div className="space-y-2">
                                             <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-[0.2em] ml-1">비밀번호 설정</label>
                                             <div className="relative group">
-                                                <Lock className="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 dark:text-slate-600 group-focus-within:text-indigo-600 dark:group-focus-within:text-indigo-400 transition-colors" />
+                                                <Lock className="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 dark:text-slate-600 group-focus-within:text-teal-600 dark:group-focus-within:text-teal-400 transition-colors" />
                                                 <input
                                                     type="password"
                                                     required
                                                     value={password}
                                                     onChange={(e) => setPassword(e.target.value)}
-                                                    className="w-full pl-14 pr-6 py-4 bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800/60 rounded-2xl focus:outline-none focus:border-indigo-500/50 text-slate-900 dark:text-white font-bold placeholder:text-slate-300 transition-all text-sm"
+                                                    className="w-full pl-14 pr-6 py-4 bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800/60 rounded-2xl focus:outline-none focus:border-teal-500/50 text-slate-900 dark:text-white font-bold placeholder:text-slate-300 transition-all text-sm"
                                                     placeholder="••••••••"
                                                 />
                                             </div>
@@ -616,13 +591,13 @@ export default function RegisterPage() {
                                         <div className="space-y-2">
                                             <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-[0.2em] ml-1">비밀번호 재확인</label>
                                             <div className="relative group">
-                                                <Lock className="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 dark:text-slate-600 group-focus-within:text-indigo-600 dark:group-focus-within:text-indigo-400 transition-colors" />
+                                                <Lock className="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 dark:text-slate-600 group-focus-within:text-teal-600 dark:group-focus-within:text-teal-400 transition-colors" />
                                                 <input
                                                     type="password"
                                                     required
                                                     value={confirmPassword}
                                                     onChange={(e) => setConfirmPassword(e.target.value)}
-                                                    className="w-full pl-14 pr-6 py-4 bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800/60 rounded-2xl focus:outline-none focus:border-indigo-500/50 text-slate-900 dark:text-white font-bold placeholder:text-slate-300 transition-all text-sm"
+                                                    className="w-full pl-14 pr-6 py-4 bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800/60 rounded-2xl focus:outline-none focus:border-teal-500/50 text-slate-900 dark:text-white font-bold placeholder:text-slate-300 transition-all text-sm"
                                                     placeholder="••••••••"
                                                 />
                                             </div>
@@ -645,10 +620,16 @@ export default function RegisterPage() {
                                     </div>
                                 </div>
 
-                                <button
+                                <fieldset disabled={loading} className="space-y-3 text-sm leading-6">
+                                    <label className="flex gap-3"><input type="checkbox" checked={ageConfirmed} onChange={e => setAgeConfirmed(e.target.checked)} className="accent-groo-600" />[필수] 만 14세 이상입니다.</label>
+                                    <label className="flex gap-3"><input type="checkbox" checked={termsAccepted} onChange={e => setTermsAccepted(e.target.checked)} className="accent-groo-600" />[필수] 이용약관에 동의합니다.</label>
+                                    <label className="flex gap-3"><input type="checkbox" checked={privacyAccepted} onChange={e => setPrivacyAccepted(e.target.checked)} className="accent-groo-600" />[필수] 개인정보 수집·이용에 동의합니다.</label>
+                                    <div className="flex gap-4 underline"><a href="/legal/terms" target="_blank" rel="noreferrer">이용약관 읽기</a><a href="/legal/privacy" target="_blank" rel="noreferrer">개인정보처리방침 읽기</a></div>
+                                </fieldset>
+                                <button data-groo-variant="neutralSolid"
                                     type="submit"
-                                    disabled={loading || !isPasswordValid}
-                                    className="w-full bg-indigo-600 hover:bg-indigo-500 text-white py-5 rounded-2xl font-black text-sm flex items-center justify-center gap-3 transition-all shadow-xl shadow-indigo-600/20 active:scale-95 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-400 dark:disabled:text-slate-600"
+                                    disabled={loading || !isPasswordValid || !ageConfirmed || !termsAccepted || !privacyAccepted}
+                                    className="w-full bg-groo-600 hover:bg-groo-500 text-white py-5 rounded-2xl font-black text-sm flex items-center justify-center gap-3 transition-all shadow-xl shadow-groo-600/20 active:scale-95 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-400 dark:disabled:text-slate-600"
                                 >
                                     {loading ? (
                                         <Loader2 className="w-5 h-5 animate-spin" />
@@ -665,7 +646,7 @@ export default function RegisterPage() {
                     </div>
 
                     <p className="text-center text-[10px] sm:text-[11px] font-bold text-slate-400 dark:text-slate-600 uppercase tracking-widest leading-relaxed">
-                        계정 신청 시 이용 약관 및 개인정보 처리 방침에 동의하는 것으로 간주됩니다.
+                        만 14세 이상만 직접 가입할 수 있습니다. 동의 항목을 각각 확인해 주세요.
                     </p>
                 </div>
             </div>

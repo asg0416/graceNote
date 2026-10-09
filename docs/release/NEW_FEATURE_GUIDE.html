@@ -1,0 +1,1309 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="그루 최신 코드 기준 공간 전환, 개인기도·말씀 메모, 기도 표시, 주차 합조, 졸업·부서 인수 화면 안내">
+  <title>그루 | 새 기능 화면 흐름 안내</title>
+  <style>
+    :root {
+      --orange: #ff6600;
+      --orange-dark: #e14d00;
+      --orange-soft: #fff2ec;
+      --cream: #f8fafc;
+      --ink: #1a1a1a;
+      --muted: #667085;
+      --line: #e5e7eb;
+      --teal: #0d9488;
+      --teal-soft: #e6f7f4;
+      --lavender: #f3f0ff;
+      --white: #ffffff;
+      --shadow: 0 18px 46px rgba(26, 26, 26, 0.09);
+      color-scheme: light;
+    }
+
+    * { box-sizing: border-box; }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      margin: 0;
+      color: var(--ink);
+      background: var(--cream);
+      font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo",
+        "Noto Sans KR", "Malgun Gothic", sans-serif;
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+      text-wrap: pretty;
+    }
+
+    a { color: inherit; }
+
+    .page {
+      width: min(1080px, calc(100% - 40px));
+      margin: 0 auto;
+      padding: 28px 0 72px;
+    }
+
+    .hero {
+      position: relative;
+      overflow: hidden;
+      padding: 54px 58px 50px;
+      border-radius: 32px;
+      color: var(--white);
+      background:
+        radial-gradient(circle at 88% 12%, rgba(255, 255, 255, 0.21), transparent 27%),
+        radial-gradient(circle at 18% 120%, rgba(255, 188, 111, 0.35), transparent 37%),
+        linear-gradient(135deg, #d85e2e 0%, var(--orange) 58%, #f29a51 100%);
+      box-shadow: var(--shadow);
+    }
+
+    .hero::after {
+      content: "";
+      position: absolute;
+      right: -80px;
+      bottom: -110px;
+      width: 320px;
+      height: 320px;
+      border: 1px solid rgba(255, 255, 255, 0.27);
+      border-radius: 50%;
+      box-shadow:
+        0 0 0 26px rgba(255, 255, 255, 0.08),
+        0 0 0 54px rgba(255, 255, 255, 0.06);
+    }
+
+    .brand {
+      position: relative;
+      z-index: 1;
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 14px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+    }
+
+    .brand-mark {
+      display: inline-grid;
+      width: 30px;
+      height: 30px;
+      place-items: center;
+      border: 2px solid rgba(255, 255, 255, 0.9);
+      border-radius: 10px 10px 10px 3px;
+      font-size: 16px;
+      line-height: 1;
+    }
+
+    .brand-chip,
+    .mock-label,
+    .state-chip {
+      display: inline-flex;
+      align-items: center;
+      min-height: 24px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 900;
+      letter-spacing: 0.04em;
+    }
+
+    .brand-chip {
+      color: rgba(255, 255, 255, 0.9);
+      background: rgba(255, 255, 255, 0.16);
+    }
+
+    .eyebrow {
+      position: relative;
+      z-index: 1;
+      margin: 36px 0 10px;
+      font-size: 13px;
+      font-weight: 800;
+      letter-spacing: 0.12em;
+      opacity: 0.86;
+    }
+
+    h1, h2, h3, p { margin-top: 0; }
+
+    h1, h2, h3 { text-wrap: balance; }
+
+    h1 {
+      position: relative;
+      z-index: 1;
+      max-width: 650px;
+      margin-bottom: 16px;
+      font-size: clamp(30px, 5vw, 54px);
+      line-height: 1.13;
+      letter-spacing: -0.055em;
+      word-break: keep-all;
+    }
+
+    .hero-lede {
+      position: relative;
+      z-index: 1;
+      max-width: 660px;
+      margin-bottom: 0;
+      color: rgba(255, 255, 255, 0.92);
+      font-size: clamp(16px, 2vw, 19px);
+      word-break: keep-all;
+    }
+
+    .status-board {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+      margin: 22px 0 54px;
+    }
+
+    .status {
+      min-height: 108px;
+      padding: 17px 18px;
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      background: rgba(255, 255, 255, 0.78);
+      box-shadow: 0 10px 24px rgba(105, 64, 36, 0.05);
+    }
+
+    .status-label {
+      display: block;
+      margin-bottom: 7px;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 800;
+    }
+
+    .status strong {
+      display: block;
+      color: var(--ink);
+      font-size: 14px;
+      line-height: 1.4;
+      word-break: keep-all;
+    }
+
+    .status em {
+      display: inline-block;
+      margin-top: 10px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      color: var(--orange-dark);
+      background: var(--orange-soft);
+      font-size: 11px;
+      font-style: normal;
+      font-weight: 800;
+    }
+
+    .status.in-progress em {
+      color: #766019;
+      background: #fff6cf;
+    }
+
+    .status.pending em {
+      color: #6a667f;
+      background: var(--lavender);
+    }
+
+    .intro {
+      max-width: 760px;
+      margin: 0 0 52px;
+      color: var(--muted);
+      font-size: 16px;
+      word-break: keep-all;
+    }
+
+    .guide-nav {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 0 0 54px;
+      padding: 8px;
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      background: rgba(255, 255, 255, 0.86);
+      box-shadow: 0 8px 22px rgba(26, 26, 26, 0.04);
+    }
+
+    .guide-nav a {
+      min-height: 40px;
+      padding: 8px 13px;
+      border-radius: 11px;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 800;
+      text-decoration: none;
+      transition-property: color, background-color, transform;
+      transition-duration: 180ms;
+      transition-timing-function: ease;
+    }
+
+    .guide-nav a:hover,
+    .guide-nav a:focus-visible {
+      color: var(--orange-dark);
+      background: var(--orange-soft);
+      transform: translateY(-1px);
+    }
+
+    .guide-nav a:focus-visible {
+      outline: 3px solid rgba(255, 102, 0, 0.24);
+      outline-offset: 2px;
+    }
+
+    .disclaimer {
+      display: flex;
+      align-items: flex-start;
+      gap: 11px;
+      margin: 0 0 54px;
+      padding: 15px 17px;
+      border: 1px dashed #f1b18f;
+      border-radius: 17px;
+      color: #6b5145;
+      background: #fffaf7;
+      font-size: 13px;
+      word-break: keep-all;
+    }
+
+    .disclaimer strong { color: var(--orange-dark); }
+
+    .section {
+      margin: 0 0 62px;
+    }
+
+    .section-heading {
+      display: flex;
+      align-items: flex-start;
+      gap: 15px;
+      margin-bottom: 20px;
+    }
+
+    .section-number {
+      display: inline-grid;
+      flex: 0 0 auto;
+      width: 34px;
+      height: 34px;
+      place-items: center;
+      margin-top: 2px;
+      border-radius: 12px 12px 12px 3px;
+      color: var(--white);
+      background: var(--orange);
+      font-size: 15px;
+      font-weight: 900;
+    }
+
+    h2 {
+      margin-bottom: 6px;
+      font-size: clamp(24px, 3.4vw, 34px);
+      line-height: 1.22;
+      letter-spacing: -0.045em;
+      word-break: keep-all;
+    }
+
+    .section-heading p {
+      margin-bottom: 0;
+      color: var(--muted);
+      font-size: 15px;
+      word-break: keep-all;
+    }
+
+    .panel {
+      padding: 30px;
+      border: 1px solid var(--line);
+      border-radius: 24px;
+      background: var(--white);
+      box-shadow: 0 12px 30px rgba(105, 64, 36, 0.05);
+    }
+
+    .panel + .panel { margin-top: 16px; }
+
+    .space-layout,
+    .screen-grid,
+    .compare-grid,
+    .guard-grid {
+      display: grid;
+      gap: 16px;
+    }
+
+    .space-layout { grid-template-columns: minmax(0, 1.12fr) minmax(270px, 0.88fr); }
+    .screen-grid { grid-template-columns: minmax(250px, 0.84fr) minmax(0, 1.16fr); align-items: center; }
+    .compare-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 18px; }
+    .guard-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 18px; }
+
+    .space-diagram,
+    .device {
+      overflow: hidden;
+      border: 1px solid var(--line);
+      border-radius: 22px;
+      background: linear-gradient(180deg, #ffffff, #fffaf7);
+    }
+
+    .space-diagram { padding: 13px 10px 6px; }
+    .space-diagram svg { display: block; width: 100%; height: auto; }
+
+    .mock-label {
+      width: fit-content;
+      margin-bottom: 10px;
+      color: var(--teal);
+      background: var(--teal-soft);
+      letter-spacing: 0.02em;
+    }
+
+    .mock-sheet {
+      padding: 22px;
+      border: 1px solid #dce7e8;
+      border-radius: 25px 25px 17px 17px;
+      background: #ffffff;
+      box-shadow: 0 15px 30px rgba(26, 26, 26, 0.08);
+    }
+
+    .mock-sheet-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 17px;
+    }
+
+    .mock-sheet-head strong { font-size: 17px; letter-spacing: -0.03em; }
+    .mock-sheet-head span { color: var(--muted); font-size: 18px; }
+
+    .mock-space-option {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      min-height: 52px;
+      margin-top: 9px;
+      padding: 12px 14px;
+      border: 1px solid transparent;
+      border-radius: 16px;
+      background: var(--cream);
+      font-size: 13px;
+      font-weight: 800;
+    }
+
+    .mock-space-option.selected {
+      border-color: rgba(255, 102, 0, 0.28);
+      color: var(--orange-dark);
+      background: var(--orange-soft);
+    }
+
+    .mock-space-option small {
+      display: block;
+      margin-top: 2px;
+      color: var(--muted);
+      font-size: 10px;
+      font-weight: 700;
+    }
+
+    .mock-space-option b { color: var(--orange); font-size: 17px; }
+
+    .helper-line {
+      margin: 13px 0 0;
+      color: var(--muted);
+      font-size: 12px;
+      word-break: keep-all;
+    }
+
+    .device {
+      max-width: 365px;
+      margin: 0 auto;
+      padding: 12px;
+      background: #f1f5f9;
+      box-shadow: 0 14px 30px rgba(26, 26, 26, 0.08);
+    }
+
+    .device-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      min-height: 42px;
+      padding: 0 8px;
+      color: var(--ink);
+      font-size: 12px;
+      font-weight: 900;
+    }
+
+    .device-top span { color: var(--muted); font-size: 17px; }
+
+    .device-body {
+      padding: 15px;
+      border-radius: 20px;
+      background: #ffffff;
+    }
+
+    .device-banner {
+      padding: 13px;
+      border-radius: 15px;
+      color: #24665f;
+      background: var(--teal-soft);
+      font-size: 11px;
+      font-weight: 800;
+      word-break: keep-all;
+    }
+
+    .device-pills { display: flex; gap: 6px; margin: 13px 0; }
+
+    .device-pills span {
+      padding: 6px 8px;
+      border-radius: 999px;
+      color: var(--muted);
+      background: #f1f5f9;
+      font-size: 9px;
+      font-weight: 800;
+      white-space: nowrap;
+    }
+
+    .device-pills span.selected { color: var(--orange-dark); background: var(--orange-soft); }
+
+    .device-record {
+      padding: 14px;
+      border: 1px solid #f1e7df;
+      border-radius: 16px;
+      background: #fffaf7;
+    }
+
+    .device-record-head { display: flex; justify-content: space-between; gap: 12px; }
+    .device-record strong { font-size: 13px; }
+    .device-record small { color: var(--muted); font-size: 10px; }
+
+    .device-record button {
+      width: 100%;
+      min-height: 40px;
+      margin-top: 12px;
+      border: 0;
+      border-radius: 12px;
+      color: #ffffff;
+      background: var(--orange);
+      font: inherit;
+      font-size: 11px;
+      font-weight: 900;
+    }
+
+    .device-footnote {
+      margin: 10px 0 0;
+      color: var(--muted);
+      font-size: 10px;
+      text-align: center;
+    }
+
+    .compare-card,
+    .guard-card {
+      min-height: 134px;
+      padding: 19px;
+      border-radius: 19px;
+      background: #fffaf7;
+    }
+
+    .compare-card.teal,
+    .guard-card.teal { background: var(--teal-soft); }
+
+    .compare-card h3,
+    .guard-card h3 { margin-bottom: 7px; font-size: 16px; }
+
+    .compare-card p,
+    .guard-card p { margin-bottom: 0; color: var(--muted); font-size: 13px; word-break: keep-all; }
+
+    .guard-card { min-height: 0; background: #f8fafc; }
+
+    .state-chip {
+      margin-bottom: 8px;
+      color: var(--orange-dark);
+      background: var(--orange-soft);
+    }
+
+    .state-chip.teal { color: #24665f; background: #d7f2ed; }
+
+    .guide-note {
+      margin-top: 18px;
+      padding: 15px 17px;
+      border-left: 3px solid var(--teal);
+      border-radius: 0 14px 14px 0;
+      color: #47605f;
+      background: var(--teal-soft);
+      font-size: 13px;
+      word-break: keep-all;
+    }
+
+    .diagram-title {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 16px;
+    }
+
+    .diagram-title h3 {
+      margin-bottom: 0;
+      font-size: 17px;
+      letter-spacing: -0.03em;
+    }
+
+    .diagram-note {
+      color: var(--muted);
+      font-size: 12px;
+      white-space: nowrap;
+    }
+
+    .diagram-frame {
+      overflow: hidden;
+      padding: 10px 0 0;
+      border-radius: 18px;
+      background: linear-gradient(180deg, #fffaf5, #ffffff);
+    }
+
+    .diagram-frame svg {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+
+    .diagram-caption {
+      margin: 15px 0 0;
+      padding: 12px 15px;
+      border-left: 3px solid var(--orange);
+      color: var(--muted);
+      background: var(--orange-soft);
+      font-size: 13px;
+      word-break: keep-all;
+    }
+
+    .info-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 16px;
+      margin-top: 18px;
+    }
+
+    .info-card {
+      padding: 23px;
+      border-radius: 20px;
+      background: #fffaf7;
+    }
+
+    .info-card.teal { background: var(--teal-soft); }
+
+    .info-card h3 {
+      margin-bottom: 8px;
+      font-size: 17px;
+      letter-spacing: -0.03em;
+    }
+
+    .info-card p {
+      margin-bottom: 0;
+      color: var(--muted);
+      font-size: 14px;
+      word-break: keep-all;
+    }
+
+    .steps {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    .steps li {
+      position: relative;
+      min-height: 166px;
+      padding: 20px 17px 17px;
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      background: #fffdfb;
+    }
+
+    .steps li:not(:last-child)::after {
+      content: "→";
+      position: absolute;
+      top: 50%;
+      right: -16px;
+      z-index: 2;
+      color: var(--orange);
+      font-size: 21px;
+      font-weight: 900;
+      transform: translateY(-50%);
+    }
+
+    .step-index {
+      display: inline-grid;
+      width: 28px;
+      height: 28px;
+      place-items: center;
+      margin-bottom: 14px;
+      border-radius: 9px;
+      color: var(--orange-dark);
+      background: var(--orange-soft);
+      font-size: 13px;
+      font-weight: 900;
+    }
+
+    .steps h3 {
+      margin-bottom: 7px;
+      font-size: 15px;
+      line-height: 1.35;
+      letter-spacing: -0.03em;
+      word-break: keep-all;
+    }
+
+    .steps p {
+      margin-bottom: 0;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.55;
+      word-break: keep-all;
+    }
+
+    .privacy-note {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      margin-top: 17px;
+      padding: 16px 18px;
+      border-radius: 16px;
+      color: #4e5a5b;
+      background: var(--teal-soft);
+      font-size: 14px;
+      word-break: keep-all;
+    }
+
+    .privacy-note b { color: var(--teal); }
+
+    .mark-preview {
+      display: grid;
+      grid-template-columns: minmax(170px, 0.8fr) 1.2fr;
+      gap: 25px;
+      align-items: center;
+      margin: 20px 0 0;
+      padding: 23px;
+      border-radius: 20px;
+      background: #fff8f1;
+    }
+
+    .mark-button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      min-height: 48px;
+      padding: 0 18px;
+      border-radius: 15px;
+      color: var(--white);
+      background: var(--orange);
+      box-shadow: 0 8px 18px rgba(237, 122, 63, 0.22);
+      font-size: 14px;
+      font-weight: 900;
+    }
+
+    .mark-button.done {
+      color: #176a66;
+      background: #d8f0eb;
+      box-shadow: none;
+    }
+
+    .mark-copy strong {
+      display: block;
+      margin-bottom: 5px;
+      font-size: 16px;
+      letter-spacing: -0.03em;
+    }
+
+    .mark-copy p {
+      margin-bottom: 0;
+      color: var(--muted);
+      font-size: 13px;
+      word-break: keep-all;
+    }
+
+    .week-dots {
+      display: flex;
+      align-items: flex-end;
+      gap: 9px;
+      margin-top: 16px;
+    }
+
+    .week-day {
+      display: grid;
+      justify-items: center;
+      gap: 5px;
+      color: var(--muted);
+      font-size: 10px;
+      font-weight: 800;
+    }
+
+    .week-day i {
+      display: grid;
+      width: 23px;
+      height: 23px;
+      place-items: center;
+      border: 1px solid #dfd6ce;
+      border-radius: 50%;
+      background: var(--white);
+      font-size: 12px;
+      font-style: normal;
+    }
+
+    .week-day.checked i {
+      border-color: #79beb0;
+      color: #24756d;
+      background: #d8f0eb;
+    }
+
+    .fine-print {
+      margin: 17px 0 0;
+      color: var(--muted);
+      font-size: 13px;
+      word-break: keep-all;
+    }
+
+    .footer {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 24px;
+      padding: 23px 0 0;
+      border-top: 1px solid var(--line);
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .footer p { margin-bottom: 0; }
+
+    .footer strong { color: var(--orange-dark); }
+
+    @media (max-width: 820px) {
+      .hero { padding: 42px 30px 38px; }
+      .status-board { grid-template-columns: repeat(2, 1fr); }
+      .steps { grid-template-columns: repeat(2, 1fr); }
+      .steps li:nth-child(2)::after { display: none; }
+      .mark-preview { grid-template-columns: 1fr; }
+      .space-layout,
+      .screen-grid { grid-template-columns: 1fr; }
+      .device { max-width: 440px; }
+      .guard-grid { grid-template-columns: 1fr; }
+    }
+
+    @media (max-width: 580px) {
+      .page { width: min(100% - 24px, 1080px); padding-top: 12px; }
+      .hero { border-radius: 24px; padding: 35px 23px 32px; }
+      .eyebrow { margin-top: 28px; }
+      .status-board { grid-template-columns: 1fr; margin-bottom: 40px; }
+      .status { min-height: 0; }
+      .panel { padding: 20px 17px; border-radius: 20px; }
+      .info-grid { grid-template-columns: 1fr; }
+      .compare-grid { grid-template-columns: 1fr; }
+      .steps { grid-template-columns: 1fr; }
+      .steps li { min-height: 0; }
+      .steps li:not(:last-child)::after {
+        top: auto;
+        right: auto;
+        bottom: -18px;
+        left: 50%;
+        transform: translateX(-50%) rotate(90deg);
+      }
+      .steps li:nth-child(2)::after { display: block; }
+      .diagram-title { display: block; }
+      .diagram-note { display: block; margin-top: 5px; white-space: normal; }
+      .footer { display: block; }
+      .footer p + p { margin-top: 8px; }
+      .guide-nav { margin-bottom: 40px; }
+      .disclaimer { margin-bottom: 40px; }
+    }
+
+    @media print {
+      @page { size: A4; margin: 14mm 13mm; }
+
+      html { scroll-behavior: auto; }
+      body { background: #fff; font-size: 10.5pt; }
+      .page { width: auto; padding: 0; }
+      .hero {
+        padding: 28px 32px;
+        border-radius: 0;
+        box-shadow: none;
+        print-color-adjust: exact;
+        -webkit-print-color-adjust: exact;
+      }
+      .hero::after { display: none; }
+      .status-board { gap: 8px; margin: 15px 0 30px; }
+      .status {
+        min-height: 0;
+        padding: 11px 12px;
+        box-shadow: none;
+        print-color-adjust: exact;
+        -webkit-print-color-adjust: exact;
+      }
+      .status em { margin-top: 5px; }
+      .intro { margin-bottom: 30px; }
+      .section { margin-bottom: 34px; break-inside: avoid; }
+      .panel { padding: 20px; box-shadow: none; break-inside: avoid; }
+      .diagram-frame,
+      .info-card,
+      .mark-preview,
+      .privacy-note,
+      .guide-nav,
+      .disclaimer,
+      .space-diagram,
+      .mock-sheet,
+      .device,
+      .compare-card,
+      .guard-card,
+      .guide-note,
+      .steps li {
+        print-color-adjust: exact;
+        -webkit-print-color-adjust: exact;
+      }
+      .steps { gap: 8px; }
+      .steps li { min-height: 130px; padding: 13px; }
+      .step-index { margin-bottom: 7px; }
+      .steps li:not(:last-child)::after { right: -13px; }
+      .footer { padding-top: 14px; }
+      a { text-decoration: none; }
+    }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <header class="hero">
+      <div class="brand"><span class="brand-mark">그</span> GROO · 그루 <span class="brand-chip">DESIGN GUIDE</span></div>
+      <p class="eyebrow">새 기능 화면 흐름 · 최신 코드 기준 · 2026. 09. 09.</p>
+      <h1>나의 공간에서<br>조직의 기록까지</h1>
+      <p class="hero-lede">
+        그루의 최신 화면 흐름을 한 장으로 살펴보세요. 개인 기록은 나의 공간에
+        머물고, 조장 업무는 선택한 소속에서 이어지며, 주간 기록과 소속 이력은
+        정해진 범위 안에서 서로 연결됩니다.
+      </p>
+    </header>
+
+    <section class="status-board" aria-label="현재 기능 상태">
+      <article class="status">
+        <span class="status-label">이 문서의 성격</span>
+        <strong>설명용 도식과<br>사용 흐름 안내</strong>
+        <em>읽는 문서</em>
+      </article>
+      <article class="status">
+        <span class="status-label">화면의 근거</span>
+        <strong>현재 코드의 명칭과<br>행동을 기준으로 작성</strong>
+        <em>코드 기준</em>
+      </article>
+      <article class="status in-progress">
+        <span class="status-label">화면 검수</span>
+        <strong>실기기·운영 화면은<br>별도 확인이 필요</strong>
+        <em>검수 전</em>
+      </article>
+      <article class="status pending">
+        <span class="status-label">운영 서비스</span>
+        <strong>개발 환경 설명본<br>운영 제공 전</strong>
+        <em>미배포</em>
+      </article>
+    </section>
+
+    <p class="intro">
+      아래 내용은 <b>실제 앱 캡처가 아닌 설명용 화면 도식</b>입니다. 합성 인물과
+      예시 숫자만 사용했으며, 이 문서의 작성은 기능의 완료·출시·검수 통과를
+      뜻하지 않습니다. 실제 사용 가능 범위는 앱 화면, 서버 권한, 운영 검수에서
+      따로 확인합니다.
+    </p>
+
+    <nav class="guide-nav" aria-label="안내서 바로가기">
+      <a href="#space-switch">01 공간 선택</a>
+      <a href="#graduation">02 졸업 · 인수</a>
+      <a href="#private-records">03 개인기도 · 말씀</a>
+      <a href="#daily-prayer">04 기도소식 · 표시</a>
+      <a href="#joint-groups">05 주차 합조</a>
+    </nav>
+
+    <aside class="disclaimer" aria-label="설명용 화면 안내">
+      <span aria-hidden="true">ⓘ</span>
+      <span><strong>화면 설계 안내</strong> · 아래 카드와 SVG는 실제 앱을 캡처한 이미지가 아니라
+        흐름을 설명하기 위한 합성 예시입니다. 이름·그룹·날짜·숫자는 모두 실제 이용자와
+        무관한 예시입니다.</span>
+    </aside>
+
+    <section class="section" id="space-switch">
+      <div class="section-heading">
+        <span class="section-number">1</span>
+        <div>
+          <h2>먼저, 나의 공간과 업무공간을 고릅니다</h2>
+          <p>프로필 아래의 공간 선택에서 개인 기록과 조장 업무의 진입점을 바꿀 수 있습니다.</p>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="space-layout">
+          <div>
+            <span class="mock-label">설명용 도식 · 실제 앱 캡처 아님</span>
+            <div class="space-diagram">
+              <svg viewBox="0 0 640 380" role="img" aria-labelledby="space-title space-desc">
+                <title id="space-title">프로필에서 공간을 선택하는 흐름</title>
+                <desc id="space-desc">프로필 아래 공간 선택을 열고 나의 공간 또는 실제 조장 업무공간을 선택하는 합성 도식</desc>
+                <defs>
+                  <marker id="space-arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
+                    <path d="M0,0 L10,5 L0,10 Z" fill="#0d9488"></path>
+                  </marker>
+                </defs>
+                <rect x="42" y="26" width="556" height="78" rx="21" fill="#fff2ec" stroke="#ffba98" stroke-width="2"></rect>
+                <circle cx="79" cy="65" r="22" fill="#ff6600"></circle>
+                <text x="79" y="71" text-anchor="middle" fill="#ffffff" font-size="16" font-weight="800">1</text>
+                <text x="116" y="60" fill="#1a1a1a" font-size="18" font-weight="800">프로필 카드 아래</text>
+                <text x="116" y="84" fill="#667085" font-size="14">공간 선택을 누릅니다</text>
+
+                <path d="M320 113 V141" fill="none" stroke="#0d9488" stroke-width="4" marker-end="url(#space-arrow)"></path>
+
+                <rect x="42" y="153" width="556" height="190" rx="24" fill="#ffffff" stroke="#dce7e8" stroke-width="2"></rect>
+                <text x="72" y="187" fill="#1a1a1a" font-size="18" font-weight="800">공간 선택</text>
+                <rect x="67" y="204" width="506" height="38" rx="12" fill="#fff2ec"></rect>
+                <circle cx="88" cy="223" r="9" fill="#ff6600"></circle>
+                <text x="108" y="229" fill="#e14d00" font-size="14" font-weight="800">나의 공간</text>
+                <text x="244" y="229" fill="#667085" font-size="12">개인기도 · 말씀 · 본인 이력</text>
+                <rect x="67" y="250" width="506" height="38" rx="12" fill="#f8fafc"></rect>
+                <circle cx="88" cy="269" r="9" fill="#0d9488"></circle>
+                <text x="108" y="275" fill="#1a1a1a" font-size="14" font-weight="800">조장 업무공간</text>
+                <text x="244" y="275" fill="#667085" font-size="12">실제 조장·관리자 소속만</text>
+                <rect x="67" y="296" width="506" height="28" rx="10" fill="#f8fafc"></rect>
+                <text x="88" y="315" fill="#667085" font-size="12" font-weight="700">과거 업무공간 보기 · 필요한 주차의 기록 확인</text>
+
+                <path d="M99 351 H541" fill="none" stroke="#ff6600" stroke-width="2" stroke-dasharray="5 8"></path>
+                <text x="320" y="373" text-anchor="middle" fill="#667085" font-size="12" font-weight="700">선택 뒤 기록 화면의 주차 맥락을 다시 맞춥니다</text>
+              </svg>
+            </div>
+          </div>
+
+          <div>
+            <span class="mock-label">합성 예시 · 이름·소속은 가상</span>
+            <div class="mock-sheet" aria-label="공간 선택 설명용 화면">
+              <div class="mock-sheet-head">
+                <strong>공간 선택</strong>
+                <span aria-hidden="true">×</span>
+              </div>
+              <p class="helper-line">나의 공간과 조장 업무공간을 선택해 주세요.</p>
+              <div class="mock-space-option selected">
+                <div>나의 공간<small>개인기도 · 말씀 메모 · 나의 기도 히스토리</small></div>
+                <b aria-hidden="true">✓</b>
+              </div>
+              <div class="mock-space-option">
+                <div>믿음조 · 조장 업무공간<small>현재 주차 출석 · 기도제목 기록</small></div>
+                <span aria-hidden="true">›</span>
+              </div>
+              <div class="mock-space-option">
+                <div>전체 관리자 업무공간<small>관리자에게 허용된 공동체 업무</small></div>
+                <span aria-hidden="true">›</span>
+              </div>
+              <div class="mock-space-option">
+                <div>과거 업무공간 보기<small>이전 소속의 허용된 주차 기록</small></div>
+                <span aria-hidden="true">⌄</span>
+              </div>
+            </div>
+            <p class="helper-line">일반 조원 소속은 별도 업무 타일로 늘어나지 않습니다. 조장·관리자 소속이 없더라도 나의 공간은 항상 사용할 수 있습니다.</p>
+          </div>
+        </div>
+
+        <div class="info-grid">
+          <article class="info-card teal">
+            <h3>나의 공간</h3>
+            <p>모든 로그인 계정의 기본 공간입니다. 개인기도·말씀 메모와 본인 기도 이력을 열고, 조회 주차에 맞는 기도소식을 개인 관점에서 확인합니다.</p>
+          </article>
+          <article class="info-card">
+            <h3>업무공간</h3>
+            <p>실제 조장 또는 관리자 소속만 선택 목록에 나타납니다. 공간을 바꾸면 선택 주차와 기록 맥락을 다시 정리한 뒤 주간 기록 화면으로 이동합니다.</p>
+          </article>
+        </div>
+        <p class="guide-note"><b>사용 순서:</b> 처음에는 나의 공간에서 시작하고, 출석·기도 기록을 맡은 주차에만 해당 조장 업무공간으로 전환하세요. 소속 조회에 문제가 생겨도 개인 공간 진입 자체는 막히지 않습니다.</p>
+      </div>
+    </section>
+
+    <section class="section" id="graduation">
+      <div class="section-heading">
+        <span class="section-number">2</span>
+        <div>
+          <h2>졸업하면 기록은 어떻게 이어지나요?</h2>
+          <p>졸업은 삭제가 아니라, 지금 부서의 활동을 마치고 다음 소속을 기다리는 과정입니다.</p>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="diagram-title">
+          <h3>졸업 → 인수 대기 묶음 → 새 부서 인수</h3>
+          <span class="diagram-note">지난 기록과 본인 기록은 이어집니다</span>
+        </div>
+        <div class="diagram-frame">
+          <svg viewBox="0 0 1000 275" role="img" aria-labelledby="graduation-title graduation-desc">
+            <title id="graduation-title">졸업에서 새 부서 인수까지의 세 단계</title>
+            <desc id="graduation-desc">기존 부서 활동을 마치고 인수 대기 묶음에 들어간 뒤 새 부서와 조에 연결되는 흐름</desc>
+            <defs>
+              <marker id="graduation-arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
+                <path d="M0,0 L10,5 L0,10 Z" fill="#ed7a3f"></path>
+              </marker>
+            </defs>
+            <rect x="30" y="30" width="265" height="171" rx="23" fill="#fff0e5" stroke="#f0c2a5" stroke-width="2"></rect>
+            <circle cx="71" cy="72" r="22" fill="#ed7a3f"></circle>
+            <text x="71" y="78" text-anchor="middle" fill="#ffffff" font-size="16" font-weight="800">1</text>
+            <text x="56" y="119" fill="#27313a" font-size="23" font-weight="800">졸업 처리</text>
+            <text x="56" y="151" fill="#68747d" font-size="15">기존 부서 활동을 마침</text>
+            <text x="56" y="177" fill="#68747d" font-size="15">지난 기록은 그대로 보관</text>
+
+            <path d="M315 116 H366" fill="none" stroke="#ed7a3f" stroke-width="4" marker-end="url(#graduation-arrow)"></path>
+
+            <rect x="382" y="30" width="265" height="171" rx="23" fill="#fffaf5" stroke="#e9c5ad" stroke-width="2"></rect>
+            <circle cx="423" cy="72" r="22" fill="#ed7a3f"></circle>
+            <text x="423" y="78" text-anchor="middle" fill="#ffffff" font-size="16" font-weight="800">2</text>
+            <text x="408" y="119" fill="#27313a" font-size="23" font-weight="800">인수 대기 묶음</text>
+            <text x="408" y="151" fill="#68747d" font-size="15">졸업 연도·출발 부서별로</text>
+            <text x="408" y="177" fill="#68747d" font-size="15">새 부서를 기다리는 목록</text>
+
+            <path d="M667 116 H718" fill="none" stroke="#ed7a3f" stroke-width="4" marker-end="url(#graduation-arrow)"></path>
+
+            <rect x="734" y="30" width="236" height="171" rx="23" fill="#e8f5f3" stroke="#afd8d0" stroke-width="2"></rect>
+            <circle cx="775" cy="72" r="22" fill="#287778"></circle>
+            <text x="775" y="78" text-anchor="middle" fill="#ffffff" font-size="16" font-weight="800">3</text>
+            <text x="760" y="119" fill="#27313a" font-size="23" font-weight="800">부서 인수</text>
+            <text x="760" y="151" fill="#68747d" font-size="15">전체 또는 일부를 선택</text>
+            <text x="760" y="177" fill="#68747d" font-size="15">새 부서·조에 연결</text>
+
+            <path d="M80 239 H919" fill="none" stroke="#ed7a3f" stroke-width="2" stroke-dasharray="5 8"></path>
+            <circle cx="80" cy="239" r="7" fill="#ed7a3f"></circle>
+            <circle cx="919" cy="239" r="7" fill="#287778"></circle>
+            <text x="500" y="247" text-anchor="middle" fill="#68747d" font-size="14" font-weight="700">같은 사람의 기록은 소속이 바뀌어도 이어짐</text>
+          </svg>
+        </div>
+        <p class="diagram-caption">
+          새 부서가 이전 부서의 기도 원문을 자동으로 보게 되지는 않습니다. 본인은
+          소속이 바뀌거나 잠시 소속이 없어도 자신의 기록을 계속 확인할 수 있습니다.
+        </p>
+        <div class="info-grid">
+          <article class="info-card">
+            <h3>대기 묶음에서 확인하는 것</h3>
+            <p>졸업 연도와 출발 부서, 인수 대기 또는 인수 상태를 확인합니다. 누가 언제 인계하고 인수했는지도 남깁니다.</p>
+          </article>
+          <article class="info-card teal">
+            <h3>새 부서에 들어간 뒤</h3>
+            <p>새 소속과 조를 시작할 수 있습니다. 이전 소속의 명단·출석 대상에서는 빠지지만, 과거의 흐름을 지우지는 않습니다.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="private-records">
+      <div class="section-heading">
+        <span class="section-number">3</span>
+        <div>
+          <h2>개인기도와 설교메모를 남겨보세요</h2>
+          <p>내 마음을 기록하는 두 가지 공간입니다. 공동체에 공개되는 기도제목과 분리되어 있습니다.</p>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="screen-grid">
+          <div class="device" aria-label="개인기도와 말씀 메모 설명용 화면">
+            <span class="mock-label">합성 화면 예시</span>
+            <div class="device-top">
+              <span aria-hidden="true">‹</span>
+              <strong>기도생활 · 말씀 메모</strong>
+              <span aria-hidden="true">＋</span>
+            </div>
+            <div class="device-body">
+              <div class="device-banner">🔒 나만 보는 기록<br><small>공개 기도소식과 분리해 보관합니다.</small></div>
+              <div class="device-pills" aria-label="개인 기록 필터 예시">
+                <span class="selected">전체 4</span><span>개인기도 3</span><span>설교 메모 1</span>
+              </div>
+              <div class="device-record">
+                <div class="device-record-head"><strong>가족을 위한 기도</strong><small>09.09</small></div>
+                <p class="helper-line">오늘도 평안과 지혜를 구합니다.</p>
+                <button type="button" aria-label="오늘 기도 표시 예시">✓ 오늘 기도했어요</button>
+              </div>
+              <p class="device-footnote">예시 인물 · 예시 날짜 · 실제 데이터 아님</p>
+            </div>
+          </div>
+          <div>
+            <span class="mock-label">실제 흐름을 읽는 법</span>
+            <h3>나의 공간에서 기록을 열고, 한 화면에서 골라 봅니다</h3>
+            <p class="helper-line">나의 공간의 <b>개인기도 · 말씀 메모</b> 카드를 열면 개인 기록 목록이 보입니다. 상단의 추가 버튼이나 하단 기록하기 버튼으로 새 기록을 시작합니다.</p>
+            <div class="compare-grid">
+              <article class="compare-card teal">
+                <h3>개인기도</h3>
+                <p>제목과 본문을 적고, 오늘 기도했는지 날짜별로 표시합니다. 수정·삭제도 이 개인 목록에서 처리합니다.</p>
+              </article>
+              <article class="compare-card">
+                <h3>말씀 메모</h3>
+                <p>설교나 말씀을 개인 메모로 남깁니다. 공동체 기도제목으로 자동 공개되지 않습니다.</p>
+              </article>
+            </div>
+          </div>
+        </div>
+        <div class="guide-note"><b>개인 공간의 기준:</b> 교회 소속이 없거나 주차에 소속된 조가 없어도 본인 기록은 이어집니다. 이 안내서의 카드 내용과 숫자는 이해를 돕기 위한 합성 예시입니다.</div>
+        <div style="height: 22px" aria-hidden="true"></div>
+        <ol class="steps" aria-label="개인 기록 사용 순서">
+          <li>
+            <span class="step-index">1</span>
+            <h3>개인 기록 메뉴 열기</h3>
+            <p>나만 보는 기록 화면에서 새 기록을 시작합니다.</p>
+          </li>
+          <li>
+            <span class="step-index">2</span>
+            <h3>종류 고르기</h3>
+            <p>개인기도 또는 설교 메모 중 하나를 선택합니다.</p>
+          </li>
+          <li>
+            <span class="step-index">3</span>
+            <h3>제목·본문·날짜 쓰기</h3>
+            <p>짧은 제목과 내용을 적고 기록 날짜를 정합니다.</p>
+          </li>
+          <li>
+            <span class="step-index">4</span>
+            <h3>저장하고 다시 보기</h3>
+            <p>내 목록에서 내용을 확인하고, 필요할 때 수정하거나 지웁니다.</p>
+          </li>
+        </ol>
+
+        <div class="privacy-note">
+          <span aria-hidden="true">🔒</span>
+          <span><b>나만 보는 기록</b>은 다른 조나 새 부서에 자동으로 공개되지 않습니다. 공동체 공개 기도제목에 기도 표시를 남기는 흐름도 개인기도 기록과 따로 움직입니다.</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="daily-prayer">
+      <div class="section-heading">
+        <span class="section-number">4</span>
+        <div>
+          <h2>개인기도는 하루하루 쌓을 수 있어요</h2>
+          <p>오늘의 기도를 표시하면 작은 응답이 남고, 다른 날에도 다시 기록할 수 있습니다.</p>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="compare-grid" aria-label="기도소식과 개인기도 표시의 차이">
+          <article class="compare-card teal">
+            <span class="state-chip teal">공동체 기록</span>
+            <h3>기도소식에서 보기</h3>
+            <p>선택한 주차의 허용된 조 기도제목을 보고, 공동체 기도 표시를 남깁니다. 개인 메모는 이 목록에 섞이지 않습니다.</p>
+          </article>
+          <article class="compare-card">
+            <span class="state-chip">개인 기록</span>
+            <h3>개인기도에서 표시</h3>
+            <p>나만 보는 개인기도 카드에서 <b>오늘 기도하기</b>를 누릅니다. 한국 날짜 기준 하루 한 번으로 최근 7일 누적을 확인합니다.</p>
+          </article>
+        </div>
+        <ol class="steps" aria-label="일별 개인기도 사용 순서">
+          <li>
+            <span class="step-index">1</span>
+            <h3>개인기도를 엽니다</h3>
+            <p>내가 적어 둔 개인기도 카드에서 오늘의 기록을 확인합니다.</p>
+          </li>
+          <li>
+            <span class="step-index">2</span>
+            <h3>오늘 기도하기를 누릅니다</h3>
+            <p>누르면 바로 오늘 기도했다는 표시가 보입니다.</p>
+          </li>
+          <li>
+            <span class="step-index">3</span>
+            <h3>누적 일수를 확인합니다</h3>
+            <p>오늘 포함 지금까지 기도한 날짜 수와 최근 7일을 봅니다.</p>
+          </li>
+          <li>
+            <span class="step-index">4</span>
+            <h3>다음 날 다시 쌓습니다</h3>
+            <p>날짜가 바뀌면 같은 개인기도에 새로운 하루를 더할 수 있습니다.</p>
+          </li>
+        </ol>
+
+        <div class="mark-preview" aria-label="오늘 기도 표시 예시">
+          <div>
+            <div class="mark-button done"><span aria-hidden="true">✓</span> 오늘 기도했어요</div>
+            <div class="week-dots" aria-label="최근 7일 중 3일 표시된 예시">
+              <span class="week-day"><span>월</span><i></i></span>
+              <span class="week-day checked"><span>화</span><i>✓</i></span>
+              <span class="week-day"><span>수</span><i></i></span>
+              <span class="week-day checked"><span>목</span><i>✓</i></span>
+              <span class="week-day"><span>금</span><i></i></span>
+              <span class="week-day checked"><span>토</span><i>✓</i></span>
+              <span class="week-day"><span>오늘</span><i></i></span>
+            </div>
+          </div>
+          <div class="mark-copy">
+            <strong>누적 3일 · 최근 7일</strong>
+            <p>같은 날 여러 번 눌러도 하루로 한 번만 세어 중복 표시를 막습니다. 저장에 실패하면 오늘 표시를 되돌리고 다시 시도할 수 있습니다.</p>
+          </div>
+        </div>
+        <p class="fine-print">공동체 기도제목의 기도 표시와 개인기도의 날짜 누적은 서로 섞이지 않습니다.</p>
+      </div>
+    </section>
+
+    <section class="section" id="joint-groups">
+      <div class="section-heading">
+        <span class="section-number">5</span>
+        <div>
+          <h2>합조에서는 누가 기록하나요?</h2>
+          <p>한 주 동안 A조장이 B조 명단을 대신 기록해도, 기록은 B조의 주간 기록으로 남습니다.</p>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="diagram-title">
+          <h3>A조 대리 작성 → B조 원본 기록</h3>
+          <span class="diagram-note">같은 교회·부서의 허용된 한 주만</span>
+        </div>
+        <div class="diagram-frame">
+          <svg viewBox="0 0 1000 310" role="img" aria-labelledby="joint-title joint-desc">
+            <title id="joint-title">A조장이 B조 원본 기록을 대신 작성하는 흐름</title>
+            <desc id="joint-desc">B조 원본의 해당 주차 명단을 A조장이 대신 작성하고, 저장된 기록은 B조에 남는 세 단계</desc>
+            <defs>
+              <marker id="joint-arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
+                <path d="M0,0 L10,5 L0,10 Z" fill="#287778"></path>
+              </marker>
+            </defs>
+            <rect x="25" y="52" width="264" height="170" rx="24" fill="#e8f5f3" stroke="#acd5ce" stroke-width="2"></rect>
+            <circle cx="67" cy="95" r="23" fill="#287778"></circle>
+            <text x="67" y="101" text-anchor="middle" fill="#ffffff" font-size="16" font-weight="800">B</text>
+            <text x="52" y="143" fill="#27313a" font-size="23" font-weight="800">B조 원본</text>
+            <text x="52" y="175" fill="#68747d" font-size="15">해당 주차의 명단과 기록 자리</text>
+            <text x="52" y="201" fill="#68747d" font-size="15">기록의 기준은 B조에 있음</text>
+
+            <path d="M308 137 H374" fill="none" stroke="#287778" stroke-width="4" marker-end="url(#joint-arrow)"></path>
+            <text x="341" y="118" text-anchor="middle" fill="#287778" font-size="13" font-weight="800">대리 허용</text>
+
+            <rect x="390" y="52" width="264" height="170" rx="24" fill="#fff0e5" stroke="#efc0a4" stroke-width="2"></rect>
+            <circle cx="432" cy="95" r="23" fill="#ed7a3f"></circle>
+            <text x="432" y="101" text-anchor="middle" fill="#ffffff" font-size="16" font-weight="800">A</text>
+            <text x="417" y="143" fill="#27313a" font-size="23" font-weight="800">A조장 대리 작성</text>
+            <text x="417" y="175" fill="#68747d" font-size="15">B조 명단으로 출석·기도 기록</text>
+            <text x="417" y="201" fill="#68747d" font-size="15">허용된 한 주 안에서만 작성</text>
+
+            <path d="M673 137 H739" fill="none" stroke="#287778" stroke-width="4" marker-end="url(#joint-arrow)"></path>
+            <text x="706" y="118" text-anchor="middle" fill="#287778" font-size="13" font-weight="800">저장</text>
+
+            <rect x="755" y="52" width="220" height="170" rx="24" fill="#f2effb" stroke="#ccc4e7" stroke-width="2"></rect>
+            <circle cx="797" cy="95" r="23" fill="#7569a8"></circle>
+            <text x="797" y="101" text-anchor="middle" fill="#ffffff" font-size="16" font-weight="800">B</text>
+            <text x="782" y="143" fill="#27313a" font-size="23" font-weight="800">B조 기록</text>
+            <text x="782" y="175" fill="#68747d" font-size="15">B조 기록으로 보관</text>
+            <text x="782" y="201" fill="#68747d" font-size="15">A·B 조장이 확인·수정</text>
+
+            <path d="M79 265 C230 242 355 242 500 265 C647 288 770 288 921 265" fill="none" stroke="#ed7a3f" stroke-width="2" stroke-dasharray="5 8"></path>
+            <text x="500" y="294" text-anchor="middle" fill="#68747d" font-size="14" font-weight="700">조를 영구적으로 옮기거나 사람을 복제하는 흐름이 아닙니다</text>
+          </svg>
+        </div>
+        <p class="diagram-caption">
+          합조는 한 주의 기록을 이어가기 위한 도움 방식입니다. A조장이 작성해도
+          B조원의 출석·기도 기록은 B조의 해당 주차 기록으로 남고, 두 조장이 그 주차 내역을 확인하고 수정할 수 있습니다.
+        </p>
+        <div class="guard-grid" aria-label="합조의 적용 범위와 기록 기준">
+          <article class="guard-card teal">
+            <h3>범위</h3>
+            <p>같은 교회·부서에서 선택한 한 주차에만 적용됩니다. 다른 주차로 권한이 이어지지 않습니다.</p>
+          </article>
+          <article class="guard-card">
+            <h3>기록 기준</h3>
+            <p>대리 작성자는 A조장이고, 명단·membership·recorded group과 원 기록의 <b>기록 소유: B조</b> 기준은 유지됩니다.</p>
+          </article>
+          <article class="guard-card">
+            <h3>제출 뒤</h3>
+            <p>A조장과 B조장은 같은 주차 내역을 확인하고 필요한 부분을 수정할 수 있습니다.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <footer class="footer">
+      <p><strong>그루 새 기능 화면 안내</strong><br>개발 환경 설명본 · 2026년 9월 9일</p>
+      <p>실제 앱 캡처 아님 · 합성 예시 사용 · 기능 완료·출시·검수 판정 아님</p>
+    </footer>
+  </main>
+</body>
+</html>

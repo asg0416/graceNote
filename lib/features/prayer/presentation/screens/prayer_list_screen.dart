@@ -8,11 +8,13 @@ import 'package:grace_note/core/models/models.dart';
 import 'package:lucide_icons/lucide_icons.dart' as lucide;
 
 import 'package:grace_note/core/providers/user_role_provider.dart';
-import 'package:shadcn_ui/shadcn_ui.dart' as shad;
 import 'package:grace_note/core/widgets/app_skeleton.dart';
+import 'package:grace_note/core/widgets/app_week_calendar.dart';
 import 'package:grace_note/core/widgets/season_context_chip.dart';
+import 'package:grace_note/core/widgets/app_dialog.dart';
 import 'package:grace_note/core/utils/group_record_submission_status.dart';
 import 'package:grace_note/core/utils/snack_bar_util.dart';
+import 'package:grace_note/features/prayer/presentation/widgets/no_meeting_day_dialog.dart';
 
 class PrayerListScreen extends ConsumerStatefulWidget {
   const PrayerListScreen({super.key});
@@ -28,11 +30,27 @@ class _PrayerListScreenState extends ConsumerState<PrayerListScreen>
     {'id': 'all', 'name': '전체'}
   ];
   String _sortBy = 'name'; // 'name' 또는 'latest'
+  String? _lastRouteWeek;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final requestedWeek = GoRouterState.of(context).uri.queryParameters['week'];
+    if (requestedWeek == null || requestedWeek == _lastRouteWeek) return;
+    _lastRouteWeek = requestedWeek;
+    final parsed = DateTime.tryParse(requestedWeek);
+    if (parsed == null) return;
+    final sunday = DateTime(parsed.year, parsed.month, parsed.day)
+        .subtract(Duration(days: parsed.weekday % 7));
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ref.read(selectedWeekDateProvider.notifier).state = sunday;
+    });
+  }
 
   @override
   void initState() {
     super.initState();
-    Future.microtask(() => ref.invalidate(userGroupsProvider));
   }
 
   @override
@@ -41,17 +59,50 @@ class _PrayerListScreenState extends ConsumerState<PrayerListScreen>
     super.dispose();
   }
 
-  Future<void> _refreshData() async {
-    ref.invalidate(userGroupsProvider);
-    await ref.read(userGroupsProvider.future);
-
-    final profile = ref.read(userProfileProvider).value;
-    if (profile != null && profile.churchId != null) {
-      ref.invalidate(weekIdProvider(profile.churchId!));
+  String _prayerWorkspaceCacheKey(AppRole? role) {
+    final membership = ref.read(activeMembershipProvider);
+    if (role == null || role == AppRole.member || membership == null) {
+      return 'personal';
     }
+    return '${membership.groupId}-${membership.roleInGroup}';
+  }
 
-    ref.invalidate(weeklyDataProvider);
-    ref.invalidate(departmentWeeklyDataProvider);
+  Future<void> _refreshDepartmentFeed(
+    String departmentId,
+    String churchId,
+    String workspaceKey,
+  ) async {
+    final profileId = ref.read(userProfileProvider).valueOrNull?.id;
+    if (profileId == null) return;
+    final key = prayerFeedCacheKey(
+      accountId: profileId,
+      workspaceKey: workspaceKey,
+      resourceId: departmentId,
+      churchId: churchId,
+      date: ref.read(selectedWeekDateProvider),
+    );
+    final provider = departmentPrayerFeedDataProvider(key);
+    ref.invalidate(provider);
+    await ref.read(provider.future);
+  }
+
+  Future<void> _refreshGroupFeed(
+    String groupId,
+    String churchId,
+    String workspaceKey,
+  ) async {
+    final profileId = ref.read(userProfileProvider).valueOrNull?.id;
+    if (profileId == null) return;
+    final key = prayerFeedCacheKey(
+      accountId: profileId,
+      workspaceKey: workspaceKey,
+      resourceId: groupId,
+      churchId: churchId,
+      date: ref.read(selectedWeekDateProvider),
+    );
+    final provider = weeklyPrayerFeedDataProvider(key);
+    ref.invalidate(provider);
+    await ref.read(provider.future);
   }
 
   // [NEW] 가상 주차 헬퍼 (DB에 없는 현재 주차도 포함)
@@ -199,64 +250,73 @@ class _PrayerListScreenState extends ConsumerState<PrayerListScreen>
             onTap: weeks.isEmpty
                 ? null
                 : () {
-                    showDialog(
+                    showAppDialog(
                       context: context,
-                      builder: (context) => Center(
-                        child: Material(
-                          color: Colors.transparent,
-                          child: Container(
-                            width: 340,
-                            padding: const EdgeInsets.all(16),
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(24),
-                              boxShadow: [
-                                BoxShadow(
-                                    color: Colors.black.withOpacity(0.1),
-                                    blurRadius: 20,
-                                    offset: const Offset(0, 10))
-                              ],
-                            ),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Padding(
-                                  padding: EdgeInsets.symmetric(vertical: 8),
-                                  child: Text('주차 선택 (일요일)',
-                                      style: TextStyle(
-                                          fontSize: 15,
+                      builder: (dialogContext) {
+                        var visibleMonth = DateTime(date.year, date.month, 1);
+                        return StatefulBuilder(
+                          builder: (dialogContext, setDialogState) {
+                            return AppDialogSurface(
+                              maxWidth: 340,
+                              padding: EdgeInsets.zero,
+                              child: Container(
+                                width: 340,
+                                padding: const EdgeInsets.all(16),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Padding(
+                                      padding:
+                                          EdgeInsets.symmetric(vertical: 8),
+                                      child: Text(
+                                        '주차 선택 (일요일)',
+                                        style: TextStyle(
+                                          fontSize: 16,
                                           fontWeight: FontWeight.w800,
                                           color: AppTheme.textMain,
-                                          fontFamily: 'Pretendard')),
+                                          fontFamily: 'Pretendard',
+                                        ),
+                                      ),
+                                    ),
+                                    const Divider(height: 24),
+                                    AppWeekCalendar(
+                                      visibleMonth: visibleMonth,
+                                      selectedDate: date,
+                                      isSelectable: (day) => weeks.any((week) =>
+                                          week.year == day.year &&
+                                          week.month == day.month &&
+                                          week.day == day.day),
+                                      onPreviousMonth: () {
+                                        setDialogState(() {
+                                          visibleMonth = DateTime(
+                                            visibleMonth.year,
+                                            visibleMonth.month - 1,
+                                          );
+                                        });
+                                      },
+                                      onNextMonth: () {
+                                        setDialogState(() {
+                                          visibleMonth = DateTime(
+                                            visibleMonth.year,
+                                            visibleMonth.month + 1,
+                                          );
+                                        });
+                                      },
+                                      onDateSelected: (newDate) {
+                                        ref
+                                            .read(selectedWeekDateProvider
+                                                .notifier)
+                                            .state = newDate;
+                                        Navigator.pop(dialogContext);
+                                      },
+                                    ),
+                                  ],
                                 ),
-                                const Divider(height: 24),
-                                shad.ShadCalendar(
-                                  key: ValueKey(date),
-                                  selected: date,
-                                  initialMonth:
-                                      DateTime(date.year, date.month, 1),
-                                  weekStartsOn: 7,
-                                  selectableDayPredicate: (d) {
-                                    return weeks.any((w) =>
-                                        w.year == d.year &&
-                                        w.month == d.month &&
-                                        w.day == d.day);
-                                  },
-                                  onChanged: (newDate) {
-                                    if (newDate != null) {
-                                      ref
-                                          .read(
-                                              selectedWeekDateProvider.notifier)
-                                          .state = newDate;
-                                      Navigator.pop(context);
-                                    }
-                                  },
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
+                              ),
+                            );
+                          },
+                        );
+                      },
                     );
                   },
             borderRadius: BorderRadius.circular(24),
@@ -310,7 +370,7 @@ class _PrayerListScreenState extends ConsumerState<PrayerListScreen>
             const SizedBox(width: 8),
             PopupMenuButton<String>(
               icon: Icon(lucide.LucideIcons.listFilter,
-                  color: AppTheme.primaryViolet, size: 20),
+                  color: AppTheme.brandInk, size: 20),
               onSelected: (value) {
                 setState(() {
                   _sortBy = value;
@@ -371,7 +431,7 @@ class _PrayerListScreenState extends ConsumerState<PrayerListScreen>
           IconButton(
             onPressed: () => context.push('/prayer/search'),
             icon: Icon(lucide.LucideIcons.search,
-                color: AppTheme.primaryViolet, size: 20),
+                color: AppTheme.brandInk, size: 20),
           ),
           const SizedBox(width: 8),
         ],
@@ -382,16 +442,15 @@ class _PrayerListScreenState extends ConsumerState<PrayerListScreen>
           Expanded(
             child: userProfileAsync.maybeWhen(
               skipLoadingOnRefresh: true,
-              skipLoadingOnReload: true,
               skipError: true,
               data: (profile) {
                 if (profile == null)
                   return const Center(child: Text('로그인이 필요합니다.'));
                 if (activeRole == null) return _buildSkeletonList();
+                final workspaceKey = _prayerWorkspaceCacheKey(activeRole);
 
                 return ref.watch(userGroupsProvider).maybeWhen(
                       skipLoadingOnRefresh: true,
-                      skipLoadingOnReload: true,
                       skipError: true,
                       data: (userGroups) {
                         // ... (data handling)
@@ -405,44 +464,46 @@ class _PrayerListScreenState extends ConsumerState<PrayerListScreen>
                             return const Center(child: Text('소속 부서 정보가 없습니다.'));
                           }
 
+                          final feedKey = prayerFeedCacheKey(
+                            accountId: profile.id,
+                            workspaceKey: workspaceKey,
+                            resourceId: deptId,
+                            churchId: profile.churchId ?? '',
+                            date: selectedDate,
+                          );
                           return ref
-                              .watch(departmentWeeklyDataProvider(
-                                  '$deptId:${profile.churchId ?? ''}'))
+                              .watch(departmentPrayerFeedDataProvider(feedKey))
                               .maybeWhen(
                                 skipLoadingOnRefresh: true,
-                                skipLoadingOnReload: true,
                                 skipError: true,
                                 data: (weeklyData) {
                                   final deptGroups =
                                       List<Map<String, dynamic>>.from(
                                           weeklyData['groups'] ?? []);
                                   if (deptGroups.isEmpty)
-                                    return _buildTabLayout(
-                                        profile, userGroups, activeRole);
-                                  return _buildTabLayout(
-                                      profile, deptGroups, activeRole);
+                                    return _buildTabLayout(profile, userGroups,
+                                        activeRole, workspaceKey);
+                                  return _buildTabLayout(profile, deptGroups,
+                                      activeRole, workspaceKey);
                                 },
                                 loading: () => _buildSkeletonList(),
                                 orElse: () => _buildSkeletonList(),
                               );
                         } else {
-                          final memberGroups = userGroups
-                              .where((g) => g['role_in_group'] == 'member')
-                              .toList();
-                          final groupsToUse = memberGroups.isNotEmpty
-                              ? memberGroups
-                              : userGroups;
-
-                          if (groupsToUse.isEmpty)
-                            return const Center(child: Text('소속된 조가 없습니다.'));
-
-                          final firstGroupId = (groupsToUse.first['id'] ??
-                                  groupsToUse.first['group_id'])
-                              .toString();
-                          return _buildPrayerListContainer(
-                              firstGroupId,
-                              profile.churchId ?? '',
-                              profile.departmentId ?? '');
+                          final groupsToUse =
+                              personalSpaceGroups(userGroups, selectedDate);
+                          if (groupsToUse.isEmpty) {
+                            return const Center(
+                              child: Padding(
+                                padding: EdgeInsets.all(24),
+                                child: Text(
+                                    '이 주차에 소속된 조가 없습니다.\n나의 공간에서 개인 기도와 말씀 메모를 이어가세요.',
+                                    textAlign: TextAlign.center),
+                              ),
+                            );
+                          }
+                          return _buildTabLayout(
+                              profile, groupsToUse, activeRole, workspaceKey);
                         }
                       },
                       loading: () => _buildSkeletonList(),
@@ -458,8 +519,11 @@ class _PrayerListScreenState extends ConsumerState<PrayerListScreen>
     );
   }
 
-  Widget _buildTabLayout(ProfileModel profile,
-      List<Map<String, dynamic>> groups, AppRole activeRole) {
+  Widget _buildTabLayout(
+      ProfileModel profile,
+      List<Map<String, dynamic>> groups,
+      AppRole activeRole,
+      String workspaceKey) {
     final churchId = profile.churchId ?? '';
     final departmentId = profile.departmentId ?? '';
     final bool isLeaderOrAdmin =
@@ -467,6 +531,7 @@ class _PrayerListScreenState extends ConsumerState<PrayerListScreen>
 
     final List<Map<String, dynamic>> unifiedGroups = groups
         .map((g) => {
+              ...g,
               'id': (g['id'] ?? g['group_id']).toString(),
               'name': (g['name'] ?? g['group_name'] ?? '').toString(),
               'color_hex': g['color_hex'], // [NEW] 색상 정보 전달
@@ -484,6 +549,7 @@ class _PrayerListScreenState extends ConsumerState<PrayerListScreen>
     }
 
     final tabCount = _allGroups.length;
+    final weekKey = prayerWeekCacheKey(ref.watch(selectedWeekDateProvider));
 
     if (_tabController == null || _tabController!.length != tabCount) {
       _tabController?.dispose();
@@ -506,13 +572,13 @@ class _PrayerListScreenState extends ConsumerState<PrayerListScreen>
               controller: _tabController,
               isScrollable: true,
               indicator: BoxDecoration(
-                color: const Color(0xFFF3F0FF),
+                color: AppTheme.brandWeak,
                 borderRadius: BorderRadius.circular(12),
               ),
               indicatorSize: TabBarIndicatorSize.tab,
               indicatorPadding:
                   const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-              labelColor: const Color(0xFF7C3AED),
+              labelColor: AppTheme.brandSolid,
               unselectedLabelColor: const Color(0xFF64748B),
               labelStyle: const TextStyle(
                   fontWeight: FontWeight.w700,
@@ -539,10 +605,24 @@ class _PrayerListScreenState extends ConsumerState<PrayerListScreen>
         Expanded(
           child: TabBarView(
             controller: _tabController,
-            children: _allGroups
-                .map((g) => _buildPrayerListContainer(
-                    g['id'] as String, churchId, departmentId))
-                .toList(),
+            children: _allGroups.asMap().entries.map((entry) {
+              final index = entry.key;
+              final group = entry.value;
+              return _PrayerTabPage(
+                key: ValueKey(
+                    '${profile.id}:$workspaceKey:$weekKey:${group['id']}'),
+                controller: _tabController!,
+                index: index,
+                builder: (pageRef) => _buildPrayerListContainer(
+                  group['id'] as String,
+                  churchId,
+                  departmentId,
+                  profile.id,
+                  workspaceKey,
+                  pageRef,
+                ),
+              );
+            }).toList(),
           ),
         ),
       ],
@@ -550,11 +630,18 @@ class _PrayerListScreenState extends ConsumerState<PrayerListScreen>
   }
 
   Widget _buildPrayerListContainer(
-      String groupId, String churchId, String departmentId) {
+      String groupId,
+      String churchId,
+      String departmentId,
+      String profileId,
+      String workspaceKey,
+      WidgetRef pageRef) {
     if (groupId == 'all') {
-      return _buildAllTabExpandedView(departmentId, churchId);
+      return _buildAllTabExpandedView(
+          departmentId, churchId, profileId, workspaceKey, pageRef);
     }
-    return _buildSingleGroupView(groupId, churchId);
+    return _buildSingleGroupView(
+        groupId, churchId, profileId, workspaceKey, pageRef);
   }
 
 // [FIX] ListView 스크롤 시 아코디언 상태 초기화 방지
@@ -562,21 +649,32 @@ class _PrayerListScreenState extends ConsumerState<PrayerListScreen>
 
   // ... (existing code)
 
-  Widget _buildAllTabExpandedView(String departmentId, String churchId) {
+  Widget _buildAllTabExpandedView(
+    String departmentId,
+    String churchId,
+    String profileId,
+    String workspaceKey,
+    WidgetRef pageRef,
+  ) {
     if (departmentId.isEmpty || churchId.isEmpty) {
       return const Center(child: Text('소속 정보가 누락되었습니다.'));
     }
-    final activeRole = ref.watch(activeRoleProvider);
-    final selectedDate = ref.watch(selectedWeekDateProvider);
+    final activeRole = pageRef.watch(activeRoleProvider);
+    final selectedDate = pageRef.watch(selectedWeekDateProvider);
     final weekStr =
         '${selectedDate.year}-${selectedDate.month.toString().padLeft(2, '0')}-${selectedDate.day.toString().padLeft(2, '0')}';
     final noMeeting = departmentId.isNotEmpty
-        ? ref.watch(noMeetingDayProvider('$departmentId:$weekStr')).value
+        ? pageRef.watch(noMeetingDayProvider('$departmentId:$weekStr')).value
         : null;
 
-    return ref
-        .watch(departmentWeeklyDataProvider('$departmentId:$churchId'))
-        .when(
+    final feedKey = prayerFeedCacheKey(
+      accountId: profileId,
+      workspaceKey: workspaceKey,
+      resourceId: departmentId,
+      churchId: churchId,
+      date: selectedDate,
+    );
+    return pageRef.watch(departmentPrayerFeedDataProvider(feedKey)).when(
           skipLoadingOnRefresh: true,
           data: (data) {
             final groups = List<Map<String, dynamic>>.from(data['groups']);
@@ -592,8 +690,9 @@ class _PrayerListScreenState extends ConsumerState<PrayerListScreen>
 
             if (allPrayers.isEmpty && noMeetingGroupIds.isEmpty) {
               return RefreshIndicator(
-                onRefresh: _refreshData,
-                color: AppTheme.primaryViolet,
+                onRefresh: () => _refreshDepartmentFeed(
+                    departmentId, churchId, workspaceKey),
+                color: AppTheme.brandInk,
                 child: ListView(
                   physics: const AlwaysScrollableScrollPhysics(),
                   children: [
@@ -694,8 +793,9 @@ class _PrayerListScreenState extends ConsumerState<PrayerListScreen>
                 (hasEmptySection ? 1 : 0);
 
             return RefreshIndicator(
-              onRefresh: _refreshData,
-              color: AppTheme.primaryViolet,
+              onRefresh: () =>
+                  _refreshDepartmentFeed(departmentId, churchId, workspaceKey),
+              color: AppTheme.brandInk,
               child: ListView.builder(
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: EdgeInsets.zero,
@@ -722,7 +822,7 @@ class _PrayerListScreenState extends ConsumerState<PrayerListScreen>
                                 : Icons.edit_note_rounded,
                             size: 18,
                             color: allComplete
-                                ? AppTheme.primaryViolet
+                                ? AppTheme.brandInk
                                 : const Color(0xFFF59E0B),
                           ),
                           const SizedBox(width: 8),
@@ -735,7 +835,7 @@ class _PrayerListScreenState extends ConsumerState<PrayerListScreen>
                                     fontWeight: FontWeight.w900,
                                     fontSize: 14,
                                     color: allComplete
-                                        ? AppTheme.primaryViolet
+                                        ? AppTheme.brandInk
                                         : const Color(0xFFF59E0B),
                                     fontFamily: 'Pretendard',
                                   ),
@@ -765,7 +865,7 @@ class _PrayerListScreenState extends ConsumerState<PrayerListScreen>
                                     AppTheme.divider.withOpacity(0.4),
                                 valueColor: AlwaysStoppedAnimation<Color>(
                                   allComplete
-                                      ? AppTheme.primaryViolet
+                                      ? AppTheme.brandInk
                                       : const Color(0xFFF59E0B),
                                 ),
                               ),
@@ -826,21 +926,24 @@ class _PrayerListScreenState extends ConsumerState<PrayerListScreen>
                           onExpansionChanged: (expanded) {
                             _expandedStates[gId] = expanded;
                           },
+                          iconColor: AppTheme.chartAccent,
+                          collapsedIconColor: AppTheme.chartAccent,
                           tilePadding: const EdgeInsets.symmetric(
                               horizontal: 20, vertical: 8),
                           title: Text('$gName (${groupPrayers.length})',
                               style: const TextStyle(
                                   fontWeight: FontWeight.w900,
-                                  color: AppTheme.primaryViolet,
+                                  color: AppTheme.chartAccent,
                                   fontSize: 16)),
                           childrenPadding:
                               const EdgeInsets.symmetric(horizontal: 20),
                           children: [
                             const SizedBox(height: 12),
                             ...groupPrayers.map((prayer) {
-                              return _buildPrayerItemInList(
-                                  prayer, gId, churchId, gName,
-                                  groupColor: gColor);
+                              return _buildPrayerItemInList(prayer, gId, gName,
+                                  groupColor: gColor,
+                                  pageRef: pageRef,
+                                  weekDate: selectedDate);
                             }),
                           ],
                         ),
@@ -869,12 +972,14 @@ class _PrayerListScreenState extends ConsumerState<PrayerListScreen>
                           onExpansionChanged: (expanded) {
                             _expandedStates[gId] = expanded;
                           },
+                          iconColor: AppTheme.chartAccent,
+                          collapsedIconColor: AppTheme.chartAccent,
                           tilePadding: const EdgeInsets.symmetric(
                               horizontal: 20, vertical: 8),
                           title: Text('$gName (1)',
                               style: const TextStyle(
                                   fontWeight: FontWeight.w900,
-                                  color: AppTheme.primaryViolet,
+                                  color: AppTheme.chartAccent,
                                   fontSize: 16)),
                           childrenPadding:
                               const EdgeInsets.symmetric(horizontal: 20),
@@ -974,108 +1079,163 @@ class _PrayerListScreenState extends ConsumerState<PrayerListScreen>
         );
   }
 
-  Widget _buildSingleGroupView(String groupId, String churchId) {
-    final activeRole = ref.watch(activeRoleProvider);
-    final profile = ref.watch(userProfileProvider).value;
+  Widget _buildSingleGroupView(
+    String groupId,
+    String churchId,
+    String profileId,
+    String workspaceKey,
+    WidgetRef pageRef,
+  ) {
+    final activeRole = pageRef.watch(activeRoleProvider);
+    final profile = pageRef.watch(userProfileProvider).value;
     final deptId = profile?.departmentId ?? '';
-    final selectedDate = ref.watch(selectedWeekDateProvider);
+    final selectedDate = pageRef.watch(selectedWeekDateProvider);
+    final groupInfo = _allGroups.firstWhere(
+        (g) => (g['id'] ?? g['group_id']) == groupId,
+        orElse: () => {});
+    final gName = groupInfo['name'] ?? groupInfo['group_name'] ?? '';
+    final gColor = _parseColor(groupInfo['color_hex']);
     final weekStr =
         '${selectedDate.year}-${selectedDate.month.toString().padLeft(2, '0')}-${selectedDate.day.toString().padLeft(2, '0')}';
     final noMeeting = deptId.isNotEmpty
-        ? ref.watch(noMeetingDayProvider('$deptId:$weekStr')).value
+        ? pageRef.watch(noMeetingDayProvider('$deptId:$weekStr')).value
         : null;
 
-    return ref.watch(weeklyDataProvider('$groupId:$churchId')).when(
-          skipLoadingOnRefresh: true,
-          data: (weeklyData) {
-            final prayers =
-                List<Map<String, dynamic>>.from(weeklyData['prayers']);
-            final publishedPrayers =
-                prayers.where((p) => p['status'] == 'published').toList();
-            final recordSubmission = weeklyData['record_submission'] is Map
-                ? Map<String, dynamic>.from(weeklyData['record_submission'])
-                : <String, dynamic>{};
-            final isGroupNoMeeting = isRecordNoMeetingSubmission(
-              recordSubmission,
-              RecordSubmissionKind.prayer,
-            );
-            final groupInfo = _allGroups.firstWhere(
-                (g) => (g['id'] ?? g['group_id']) == groupId,
-                orElse: () => {});
-            final gName = groupInfo['name'] ?? groupInfo['group_name'] ?? '';
-            final gColor = _parseColor(groupInfo['color_hex']);
-
-            if (publishedPrayers.isEmpty) {
-              return RefreshIndicator(
-                onRefresh: _refreshData,
-                color: AppTheme.primaryViolet,
-                child: ListView(
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  children: [
-                    const SizedBox(height: 24),
-                    if (noMeeting != null)
-                      _buildNoMeetingCardInFeed(noMeeting, deptId, selectedDate,
-                          showCancelButton: activeRole == AppRole.admin)
-                    else if (isGroupNoMeeting)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 20),
-                        child: _buildNoMeetingPrayerItemInList(gName,
-                            groupColor: gColor),
-                      )
-                    else
-                      const Center(child: Text('아직 등록된 기도제목이 없습니다.')),
-                  ],
-                ),
-              );
-            }
-
-            // [SORT] 이름순(부부순) 정렬 (Marriage Key Sort)
-            publishedPrayers.sort((a, b) {
-              final m1 = a['member_directory'] ?? {};
-              final m2 = b['member_directory'] ?? {};
-
-              String getMarriageKey(Map<String, dynamic> m) {
-                final name = (m['full_name'] as String?)?.trim() ?? '';
-                final spouse = (m['spouse_name'] as String?)?.trim() ?? '';
-                if (spouse.isEmpty) return name;
-                final list = [name, spouse];
-                list.sort();
-                return list.join('_');
-              }
-
-              final k1 = getMarriageKey(m1);
-              final k2 = getMarriageKey(m2);
-
-              if (k1 != k2) return k1.compareTo(k2);
-
-              final n1 = (m1['full_name'] as String?)?.trim() ?? '';
-              final n2 = (m2['full_name'] as String?)?.trim() ?? '';
-              return n1.compareTo(n2);
-            });
-
-            return RefreshIndicator(
-              onRefresh: _refreshData,
-              color: AppTheme.primaryViolet,
-              child: ListView.builder(
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(20, 24, 20, 40),
-                itemCount: publishedPrayers.length,
-                itemBuilder: (context, index) {
-                  final gColor = _parseColor(
-                      groupInfo['color_hex']); // [NEW] 단일 조 뷰에서도 색상 적용
-                  return _buildPrayerItemInList(
-                      publishedPrayers[index], groupId, churchId, gName,
-                      groupColor: gColor);
-                },
-              ),
-            );
-          },
-          loading: () => _buildSkeletonList(),
-          error: (e, s) {
-            // [FIX] 모든 에러 텍스트 표시 대신 스켈레톤
-            return _buildSkeletonList();
-          },
+    final bool useDepartmentFeed =
+        activeRole == AppRole.admin || activeRole == AppRole.leader;
+    final AsyncValue<Map<String, dynamic>> weeklyDataAsync;
+    if (useDepartmentFeed && deptId.isNotEmpty) {
+      final departmentKey = prayerFeedCacheKey(
+        accountId: profileId,
+        workspaceKey: workspaceKey,
+        resourceId: deptId,
+        churchId: churchId,
+        date: selectedDate,
+      );
+      weeklyDataAsync = pageRef
+          .watch(departmentPrayerFeedDataProvider(departmentKey))
+          .whenData((departmentData) {
+        final departmentGroups =
+            List<Map<String, dynamic>>.from(departmentData['groups'] ?? []);
+        final sourceGroup = departmentGroups.firstWhere(
+          (group) => (group['id'] ?? group['group_id']) == groupId,
+          orElse: () => groupInfo,
         );
+        final prayers = List<Map<String, dynamic>>.from(
+          (departmentData['prayers'] as List? ?? const []).where((prayer) =>
+              (prayer['group_id'] ?? '').toString() == groupId ||
+              (prayer['recorded_group_id'] ?? '').toString() == groupId),
+        )..sort((a, b) => (a['created_at']?.toString() ?? '')
+            .compareTo(b['created_at']?.toString() ?? ''));
+        return {
+          'prayers': prayers,
+          'record_submission': {
+            'prayer_submitted_at': sourceGroup['prayer_submitted_at'],
+            'prayer_submission_kind': sourceGroup['prayer_submission_kind'],
+            'submission_note': sourceGroup['submission_note'],
+          },
+        };
+      });
+    } else {
+      final groupKey = prayerFeedCacheKey(
+        accountId: profileId,
+        workspaceKey: workspaceKey,
+        resourceId: groupId,
+        churchId: churchId,
+        date: selectedDate,
+      );
+      weeklyDataAsync = pageRef.watch(weeklyPrayerFeedDataProvider(groupKey));
+    }
+
+    return weeklyDataAsync.when(
+      skipLoadingOnRefresh: true,
+      data: (weeklyData) {
+        final prayers = List<Map<String, dynamic>>.from(weeklyData['prayers']);
+        final publishedPrayers =
+            prayers.where((p) => p['status'] == 'published').toList();
+        final recordSubmission = weeklyData['record_submission'] is Map
+            ? Map<String, dynamic>.from(weeklyData['record_submission'])
+            : <String, dynamic>{};
+        final isGroupNoMeeting = isRecordNoMeetingSubmission(
+          recordSubmission,
+          RecordSubmissionKind.prayer,
+        );
+
+        if (publishedPrayers.isEmpty) {
+          return RefreshIndicator(
+            onRefresh: () => useDepartmentFeed && deptId.isNotEmpty
+                ? _refreshDepartmentFeed(deptId, churchId, workspaceKey)
+                : _refreshGroupFeed(groupId, churchId, workspaceKey),
+            color: AppTheme.brandInk,
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              children: [
+                const SizedBox(height: 24),
+                if (noMeeting != null)
+                  _buildNoMeetingCardInFeed(noMeeting, deptId, selectedDate,
+                      showCancelButton: activeRole == AppRole.admin)
+                else if (isGroupNoMeeting)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: _buildNoMeetingPrayerItemInList(gName,
+                        groupColor: gColor),
+                  )
+                else
+                  const Center(child: Text('아직 등록된 기도제목이 없습니다.')),
+              ],
+            ),
+          );
+        }
+
+        // [SORT] 이름순(부부순) 정렬 (Marriage Key Sort)
+        publishedPrayers.sort((a, b) {
+          final m1 = a['member_directory'] ?? {};
+          final m2 = b['member_directory'] ?? {};
+
+          String getMarriageKey(Map<String, dynamic> m) {
+            final name = (m['full_name'] as String?)?.trim() ?? '';
+            final spouse = (m['spouse_name'] as String?)?.trim() ?? '';
+            if (spouse.isEmpty) return name;
+            final list = [name, spouse];
+            list.sort();
+            return list.join('_');
+          }
+
+          final k1 = getMarriageKey(m1);
+          final k2 = getMarriageKey(m2);
+
+          if (k1 != k2) return k1.compareTo(k2);
+
+          final n1 = (m1['full_name'] as String?)?.trim() ?? '';
+          final n2 = (m2['full_name'] as String?)?.trim() ?? '';
+          return n1.compareTo(n2);
+        });
+
+        return RefreshIndicator(
+          onRefresh: () => useDepartmentFeed && deptId.isNotEmpty
+              ? _refreshDepartmentFeed(deptId, churchId, workspaceKey)
+              : _refreshGroupFeed(groupId, churchId, workspaceKey),
+          color: AppTheme.brandInk,
+          child: ListView.builder(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(20, 24, 20, 40),
+            itemCount: publishedPrayers.length,
+            itemBuilder: (context, index) {
+              final gColor =
+                  _parseColor(groupInfo['color_hex']); // [NEW] 단일 조 뷰에서도 색상 적용
+              return _buildPrayerItemInList(
+                  publishedPrayers[index], groupId, gName,
+                  groupColor: gColor, pageRef: pageRef, weekDate: selectedDate);
+            },
+          ),
+        );
+      },
+      loading: () => _buildSkeletonList(),
+      error: (e, s) {
+        // [FIX] 모든 에러 텍스트 표시 대신 스켈레톤
+        return _buildSkeletonList();
+      },
+    );
   }
 
   Color? _parseColor(String? hexString) {
@@ -1084,42 +1244,52 @@ class _PrayerListScreenState extends ConsumerState<PrayerListScreen>
       final buffer = StringBuffer();
       if (hexString.length == 6 || hexString.length == 7) buffer.write('ff');
       buffer.write(hexString.replaceFirst('#', ''));
-      return Color(int.parse(buffer.toString(), radix: 16));
+      return AppTheme.displayGroupColor(
+          Color(int.parse(buffer.toString(), radix: 16)));
     } catch (_) {
       return null;
     }
   }
 
-  Widget _buildPrayerItemInList(Map<String, dynamic> prayer, String groupId,
-      String churchId, String groupName,
-      {Color? groupColor}) {
-    return ref.watch(groupMembersProvider(groupId)).when(
+  Widget _buildPrayerItemInList(
+      Map<String, dynamic> prayer, String groupId, String groupName,
+      {Color? groupColor,
+      required WidgetRef pageRef,
+      required DateTime weekDate}) {
+    final prayerMemberDirectory =
+        Map<String, dynamic>.from((prayer['member_directory'] as Map?) ?? {});
+    final canonicalName = prayerMemberDirectory['full_name'] ??
+        prayerMemberDirectory['display_name'];
+    final canonicalProfileId =
+        prayerMemberDirectory['profile_id']?.toString().trim();
+    if (canonicalName is String &&
+        canonicalName.trim().isNotEmpty &&
+        canonicalProfileId != null &&
+        canonicalProfileId.isNotEmpty) {
+      return _buildPrayerCardFromMemberInfo(
+        prayer,
+        groupId,
+        groupName,
+        weekDate,
+        prayerMemberDirectory,
+        groupColor: groupColor,
+      );
+    }
+
+    return pageRef.watch(groupMembersProvider(groupId)).when(
           data: (members) {
             final dirId = prayer['directory_member_id'];
-            final prayerMemberDirectory = Map<String, dynamic>.from(
-                (prayer['member_directory'] as Map?) ?? {});
             final memberInfo = members.firstWhere((m) => m['id'] == dirId,
                 orElse: () => prayerMemberDirectory.isNotEmpty
                     ? prayerMemberDirectory
                     : {'full_name': '알 수 없음'});
-            final String memberName = memberInfo['full_name'] ?? '알 수 없음';
-            final String profileId = memberInfo['profile_id'] ?? '';
-            final String displayGroupName = (prayer['recorded_group_name'] ??
-                    prayerMemberDirectory['recorded_group_name'] ??
-                    groupName)
-                .toString();
-
-            return PrayerCard(
-              key: ValueKey(
-                  prayer['id']?.toString() ?? 'unknown_${prayer.hashCode}'),
-              prayerId: (prayer['id'] ?? '').toString(),
-              profileId: profileId,
-              name: memberName,
-              groupName: displayGroupName,
-              content: (prayer['content'] ?? '').toString(),
-              isDraft: prayer['status'] != 'published',
-              togetherCount: prayer['together_count'] ?? 0,
-              groupColor: groupColor, // [NEW] PrayerCard에 색상 전달
+            return _buildPrayerCardFromMemberInfo(
+              prayer,
+              groupId,
+              groupName,
+              weekDate,
+              Map<String, dynamic>.from(memberInfo),
+              groupColor: groupColor,
             );
           },
           loading: () => const PrayerCardSkeleton(),
@@ -1130,9 +1300,72 @@ class _PrayerListScreenState extends ConsumerState<PrayerListScreen>
         );
   }
 
+  Widget _buildPrayerCardFromMemberInfo(
+    Map<String, dynamic> prayer,
+    String groupId,
+    String groupName,
+    DateTime weekDate,
+    Map<String, dynamic> memberInfo, {
+    Color? groupColor,
+  }) {
+    final prayerMemberDirectory =
+        Map<String, dynamic>.from((prayer['member_directory'] as Map?) ?? {});
+    final memberProfile = memberInfo['profiles'];
+    final avatarUrl = memberInfo['avatar_url']?.toString() ??
+        (memberProfile is Map ? memberProfile['avatar_url']?.toString() : null);
+    final displayGroupName = (prayer['recorded_group_name'] ??
+            prayerMemberDirectory['recorded_group_name'] ??
+            groupName)
+        .toString();
+
+    return PrayerCard(
+      key: ValueKey(prayer['id']?.toString() ?? 'unknown_${prayer.hashCode}'),
+      prayerId: (prayer['id'] ?? '').toString(),
+      profileId: (memberInfo['profile_id'] ?? '').toString(),
+      name: (memberInfo['full_name'] ?? memberInfo['display_name'] ?? '알 수 없음')
+          .toString(),
+      groupName: displayGroupName,
+      content: (prayer['content'] ?? '').toString(),
+      avatarUrl: avatarUrl,
+      isDraft: prayer['status'] != 'published',
+      togetherCount: prayer['together_count'] ?? 0,
+      groupColor: groupColor,
+      onPrayerUpdated: () => _invalidatePrayerFeedForItem(groupId, weekDate),
+    );
+  }
+
+  void _invalidatePrayerFeedForItem(String groupId, DateTime weekDate) {
+    final profile = ref.read(userProfileProvider).valueOrNull;
+    if (profile == null) return;
+    final role = ref.read(activeRoleProvider);
+    final workspaceKey = _prayerWorkspaceCacheKey(role);
+    final isDepartmentRole = role == AppRole.admin || role == AppRole.leader;
+    final departmentId = profile.departmentId;
+    final churchId = profile.churchId ?? '';
+    if (isDepartmentRole && departmentId != null && departmentId.isNotEmpty) {
+      final key = prayerFeedCacheKey(
+        accountId: profile.id,
+        workspaceKey: workspaceKey,
+        resourceId: departmentId,
+        churchId: churchId,
+        date: weekDate,
+      );
+      ref.invalidate(departmentPrayerFeedDataProvider(key));
+      return;
+    }
+    final key = prayerFeedCacheKey(
+      accountId: profile.id,
+      workspaceKey: workspaceKey,
+      resourceId: groupId,
+      churchId: churchId,
+      date: weekDate,
+    );
+    ref.invalidate(weeklyPrayerFeedDataProvider(key));
+  }
+
   Widget _buildNoMeetingPrayerItemInList(String groupName,
       {Color? groupColor}) {
-    final accent = groupColor ?? AppTheme.primaryViolet;
+    final accent = groupColor ?? AppTheme.brandInk;
     final displayGroupName = groupName.isEmpty ? '새가족 조' : groupName;
 
     return Container(
@@ -1331,7 +1564,7 @@ class _PrayerListScreenState extends ConsumerState<PrayerListScreen>
               width: 40,
               height: 40,
               decoration: BoxDecoration(
-                color: const Color(0xFFFFF7ED),
+                color: AppTheme.brandWeak,
                 borderRadius: BorderRadius.circular(12),
               ),
               child: const Icon(Icons.event_busy_rounded,
@@ -1375,7 +1608,7 @@ class _PrayerListScreenState extends ConsumerState<PrayerListScreen>
                   onTap: () => _cancelNoMeetingDay(deptId, selectedWeek),
                   borderRadius: BorderRadius.circular(8),
                   splashColor: const Color(0xFFF97316).withOpacity(0.12),
-                  highlightColor: const Color(0xFFFFF7ED),
+                  highlightColor: AppTheme.brandWeak,
                   child: Padding(
                     padding:
                         const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
@@ -1406,184 +1639,16 @@ class _PrayerListScreenState extends ConsumerState<PrayerListScreen>
     );
   }
 
-  void _showNoMeetingDialog(String deptId, DateTime selectedWeek) {
-    final reasonController = TextEditingController();
-    String? errorMsg;
-
-    showDialog(
+  Future<void> _showNoMeetingDialog(
+      String deptId, DateTime selectedWeek) async {
+    final reason = await showAppDialog<String>(
       context: context,
       barrierDismissible: false,
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (ctx, setDialogState) {
-            final keyboardInset = MediaQuery.of(ctx).viewInsets.bottom;
-            return Dialog(
-              backgroundColor: Colors.white,
-              shape: const RoundedRectangleBorder(
-                borderRadius: BorderRadius.all(Radius.circular(20)),
-              ),
-              insetPadding:
-                  const EdgeInsets.symmetric(horizontal: 20, vertical: 48),
-              child: SingleChildScrollView(
-                padding: EdgeInsets.only(bottom: keyboardInset),
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Container(
-                            width: 36,
-                            height: 36,
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFFFF7ED),
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: const Icon(Icons.event_busy_rounded,
-                                size: 18, color: Color(0xFFF97316)),
-                          ),
-                          const SizedBox(width: 12),
-                          const Expanded(
-                            child: Text(
-                              '모임없는 날 지정',
-                              style: TextStyle(
-                                fontSize: 17,
-                                fontWeight: FontWeight.w900,
-                                color: AppTheme.textMain,
-                                fontFamily: 'Pretendard',
-                                letterSpacing: -0.5,
-                              ),
-                            ),
-                          ),
-                          IconButton(
-                            onPressed: () => Navigator.pop(ctx),
-                            icon: const Icon(lucide.LucideIcons.x,
-                                size: 18, color: AppTheme.textSub),
-                            padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints(),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      const Text(
-                        '이번 주 모임이 없는 사유를 입력해주세요.',
-                        style: TextStyle(
-                            fontSize: 13,
-                            color: AppTheme.textSub,
-                            fontFamily: 'Pretendard',
-                            height: 1.5),
-                      ),
-                      const SizedBox(height: 16),
-                      TextField(
-                        controller: reasonController,
-                        autofocus: true,
-                        maxLength: 50,
-                        style: const TextStyle(
-                            fontSize: 14,
-                            fontFamily: 'Pretendard',
-                            color: AppTheme.textMain),
-                        decoration: const InputDecoration(
-                          hintText: '예: 부활절 연합예배, 수련회 등',
-                          hintStyle: TextStyle(
-                              fontSize: 13,
-                              color: AppTheme.textSub,
-                              fontFamily: 'Pretendard'),
-                          filled: true,
-                          fillColor: AppTheme.secondaryBackground,
-                          contentPadding: EdgeInsets.all(14),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.all(Radius.circular(12)),
-                            borderSide: BorderSide(color: AppTheme.border),
-                          ),
-                          enabledBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.all(Radius.circular(12)),
-                            borderSide: BorderSide(color: AppTheme.border),
-                          ),
-                          focusedBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.all(Radius.circular(12)),
-                            borderSide: BorderSide(
-                                color: Color(0xFFF97316), width: 1.5),
-                          ),
-                        ),
-                      ),
-                      if (errorMsg != null) ...[
-                        const SizedBox(height: 6),
-                        Row(
-                          children: [
-                            const Icon(lucide.LucideIcons.alertCircle,
-                                size: 13, color: AppTheme.error),
-                            const SizedBox(width: 5),
-                            Text(errorMsg!,
-                                style: const TextStyle(
-                                    fontSize: 12,
-                                    color: AppTheme.error,
-                                    fontFamily: 'Pretendard',
-                                    fontWeight: FontWeight.w600)),
-                          ],
-                        ),
-                      ],
-                      const SizedBox(height: 20),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: OutlinedButton(
-                              onPressed: () => Navigator.pop(ctx),
-                              style: OutlinedButton.styleFrom(
-                                minimumSize: const Size(double.infinity, 48),
-                                foregroundColor: AppTheme.textSub,
-                                side: const BorderSide(color: AppTheme.border),
-                                shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(12)),
-                              ),
-                              child: const Text('취소',
-                                  style: TextStyle(
-                                      fontWeight: FontWeight.w800,
-                                      fontSize: 14,
-                                      fontFamily: 'Pretendard')),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: ElevatedButton(
-                              onPressed: () async {
-                                final reason = reasonController.text.trim();
-                                if (reason.isEmpty) {
-                                  setDialogState(
-                                      () => errorMsg = '사유를 입력해주세요.');
-                                  return;
-                                }
-                                Navigator.pop(ctx);
-                                await _designateNoMeetingDay(
-                                    deptId, selectedWeek, reason);
-                              },
-                              style: ElevatedButton.styleFrom(
-                                minimumSize: const Size(double.infinity, 48),
-                                backgroundColor: const Color(0xFFF97316),
-                                foregroundColor: Colors.white,
-                                elevation: 0,
-                                shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(12)),
-                              ),
-                              child: const Text('지정하기',
-                                  style: TextStyle(
-                                      fontWeight: FontWeight.w800,
-                                      fontSize: 14,
-                                      fontFamily: 'Pretendard')),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            );
-          },
-        );
-      },
+      builder: (_) => const NoMeetingDayDialog(),
     );
+
+    if (reason == null || !mounted) return;
+    await _designateNoMeetingDay(deptId, selectedWeek, reason);
   }
 
   Future<void> _designateNoMeetingDay(
@@ -1609,12 +1674,10 @@ class _PrayerListScreenState extends ConsumerState<PrayerListScreen>
   }
 
   Future<void> _cancelNoMeetingDay(String deptId, DateTime selectedWeek) async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppDialog<bool>(
       context: context,
-      builder: (ctx) => Dialog(
-        backgroundColor: Colors.white,
-        shape: const RoundedRectangleBorder(
-            borderRadius: BorderRadius.all(Radius.circular(20))),
+      builder: (ctx) => AppDialogSurface(
+        padding: EdgeInsets.zero,
         insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 48),
         child: Padding(
           padding: const EdgeInsets.all(24),
@@ -1716,6 +1779,65 @@ class _PrayerListScreenState extends ConsumerState<PrayerListScreen>
         SnackBarUtil.showSnackBar(context,
             message: '취소에 실패했습니다.', isError: true);
     }
+  }
+}
+
+class _PrayerTabPage extends ConsumerStatefulWidget {
+  final TabController controller;
+  final int index;
+  final Widget Function(WidgetRef ref) builder;
+
+  const _PrayerTabPage({
+    required this.controller,
+    required this.index,
+    required this.builder,
+    super.key,
+  });
+
+  @override
+  ConsumerState<_PrayerTabPage> createState() => _PrayerTabPageState();
+}
+
+class _PrayerTabPageState extends ConsumerState<_PrayerTabPage> {
+  bool _hasBeenSelected = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _hasBeenSelected = widget.controller.index == widget.index;
+    widget.controller.addListener(_handleSelectionChange);
+  }
+
+  @override
+  void didUpdateWidget(covariant _PrayerTabPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_handleSelectionChange);
+      _hasBeenSelected = widget.controller.index == widget.index;
+      widget.controller.addListener(_handleSelectionChange);
+    }
+  }
+
+  void _handleSelectionChange() {
+    if (!mounted ||
+        widget.controller.index != widget.index ||
+        _hasBeenSelected) {
+      return;
+    }
+    setState(() => _hasBeenSelected = true);
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_handleSelectionChange);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.controller.index == widget.index) _hasBeenSelected = true;
+    if (!_hasBeenSelected) return const SizedBox.shrink();
+    return widget.builder(ref);
   }
 }
 

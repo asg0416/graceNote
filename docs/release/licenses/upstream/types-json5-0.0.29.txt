@@ -1,0 +1,32 @@
+Package: @types/json5@0.0.29
+Registry package: https://registry.npmjs.org/%40types%2Fjson5/0.0.29
+Tarball integrity (package-lock.json): sha512-dRLjCWHYg4oaA77cxO64oO+7JwCwnIzkZPdrrC71jQmQtlhM556pwKo5bUzqvZndkVbeFLIIi+9TC40JNF5hNQ==
+Package manifest declares license `MIT` and author Jason Swearingen.
+The installed README says the definitions were exported from
+https://github.com/DefinitelyTyped/DefinitelyTyped/tree/types-2.0/json5 and
+were last updated on 2016-09-19. `index.d.ts` names Jason Swearingen in its
+Definitions by header. The published package has no separate LICENSE file.
+The following MIT text follows DefinitelyTyped's repository license rule that
+copyright belongs to the contributor named in each definition file.
+
+MIT License
+
+Copyright (c) Jason Swearingen
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

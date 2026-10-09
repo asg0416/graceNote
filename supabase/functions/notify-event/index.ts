@@ -1,3 +1,16 @@
+import { buildPushMessage } from "../_shared/push-message.ts";
+import {
+  isDevelopmentDeliveryDisabled,
+} from "../_shared/delivery-guard.ts";
+import { getPrayerPersonName } from "../_shared/prayer-person-name.ts";
+import { getCurrentGroupAccounts } from "../_shared/current-group-accounts.ts";
+import { isInternalWebhookRequest } from "../_shared/internal-webhook-auth.ts";
+import {
+  buildPrayerNotificationEventKey,
+  getPrayerNotificationEventType,
+} from "../_shared/prayer-notification-key.ts";
+import { notificationRecordMatchesCurrent } from "../_shared/notification-payload.ts";
+import { getNotificationAdminProfileIds } from "../_shared/notification-targets.ts";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
@@ -14,121 +27,12 @@ const uniqueStrings = (values: unknown[]): string[] => [
   ...new Set(values.filter((value): value is string => typeof value === "string" && value.length > 0)),
 ];
 
-const profileBelongsToPerson = (memberProfile: any): boolean => {
-  const linkedProfile = Array.isArray(memberProfile?.profiles)
-    ? memberProfile.profiles[0]
-    : memberProfile?.profiles;
-
-  return Boolean(
-    memberProfile?.profile_id
-      && memberProfile?.person_id
-      && (!linkedProfile?.person_id || linkedProfile.person_id === memberProfile.person_id),
-  );
-};
-
-const matchingProfilesForMembership = (
-  membership: any,
-  profilesByPerson: Map<string, any[]>,
-): any[] => {
-  const profiles = profilesByPerson.get(membership.person_id) || [];
-  const directoryId = membership.legacy_member_directory_id;
-  const exactProfiles = directoryId
-    ? profiles.filter(profile => profile.member_directory_id === directoryId)
-    : [];
-
-  if (exactProfiles.length > 0) return exactProfiles;
-
-  return profiles.filter(profile => !profile.member_directory_id);
-};
-
-const buildProfilesByPerson = (memberProfiles: any[] = []): Map<string, any[]> => {
-  const profilesByPerson = new Map<string, any[]>();
-
-  for (const profile of memberProfiles.filter(profileBelongsToPerson)) {
-    const existing = profilesByPerson.get(profile.person_id) || [];
-    existing.push(profile);
-    profilesByPerson.set(profile.person_id, existing);
-  }
-
-  return profilesByPerson;
-};
-
-async function getLeaderProfileIdsByGroups(
-  supabase: SupabaseClientLike,
-  groupIds: string[],
-): Promise<string[]> {
-  if (groupIds.length === 0) return [];
-
-  const { data: phase2Memberships, error: phase2Error } = await supabase
-    .from("memberships")
-    .select("person_id, legacy_member_directory_id")
-    .in("group_id", groupIds)
-    .eq("role", "leader")
-    .eq("status", "active");
-
-  if (!phase2Error && (phase2Memberships || []).length > 0) {
-    const personIds = uniqueStrings((phase2Memberships || []).map((leader: any) => leader.person_id));
-    const { data: memberProfiles, error: profileError } = await supabase
-      .from("member_profiles")
-      .select("person_id, profile_id, member_directory_id, profiles(person_id)")
-      .in("person_id", personIds)
-      .not("profile_id", "is", null);
-
-    const profilesByPerson = buildProfilesByPerson(memberProfiles || []);
-    const profileIds = uniqueStrings((phase2Memberships || []).flatMap((membership: any) =>
-      matchingProfilesForMembership(membership, profilesByPerson).map((profile: any) => profile.profile_id)
-    ));
-    if (!profileError && profileIds.length > 0) {
-      return profileIds;
-    }
-  }
-
-  const { data: legacyLeaders } = await supabase
-    .from("group_members")
-    .select("profile_id")
-    .in("group_id", groupIds)
-    .eq("role_in_group", "leader")
-    .eq("is_active", true);
-
-  return uniqueStrings((legacyLeaders || []).map((leader: any) => leader.profile_id));
+async function getLeaderProfileIdsByGroups(supabase: SupabaseClientLike, groupIds: string[]): Promise<string[]> {
+  return uniqueStrings((await getCurrentGroupAccounts(supabase, groupIds, { leadersOnly: true })).map(row => row.profile_id));
 }
 
-async function getActiveProfileIdsByGroups(
-  supabase: SupabaseClientLike,
-  groupIds: string[],
-): Promise<string[]> {
-  if (groupIds.length === 0) return [];
-
-  const { data: phase2Memberships, error: phase2Error } = await supabase
-    .from("memberships")
-    .select("person_id, legacy_member_directory_id")
-    .in("group_id", groupIds)
-    .eq("status", "active");
-
-  if (!phase2Error && (phase2Memberships || []).length > 0) {
-    const personIds = uniqueStrings((phase2Memberships || []).map((member: any) => member.person_id));
-    const { data: memberProfiles, error: profileError } = await supabase
-      .from("member_profiles")
-      .select("person_id, profile_id, member_directory_id, profiles(person_id)")
-      .in("person_id", personIds)
-      .not("profile_id", "is", null);
-
-    const profilesByPerson = buildProfilesByPerson(memberProfiles || []);
-    const profileIds = uniqueStrings((phase2Memberships || []).flatMap((membership: any) =>
-      matchingProfilesForMembership(membership, profilesByPerson).map((profile: any) => profile.profile_id)
-    ));
-    if (!profileError && profileIds.length > 0) {
-      return profileIds;
-    }
-  }
-
-  const { data: legacyMembers } = await supabase
-    .from("group_members")
-    .select("profile_id")
-    .in("group_id", groupIds)
-    .eq("is_active", true);
-
-  return uniqueStrings((legacyMembers || []).map((member: any) => member.profile_id));
+async function getActiveProfileIdsByGroups(supabase: SupabaseClientLike, groupIds: string[]): Promise<string[]> {
+  return uniqueStrings((await getCurrentGroupAccounts(supabase, groupIds)).map(row => row.profile_id));
 }
 
 async function getAccessToken(): Promise<string> {
@@ -173,8 +77,7 @@ async function getAccessToken(): Promise<string> {
   return tokenData.access_token;
 }
 
-// Internal function to send push via Google's fcm v1 api
-// Data-only message: no "notification" field to prevent browser auto-display (which causes duplicates)
+// Internal function to send native Android/iOS push via Google's FCM v1 API.
 async function sendPush(accessToken: string, token: string, title: string, body: string, payload: any = {}): Promise<{ success: boolean; unregistered?: boolean }> {
   const res = await fetch(
     `https://fcm.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/messages:send`,
@@ -185,21 +88,13 @@ async function sendPush(accessToken: string, token: string, title: string, body:
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        message: {
-          token,
-          data: {
-            title,
-            body,
-            tag: payload.tag || "grace-note-default",
-            link: payload.link || "/",
-          },
-        },
+        message: buildPushMessage(token, title, body, payload.link || "/", payload.tag || "groo"),
       }),
     }
   );
-  const data = await res.json();
+  const responseBody = await res.text();
   if (!res.ok) {
-    const errStr = JSON.stringify(data);
+    const errStr = responseBody;
     console.error("[notify-event] Send failed:", errStr);
     const isUnregistered = errStr.includes("UNREGISTERED") || errStr.includes("registration-token-not-registered");
     return { success: false, unregistered: isUnregistered };
@@ -210,13 +105,63 @@ async function sendPush(accessToken: string, token: string, title: string, body:
 Deno.serve(async (req: Request) => {
   const url = new URL(req.url);
   const dryRun = url.searchParams.get("dry_run") === "true";
+  const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
+
+  // The webhook secret is checked through the DEV Vault-backed RPC. This also
+  // works when the gateway is configured with verify_jwt=false; with the
+  // current verify_jwt=true setting, the caller additionally supplies a valid
+  // service-role Authorization header before reaching this handler.
+  const authorized = await isInternalWebhookRequest(
+    supabase,
+    req.headers.get("x-groo-webhook-secret"),
+    Deno.env.get("NOTIFICATION_WEBHOOK_SECRET"),
+  );
+  if (!authorized) {
+    return new Response(JSON.stringify({ error: "Internal notification authorization required" }), {
+      status: 401,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
+
+  // Development clones may calculate targets, but must never call FCM. Keep
+  // dry-run inspection available for synthetic verification.
+  if (isDevelopmentDeliveryDisabled(SUPABASE_URL, dryRun)) {
+    return new Response(JSON.stringify({ error: "Development delivery is disabled", code: "development_delivery_disabled" }), {
+      status: 503,
+      headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" },
+    });
+  }
+
   const payload = await req.json();
   const { table, record, old_record, type } = payload;
-  const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
 
   console.log(`[notify-event] Triggered for ${table} on ${type}. DryRun: ${dryRun}`);
 
   if (type !== 'INSERT' && type !== 'UPDATE') return new Response(JSON.stringify({ skipped: true }));
+
+  // The callback body is authenticated but still treated as untrusted input.
+  // Re-read the current row so a leaked callback token cannot invent a prayer
+  // status/group/revision and cause a notification for unrelated data.
+  if (table === "prayer_entries") {
+    if (!record?.id) {
+      return new Response(JSON.stringify({ skipped: true, reason: "missing_record_id" }), { status: 400 });
+    }
+    const { data: currentPrayer, error: prayerReadError } = await supabase
+      .from("prayer_entries")
+      .select("id,status,group_id,week_id,author_id,member_id,directory_member_id,person_id,first_published_at,created_at,updated_at,content,ai_refined_content")
+      .eq("id", record.id)
+      .maybeSingle();
+    if (prayerReadError || !currentPrayer) {
+      return new Response(JSON.stringify({ skipped: true, reason: "prayer_not_found" }), { status: 404 });
+    }
+    if (!notificationRecordMatchesCurrent(
+      record,
+      currentPrayer,
+      ["id", "status", "group_id", "week_id", "author_id", "member_id", "directory_member_id", "person_id", "first_published_at", "created_at", "updated_at", "content", "ai_refined_content"],
+    )) {
+      return new Response(JSON.stringify({ skipped: true, reason: "stale_or_invalid_payload" }), { status: 409 });
+    }
+  }
 
   const accessToken = dryRun ? "" : await getAccessToken();
   let title = "";
@@ -231,16 +176,29 @@ Deno.serve(async (req: Request) => {
       console.log(`[notify-event] Skipping prayer notification: status is '${record.status}', not 'published'`);
       return new Response(JSON.stringify({ skipped: true, reason: "not_published" }));
     }
+    if (!record.id || !record.group_id || !record.week_id) {
+      console.log("[notify-event] Skipping prayer notification: missing entry/group/week identity");
+      return new Response(JSON.stringify({ skipped: true, reason: "missing_prayer_identity" }));
+    }
 
-    // 1. Atomic dedup: INSERT with UNIQUE constraint (group_id, week_id, event_type).
-    // Only the first concurrent request succeeds; others get a conflict error and skip.
+    // 1. Atomic dedup: INSERT with UNIQUE constraint on the prayer revision.
+    // Retries for one revision skip, while each changed published revision can
+    // notify independently.
     if (!dryRun) {
+      const eventType = getPrayerNotificationEventType(type, old_record);
+      const eventKey = await buildPrayerNotificationEventKey(
+        type,
+        record,
+        old_record,
+      );
       const { data: inserted, error: dedupError } = await supabase
         .from("notification_dedup")
         .insert({
+          prayer_entry_id: record.id,
           group_id: record.group_id,
           week_id: record.week_id,
-          event_type: type,
+          event_type: eventType,
+          event_key: eventKey,
         })
         .select("id")
         .single();
@@ -253,7 +211,7 @@ Deno.serve(async (req: Request) => {
 
     // 2. Data fetching
     const { data: group } = await supabase.from("groups").select("name, church_id, department_id").eq("id", record.group_id).single();
-    const { data: member } = await supabase.from("member_directory").select("full_name").eq("id", record.member_id).single();
+    const memberName = await getPrayerPersonName(supabase, record.person_id);
 
     // Determine first publish vs re-publish using first_published_at column.
     // - first_published_at is set by DB trigger on first publish (draft→published or direct INSERT with published).
@@ -265,8 +223,8 @@ Deno.serve(async (req: Request) => {
       ? `✏️ [${group?.name || '조'}] 기도제목 수정`
       : `🙏 [${group?.name || '조'}] 기도제목 업데이트`;
     body = isTrueUpdate
-      ? `${member?.full_name || '성도'}님의 기도제목이 수정되었습니다.`
-      : `${member?.full_name || '성도'}님의 기도제목이 등록되었습니다. 함께 기도해주세요!`;
+      ? `${memberName}님의 기도제목이 수정되었습니다.`
+      : `${memberName}님의 기도제목이 등록되었습니다. 함께 기도해주세요!`;
     link = `/attendance/share?groupId=${record.group_id}`;
     preferenceField = "push_prayer_enabled";
 
@@ -282,22 +240,23 @@ Deno.serve(async (req: Request) => {
     const deptGroupIds = (deptGroups || []).map(g => g.id);
 
     // Get leaders from all groups in the department.
-    // Phase 2 memberships is the canonical membership read; legacy group_members
-    // remains a fallback until write-switch removes legacy dependencies.
+    // Canonical account lookup does not fall back to legacy group assignments.
     const leaderIds = await getLeaderProfileIdsByGroups(supabase, deptGroupIds);
 
-    // Get department admins
-    const { data: admins } = await supabase
-      .from("profiles")
-      .select("id")
-      .eq("department_id", departmentId)
-      .in("role", ["admin", "system_admin"]);
+    // Department administrators are explicit, time-bounded scope grants.
+    // A profile's legacy role/department columns alone must not expand this
+    // notification to every administrator in the department.
+    const adminIds = await getNotificationAdminProfileIds(
+      supabase,
+      group?.church_id,
+      departmentId,
+    );
 
     // Exclude the author (prayer_entries uses author_id, not created_by)
     const authorId = record.author_id || record.created_by || record.user_id;
     targetUserIds = [...new Set([
       ...leaderIds,
-      ...(admins || []).map(a => a.id).filter(Boolean)
+      ...adminIds,
     ])].filter(id => id !== authorId);
 
   } else if (table === 'notices') {
@@ -363,29 +322,33 @@ Deno.serve(async (req: Request) => {
   const finalRecipientIds = (preferredProfiles || []).map(p => p.id);
   if (finalRecipientIds.length === 0) return new Response(JSON.stringify({ filtered: true }));
 
-  // 4. Token identification: Send only to the MOST RECENT device for each user
+  // 4. Token identification: deliver to every currently registered device.
+  // A member may be signed in on both Android and iOS; selecting one token per
+  // user silently drops one of those devices.
   const { data: tokens } = await supabase
     .from("fcm_tokens")
     .select("token, user_id")
     .in("user_id", finalRecipientIds)
+    .like("device_info", "native:%")
     .order("updated_at", { ascending: false });
 
   if (!tokens?.length) return new Response(JSON.stringify({ skipped: true }));
 
-  // Token deduplication (One per user)
-  const userToToken = new Map();
-  tokens.forEach(t => {
-    if (!userToToken.has(t.user_id)) {
-      userToToken.set(t.user_id, t.token);
-    }
-  });
-
-  const uniqueTokens = Array.from(userToToken.entries()); // [token, userId] pairs for cleanup
-  // Use distinct tags per notification type to prevent overwriting:
-  // - prayer: per-group tag so different groups don't overwrite each other
+  // Token deduplication by token (the same token can be present in retries or
+  // legacy rows, while distinct devices must remain eligible).
+  const seenTokens = new Set<string>();
+  const uniqueTokens = (tokens || [])
+    .filter((row) => {
+      if (!row.token || seenTokens.has(row.token)) return false;
+      seenTokens.add(row.token);
+      return true;
+    })
+    .map((row) => [row.user_id, row.token] as [string, string]);
+  // Use distinct tags per notification record to prevent separate prayers
+  // from overwriting each other while an edit can replace that prayer's alert.
   // - notices: unique per notice id
   const tag = table === 'prayer_entries'
-    ? `prayer-${record.group_id}`
+    ? `prayer-${record.id}`
     : `notice-${record.id}`;
 
   if (dryRun) {
@@ -418,13 +381,16 @@ Deno.serve(async (req: Request) => {
     console.log(`[notify-event] Cleaned up ${expiredTokens.length} expired token(s)`);
   }
 
-  // Cleanup: delete dedup records older than 5 minutes (fire and forget)
+  // Keep keyed revisions permanently so a retried trigger cannot deliver the
+  // same edit again after a short cleanup window. Legacy rows without an event
+  // key may still be trimmed while old deployments drain.
   void (async () => {
     try {
       await supabase.from("notification_dedup")
         .delete()
+        .is("event_key", null)
         .lt("created_at", new Date(Date.now() - 5 * 60 * 1000).toISOString());
-      console.log("[notify-event] Dedup cleanup done");
+      console.log("[notify-event] Legacy dedup cleanup done");
     } catch (_) {
       // Best-effort cleanup only. Do not fail notification delivery.
     }

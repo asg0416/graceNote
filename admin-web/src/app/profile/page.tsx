@@ -109,7 +109,7 @@ export default function ProfilePage() {
     if (isLoading) {
         return (
             <div className="flex h-screen items-center justify-center bg-slate-50 dark:bg-[#0d1221]">
-                <Loader2 className="w-8 h-8 animate-spin text-indigo-500" />
+                <Loader2 className="w-8 h-8 animate-spin text-groo-500" />
             </div>
         );
     }
@@ -127,6 +127,8 @@ export default function ProfilePage() {
                     </button>
                     <div>
                         <h1 className="text-2xl font-black text-slate-900 dark:text-white tracking-tight">내 정보 관리</h1>
+                    <a href="/consent-settings" className="text-sm text-groo-600 underline underline-offset-4">이용 동의 설정</a>
+                    <a href="/account-deletion" className="ml-4 text-sm text-groo-600 underline underline-offset-4">계정 삭제 요청</a>
                         <p className="text-sm text-slate-500 mt-1">프로필 정보 확인 및 계정 설정을 관리합니다.</p>
                     </div>
                 </div>
@@ -135,7 +137,7 @@ export default function ProfilePage() {
                 <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-xl shadow-slate-200/50 dark:shadow-none overflow-hidden border border-slate-100 dark:border-slate-800">
                     <div className="p-8 space-y-8">
                         <div className="flex items-center gap-6">
-                            <div className="w-20 h-20 rounded-2xl bg-gradient-to-br from-indigo-500 to-violet-600 flex items-center justify-center text-white text-3xl font-black shadow-lg shadow-indigo-500/30">
+                            <div className="w-20 h-20 rounded-2xl bg-gradient-to-br from-groo-500 to-groo-600 flex items-center justify-center text-white text-3xl font-black shadow-lg shadow-groo-500/30">
                                 {profile?.full_name?.[0]}
                             </div>
                             <div>
@@ -188,8 +190,8 @@ export default function ProfilePage() {
                 <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-xl shadow-slate-200/50 dark:shadow-none overflow-hidden border border-slate-100 dark:border-slate-800">
                     <div className="p-8 border-b border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/20">
                         <div className="flex items-center gap-3">
-                            <div className="p-2 bg-indigo-50 dark:bg-indigo-500/10 rounded-lg">
-                                <Lock className="w-5 h-5 text-indigo-500" />
+                            <div className="p-2 bg-groo-50 dark:bg-groo-500/10 rounded-lg">
+                                <Lock className="w-5 h-5 text-groo-500" />
                             </div>
                             <h3 className="text-lg font-bold text-slate-900 dark:text-white">비밀번호 변경</h3>
                         </div>
@@ -205,7 +207,7 @@ export default function ProfilePage() {
                                         value={currentPassword}
                                         onChange={(e) => setCurrentPassword(e.target.value)}
                                         placeholder="현재 사용 중인 비밀번호"
-                                        className="w-full px-4 py-3 bg-slate-50 dark:bg-slate-800 border-none rounded-xl focus:ring-2 focus:ring-indigo-500 text-sm font-medium transition-all pr-12"
+                                        className="w-full px-4 py-3 bg-slate-50 dark:bg-slate-800 border-none rounded-xl focus:ring-2 focus:ring-teal-500 text-sm font-medium transition-all pr-12"
                                     />
                                     <button
                                         type="button"
@@ -224,7 +226,7 @@ export default function ProfilePage() {
                                         value={newPassword}
                                         onChange={(e) => setNewPassword(e.target.value)}
                                         placeholder="6자 이상 입력"
-                                        className="w-full px-4 py-3 bg-slate-50 dark:bg-slate-800 border-none rounded-xl focus:ring-2 focus:ring-indigo-500 text-sm font-medium transition-all pr-12"
+                                        className="w-full px-4 py-3 bg-slate-50 dark:bg-slate-800 border-none rounded-xl focus:ring-2 focus:ring-teal-500 text-sm font-medium transition-all pr-12"
                                     />
                                     <button
                                         type="button"
@@ -243,7 +245,7 @@ export default function ProfilePage() {
                                         value={confirmPassword}
                                         onChange={(e) => setConfirmPassword(e.target.value)}
                                         placeholder="한 번 더 입력해주세요"
-                                        className="w-full px-4 py-3 bg-slate-50 dark:bg-slate-800 border-none rounded-xl focus:ring-2 focus:ring-indigo-500 text-sm font-medium transition-all pr-12"
+                                        className="w-full px-4 py-3 bg-slate-50 dark:bg-slate-800 border-none rounded-xl focus:ring-2 focus:ring-teal-500 text-sm font-medium transition-all pr-12"
                                     />
                                     <button
                                         type="button"
@@ -266,10 +268,10 @@ export default function ProfilePage() {
                         )}
 
                         <div className="flex justify-end pt-2">
-                            <button
+                            <button data-groo-variant="neutralSolid"
                                 type="submit"
                                 disabled={isSaving || !currentPassword || !newPassword || !confirmPassword}
-                                className="px-6 py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold text-sm transition-all shadow-lg shadow-indigo-500/20 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+                                className="px-6 py-3 bg-groo-600 hover:bg-groo-700 text-white rounded-xl font-bold text-sm transition-all shadow-lg shadow-groo-500/20 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
                             >
                                 {isSaving ? (
                                     <Loader2 className="w-4 h-4 animate-spin" />

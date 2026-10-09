@@ -1,5 +1,7 @@
 import 'dart:convert';
 import 'dart:async';
+import 'ai_request_exception.dart';
+import 'structured_prayer_memo.dart';
 import 'package:http/http.dart' as http;
 import 'package:grace_note/core/constants/app_constants.dart';
 import 'package:grace_note/core/providers/settings_provider.dart';
@@ -19,9 +21,24 @@ class AIService {
 
   void init() {}
 
+  Future<void> _requireAIConsent() async {
+    final client = Supabase.instance.client;
+    final user = client.auth.currentUser;
+    if (user == null) throw const AIRequestException('로그인이 필요합니다.');
+    final allowed = await client.rpc('has_policy_consent', params: {
+      'p_user_id': user.id,
+      'p_kind': 'ai',
+    });
+    if (allowed != true) {
+      throw const AIRequestException(
+          '더보기의 이용 동의 설정에서 외부 AI 전송에 동의한 후 사용할 수 있습니다. 원문은 직접 저장할 수 있습니다.');
+    }
+  }
+
   Future<List<String>> refinePrayers(List<String> rawPrayers,
       {AISettings? settings}) async {
     if (rawPrayers.isEmpty) return [];
+    await _requireAIConsent();
 
     final indicatorStr = settings?.indicatorType == AIIndicatorType.custom
         ? '각 기도제목 항목(주제)마다 "${settings?.customIndicator ?? '💖'}" 기호를 앞에 붙이고 줄바꿈하세요.'
@@ -75,15 +92,20 @@ ${jsonEncode(rawPrayers)}
 
     for (final modelId in _modelIds) {
       try {
-        final url =
-            'https://generativelanguage.googleapis.com/v1beta/models/$modelId:generateContent?key=${AppConstants.geminiApiKey}';
+        final url = '${AppConstants.supabaseUrl}/functions/v1/ai-generate';
         print('AI 시도 중: $modelId... (JSON 모드)');
 
         final response = await http
             .post(
               Uri.parse(url),
-              headers: {'Content-Type': 'application/json'},
+              headers: {
+                'Content-Type': 'application/json',
+                'apikey': AppConstants.supabaseAnonKey,
+                'Authorization':
+                    'Bearer ${Supabase.instance.client.auth.currentSession?.accessToken ?? ''}',
+              },
               body: jsonEncode({
+                'model': modelId,
                 'contents': [
                   {
                     'parts': [
@@ -152,6 +174,13 @@ ${jsonEncode(rawPrayers)}
       String memoText, List<String> memberNames,
       {String? churchId, String? groupId}) async {
     if (memoText.trim().isEmpty || memberNames.isEmpty) return {};
+    if (memberNames.toSet().length != memberNames.length) {
+      throw const AIRequestException(
+          '같은 이름의 조원이 있어 이름만으로 구분할 수 없습니다. 해당 조원의 기도제목은 직접 입력해 주세요.');
+    }
+    final structured = parseStructuredPrayerMemo(memoText, memberNames);
+    if (structured != null) return structured;
+    await _requireAIConsent();
 
     final prompt = '''
 당신은 소그룹 모임 기도제목 메모를 분석하는 도우미입니다.
@@ -193,15 +222,20 @@ $memoText
       final modelId = _modelIds[index];
       final stopwatch = Stopwatch()..start();
       try {
-        final url =
-            'https://generativelanguage.googleapis.com/v1beta/models/$modelId:generateContent?key=${AppConstants.geminiApiKey}';
+        final url = '${AppConstants.supabaseUrl}/functions/v1/ai-generate';
         print('메모 파싱 AI 시도 중: $modelId...');
 
         final response = await http
             .post(
               Uri.parse(url),
-              headers: {'Content-Type': 'application/json'},
+              headers: {
+                'Content-Type': 'application/json',
+                'apikey': AppConstants.supabaseAnonKey,
+                'Authorization':
+                    'Bearer ${Supabase.instance.client.auth.currentSession?.accessToken ?? ''}',
+              },
               body: jsonEncode({
+                'model': modelId,
                 'contents': [
                   {
                     'parts': [
@@ -223,6 +257,15 @@ $memoText
             .timeout(const Duration(seconds: 25));
 
         if (response.statusCode != 200) {
+          // Configuration, consent and quota failures do not improve by changing models.
+          Object? payload;
+          try {
+            payload = jsonDecode(response.body);
+          } catch (_) {}
+          final code = payload is Map ? payload['error'] : null;
+          final failure =
+              AIRequestException.fromCode(code is String ? code : null);
+          if (failure != null) throw failure;
           final errorMessage = _summarizeProviderError(response.body);
           await _writeMemoDiagnostic(
             requestId: requestId,
@@ -357,6 +400,7 @@ $memoText
           errorType: e.runtimeType.toString(),
           errorMessage: e.toString(),
         );
+        if (e is AIRequestException) rethrow;
         print('메모 파싱 $modelId 에러: $e');
         lastError = e;
       } finally {
@@ -365,7 +409,8 @@ $memoText
     }
 
     print('메모 파싱 모든 시도 실패. 최종 에러: $lastError');
-    return {};
+    throw const AIRequestException(
+        'AI 분석에 실패했습니다. 입력한 메모는 유지됩니다. 잠시 후 다시 시도해 주세요.');
   }
 
   static Map<String, dynamic> _thinkingConfigFor(String modelId) {

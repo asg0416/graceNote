@@ -27,7 +27,7 @@ export function SeasonBadge({
             onClick={isInteractive ? onClick : undefined}
             className={cn(
                 "inline-flex min-h-7 max-w-full items-center gap-1.5 rounded-full border border-slate-200 bg-white/90 px-2.5 py-1 text-left text-xs shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-[transform,box-shadow,background-color,border-color] dark:border-slate-800 dark:bg-slate-950/90",
-                isInteractive && "cursor-pointer hover:-translate-y-px hover:border-indigo-200 hover:bg-indigo-50/40 hover:shadow-[0_6px_18px_rgba(79,70,229,0.10)] active:scale-[0.96] dark:hover:border-indigo-500/30 dark:hover:bg-indigo-500/10",
+                isInteractive && "cursor-pointer hover:-translate-y-px hover:border-groo-200 hover:bg-groo-50/40 hover:shadow-[0_6px_18px_rgba(13,148,136,0.10)] active:scale-[0.96] dark:hover:border-groo-500/30 dark:hover:bg-groo-500/10",
                 !hasSeason && "border-slate-200 bg-slate-50 text-slate-400 shadow-none dark:border-slate-800 dark:bg-slate-900",
                 className
             )}
@@ -35,7 +35,7 @@ export function SeasonBadge({
         >
             <span
                 className={cn(
-                    "h-1.5 w-1.5 shrink-0 rounded-full bg-indigo-500",
+                    "h-1.5 w-1.5 shrink-0 rounded-full bg-groo-500",
                     !hasSeason && "bg-slate-300 dark:bg-slate-600"
                 )}
             />

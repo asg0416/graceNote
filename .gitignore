@@ -5,9 +5,11 @@
 *.swp
 .DS_Store
 .atom/
+.build/
 .buildlog/
 .history
 .svn/
+.swiftpm/
 migrate_working_dir/
 
 # IntelliJ related
@@ -63,6 +65,7 @@ models_list.json
 *.log
 
 # Supabase Temp & Dump Files
+.local-backups/
 supabase/.temp/
 supabase/.branches/
 supabase/*_dump.sql
@@ -75,6 +78,10 @@ supabase/*.sql
 # AI Planning & Context
 ai-plan/
 *.md
+!docs/release/**/*.md
+!docs/release/*.md
+!docs/release/evidence/*.log
+!branding/groo/*.md
 !docs/superpowers/plans/2026-05-03-gracenote-dev-db-drift-log.md
 !docs/superpowers/plans/2026-05-03-gracenote-hard-delete-audit.md
 !docs/superpowers/plans/2026-05-03-gracenote-phase2-prod-rollout-manifest.md
@@ -82,3 +89,7 @@ ai-plan/
 
 # Oh My Claude Code (plugin state/sessions)
 .omc/
+
+# Firebase platform configuration is supplied per environment.
+android/app/src/*/google-services.json
+ios/Runner/GoogleService-Info.plist

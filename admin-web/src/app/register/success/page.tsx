@@ -30,7 +30,7 @@ export default function RegisterSuccessPage() {
                 </button>
 
                 <p className="text-[10px] font-bold text-slate-400 dark:text-slate-600 uppercase tracking-widest">
-                    Grace Note Admin System
+                    Groo Admin
                 </p>
             </div>
         </div>

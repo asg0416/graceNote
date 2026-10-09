@@ -140,15 +140,15 @@ export default function Header() {
                         <img src="/logo-icon.png" alt="Logo" className="w-11 h-11 object-contain filter drop-shadow-[0_2px_4px_rgba(0,0,0,0.08)]" />
                     </div>
                     <div className="flex flex-col">
-                        <span className="text-lg font-black tracking-tight text-slate-900 dark:text-white leading-none">Grace Note</span>
-                        <span className="text-[10px] font-bold text-indigo-500 uppercase tracking-widest mt-1">Admin Service</span>
+                        <span className="text-lg font-black tracking-tight text-slate-900 dark:text-white leading-none">그루</span>
+                        <span className="text-[10px] font-bold text-groo-500 uppercase tracking-widest mt-1">Admin Service</span>
                     </div>
                 </div>
 
                 {/* Mobile Title - Centered */}
                 <div className="lg:hidden absolute left-1/2 -translate-x-1/2 flex flex-col items-center">
-                    <span className="text-base font-black tracking-tight text-slate-900 dark:text-white leading-none">Grace Note</span>
-                    <span className="text-[8px] font-bold text-indigo-500 uppercase tracking-[0.2em] mt-1">Admin</span>
+                    <span className="text-base font-black tracking-tight text-slate-900 dark:text-white leading-none">그루</span>
+                    <span className="text-[8px] font-bold text-groo-500 uppercase tracking-[0.2em] mt-1">Admin</span>
                 </div>
 
                 <div className="flex items-center gap-3 sm:gap-6 ml-auto lg:ml-0">
@@ -168,7 +168,7 @@ export default function Header() {
                                             {profile.is_master ? '시스템 마스터' : '교회 관리자'}
                                         </p>
                                     </div>
-                                    <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-br from-indigo-500 to-indigo-700 flex items-center justify-center text-white font-black shadow-lg shadow-indigo-500/20">
+                                    <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-br from-groo-500 to-groo-700 flex items-center justify-center text-white font-black shadow-lg shadow-groo-500/20">
                                         {profile.full_name?.[0] || 'A'}
                                     </div>
                                     <ChevronDown className={cn("w-4 h-4 text-slate-400 transition-transform", isProfileOpen && "rotate-180")} />
@@ -181,7 +181,7 @@ export default function Header() {
                                             <div className="p-5 border-b border-slate-100 dark:border-slate-800/60 bg-slate-50/50 dark:bg-slate-900/20">
                                                 <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-3">사용자 프로필</p>
                                                 <div className="flex items-center gap-3">
-                                                    <div className="w-12 h-12 rounded-2xl bg-indigo-600 flex items-center justify-center text-white font-black text-xl shadow-lg shadow-indigo-500/10">
+                                                    <div className="w-12 h-12 rounded-2xl bg-groo-600 flex items-center justify-center text-white font-black text-xl shadow-lg shadow-groo-500/10">
                                                         {profile.full_name?.[0]}
                                                     </div>
                                                     <div>
@@ -198,7 +198,7 @@ export default function Header() {
                                                     }}
                                                     className="w-full flex items-center gap-3 px-4 py-3 text-sm font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/60 rounded-xl transition-all group"
                                                 >
-                                                    <Settings className="w-4.5 h-4.5 text-slate-400 group-hover:text-indigo-500 transition-colors" />
+                                                    <Settings className="w-4.5 h-4.5 text-slate-400 group-hover:text-groo-500 transition-colors" />
                                                     내 정보 관리
                                                 </button>
                                                 <button
@@ -220,7 +220,7 @@ export default function Header() {
                                         onClick={() => setIsNotificationOpen(!isNotificationOpen)}
                                         className="relative p-2.5 hover:bg-slate-50 dark:hover:bg-slate-800/40 rounded-xl transition-all border border-transparent hover:border-slate-200 dark:hover:border-slate-800 group"
                                     >
-                                        <Bell className={cn("w-5.5 h-5.5 transition-colors", isNotificationOpen ? "text-indigo-600" : "text-slate-500 group-hover:text-indigo-500")} />
+                                        <Bell className={cn("w-5.5 h-5.5 transition-colors", isNotificationOpen ? "text-groo-600" : "text-slate-500 group-hover:text-groo-500")} />
                                         {unreadInquiries > 0 && (
                                             <span className="absolute top-2.5 right-2.5 w-2 h-2 bg-rose-500 rounded-full border-2 border-white dark:border-[#0d1221]" />
                                         )}
@@ -251,15 +251,15 @@ export default function Header() {
                                                                     }}
                                                                     className="w-full p-4 text-left hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-all flex gap-3 group"
                                                                 >
-                                                                    <div className="w-8 h-8 rounded-lg bg-indigo-50 dark:bg-indigo-500/10 flex items-center justify-center shrink-0">
-                                                                        <User className="w-4 h-4 text-indigo-500" />
+                                                                    <div className="w-8 h-8 rounded-lg bg-groo-50 dark:bg-groo-500/10 flex items-center justify-center shrink-0">
+                                                                        <User className="w-4 h-4 text-groo-500" />
                                                                     </div>
                                                                     <div className="min-w-0 flex-1 space-y-0.5">
                                                                         <div className="flex items-center justify-between">
-                                                                            <p className="text-[10px] font-black text-indigo-600 dark:text-indigo-400 uppercase">{inq.user?.full_name}</p>
+                                                                            <p className="text-[10px] font-black text-groo-600 dark:text-groo-400 uppercase">{inq.user?.full_name}</p>
                                                                             <p className="text-[9px] font-bold text-slate-400">{new Date(inq.updated_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</p>
                                                                         </div>
-                                                                        <p className="text-xs font-black text-slate-900 dark:text-white truncate group-hover:text-indigo-600 transition-colors">{inq.title}</p>
+                                                                        <p className="text-xs font-black text-slate-900 dark:text-white truncate group-hover:text-groo-600 transition-colors">{inq.title}</p>
                                                                         <p className="text-[10px] text-slate-500 truncate">{inq.content}</p>
                                                                     </div>
                                                                 </button>
@@ -272,7 +272,7 @@ export default function Header() {
                                                         setIsNotificationOpen(false);
                                                         router.push('/inquiries');
                                                     }}
-                                                    className="w-full p-4 bg-slate-50 dark:bg-slate-800/40 text-[10px] font-black text-slate-500 hover:text-indigo-600 dark:hover:text-indigo-400 transition-all text-center border-t border-slate-100 dark:border-slate-800 uppercase tracking-widest"
+                                                    className="w-full p-4 bg-slate-50 dark:bg-slate-800/40 text-[10px] font-black text-slate-500 hover:text-groo-600 dark:hover:text-groo-400 transition-all text-center border-t border-slate-100 dark:border-slate-800 uppercase tracking-widest"
                                                 >
                                                     모든 문의 내역 보기
                                                 </button>

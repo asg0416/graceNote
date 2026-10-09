@@ -1,21 +1,27 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:grace_note/core/providers/data_providers.dart';
 import 'package:grace_note/core/theme/app_theme.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:grace_note/core/models/models.dart';
 import 'package:grace_note/core/providers/user_role_provider.dart';
+import 'package:grace_note/core/services/push_notification_service.dart';
+import 'package:grace_note/core/services/prayer_widget_service.dart';
+import 'package:grace_note/core/providers/settings_provider.dart';
 
 class NotificationSettingsScreen extends ConsumerStatefulWidget {
   const NotificationSettingsScreen({super.key});
 
   @override
-  ConsumerState<NotificationSettingsScreen> createState() => _NotificationSettingsScreenState();
+  ConsumerState<NotificationSettingsScreen> createState() =>
+      _NotificationSettingsScreenState();
 }
 
-class _NotificationSettingsScreenState extends ConsumerState<NotificationSettingsScreen> {
+class _NotificationSettingsScreenState
+    extends ConsumerState<NotificationSettingsScreen> {
   // Optimistic update for personal toggles
   final Map<String, bool> _optimistic = {};
+  bool _requestingDevicePermission = false;
 
   // Department schedule settings (admin only)
   Map<String, dynamic>? _deptSettings;
@@ -33,8 +39,7 @@ class _NotificationSettingsScreenState extends ConsumerState<NotificationSetting
       if (user != null) {
         await Supabase.instance.client
             .from('profiles')
-            .update({field: value})
-            .eq('id', user.id);
+            .update({field: value}).eq('id', user.id);
       }
     } catch (e) {
       // Rollback on failure
@@ -53,11 +58,54 @@ class _NotificationSettingsScreenState extends ConsumerState<NotificationSetting
     }
   }
 
+  Future<void> _requestDevicePermission() async {
+    if (_requestingDevicePermission) return;
+    setState(() => _requestingDevicePermission = true);
+    try {
+      final granted =
+          await PushNotificationService().requestPermissionAndSaveToken();
+      if (!mounted) return;
+      ref.invalidate(hasFcmTokenProvider);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(granted
+              ? '기기 알림이 설정되었습니다.'
+              : '기기 알림 권한이 허용되지 않았습니다. 기기 설정에서 알림을 허용해 주세요.'),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _requestingDevicePermission = false);
+    }
+  }
+
+  Future<void> _setPrayerWidgetEnabled(String profileId, bool enabled) async {
+    try {
+      await PrayerWidgetService.instance.setEnabled(profileId, enabled);
+      if (mounted) {
+        setState(() {});
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(enabled
+                ? '홈 화면 위젯을 켰습니다. 공개된 이번 주 기도제목만 표시됩니다.'
+                : '홈 화면 위젯을 끄고 저장된 위젯 내용을 삭제했습니다.'),
+          ),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('홈 화면 위젯 설정을 저장하지 못했습니다: $error')),
+        );
+      }
+    }
+  }
+
   Future<void> _loadDeptSettings(String departmentId) async {
     try {
       final res = await Supabase.instance.client
           .from('departments')
-          .select('leader_reminder_enabled, leader_reminder_days, leader_reminder_time, climbing_alert_enabled, climbing_alert_day, climbing_alert_time')
+          .select(
+              'leader_reminder_enabled, leader_reminder_days, leader_reminder_time, climbing_alert_enabled, climbing_alert_day, climbing_alert_time')
           .eq('id', departmentId)
           .single();
       if (mounted) {
@@ -78,8 +126,7 @@ class _NotificationSettingsScreenState extends ConsumerState<NotificationSetting
     try {
       await Supabase.instance.client
           .from('departments')
-          .update({field: value})
-          .eq('id', _departmentId!);
+          .update({field: value}).eq('id', _departmentId!);
     } catch (e) {
       if (mounted) {
         setState(() => _deptSettings![field] = previous);
@@ -95,6 +142,7 @@ class _NotificationSettingsScreenState extends ConsumerState<NotificationSetting
     final profileAsync = ref.watch(userProfileProvider);
     final activeRole = ref.watch(activeRoleProvider);
     final activeMembership = ref.watch(activeMembershipProvider);
+    final prefs = ref.watch(sharedPreferencesProvider);
 
     return Scaffold(
       backgroundColor: Colors.white,
@@ -112,23 +160,33 @@ class _NotificationSettingsScreenState extends ConsumerState<NotificationSetting
         centerTitle: true,
         backgroundColor: Colors.white,
         elevation: 0,
-        shape: const Border(bottom: BorderSide(color: AppTheme.border, width: 1)),
+        shape:
+            const Border(bottom: BorderSide(color: AppTheme.border, width: 1)),
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new, color: AppTheme.textMain, size: 20),
+          icon: const Icon(Icons.arrow_back_ios_new,
+              color: AppTheme.textMain, size: 20),
           onPressed: () => Navigator.pop(context),
         ),
       ),
       body: profileAsync.when(
         skipError: true, // [FIX] 일시적 Realtime 에러 시 에러 화면 전환 방지 (다른 화면과 동일 처리)
         data: (profile) {
-          if (profile == null) return const Center(child: Text('프로필을 불러올 수 없습니다.'));
+          if (profile == null)
+            return const Center(child: Text('프로필을 불러올 수 없습니다.'));
+
+          final widgetEnabled = PrayerWidgetService.isSupported &&
+              (prefs.getBool(PrayerWidgetService.enabledKey(profile.id)) ??
+                  false);
 
           // [FIX] Use activeRole and activeMembership for context-aware UI
           final isAdmin = activeRole == AppRole.admin;
-          final targetDepartmentId = activeMembership?.departmentId ?? profile.departmentId;
+          final targetDepartmentId =
+              activeMembership?.departmentId ?? profile.departmentId;
 
           // Load dept settings once for admin, or if department changes
-          if (isAdmin && targetDepartmentId != null && _departmentId != targetDepartmentId) {
+          if (isAdmin &&
+              targetDepartmentId != null &&
+              _departmentId != targetDepartmentId) {
             _departmentId = targetDepartmentId;
             _deptLoading = true;
             Future.microtask(() => _loadDeptSettings(targetDepartmentId));
@@ -140,6 +198,83 @@ class _NotificationSettingsScreenState extends ConsumerState<NotificationSetting
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                if (!kIsWeb) ...[
+                  _buildDevicePermissionCard(),
+                  const SizedBox(height: 28),
+                ],
+                _buildSectionHeader(
+                  '홈 화면 위젯',
+                  PrayerWidgetService.isSupported
+                      ? '우리 조의 공개된 기도제목을 홈 화면에서 보고, 오늘 기도한 날을 표시해요.'
+                      : '홈 화면 위젯은 Android와 iOS 앱에서만 사용할 수 있습니다.',
+                ),
+                _buildSelectionContainer(
+                  child: _buildSwitchTile(
+                    title: '이번 주 기도 위젯',
+                    subtitle: '계정 전환·로그아웃·탈퇴 시 저장된 위젯 내용은 삭제됩니다.',
+                    value: widgetEnabled,
+                    onChanged: PrayerWidgetService.isSupported
+                        ? (value) => _setPrayerWidgetEnabled(profile.id, value)
+                        : null,
+                  ),
+                ),
+                if (widgetEnabled) ...[
+                  const SizedBox(height: 16),
+                  const Text('기도제목 표시 방식',
+                      style: TextStyle(fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    children: ['single', 'all']
+                        .map((mode) => ChoiceChip(
+                              label:
+                                  Text(mode == 'single' ? '한 명씩 보기' : '전체 보기'),
+                              selected:
+                                  PrayerWidgetService.displayMode(prefs) ==
+                                      mode,
+                              onSelected: (_) async {
+                                await PrayerWidgetService.instance
+                                    .setDisplayMode(mode);
+                                if (mounted) setState(() {});
+                              },
+                            ))
+                        .toList(),
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                      '전체 보기는 Android에서 목록을 스크롤하고, iOS에서는 다음 페이지 버튼으로 넘겨요.',
+                      style: TextStyle(fontSize: 12, color: AppTheme.textSub)),
+                  if (PrayerWidgetService.displayMode(prefs) == 'single') ...[
+                    const SizedBox(height: 16),
+                    const Text('조원 자동 전환',
+                        style: TextStyle(fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      children:
+                          PrayerWidgetService.rotationOptions.map((minutes) {
+                        return ChoiceChip(
+                          label: Text(
+                              minutes == 30 ? '30분' : '${minutes ~/ 60}시간'),
+                          selected:
+                              PrayerWidgetService.rotationMinutes(prefs) ==
+                                  minutes,
+                          onSelected: (_) async {
+                            await PrayerWidgetService.instance
+                                .setRotationMinutes(minutes);
+                            if (mounted) setState(() {});
+                          },
+                        );
+                      }).toList(),
+                    ),
+                    const SizedBox(height: 8),
+                    const Text(
+                        '절전 상태에서는 자동 전환이 늦어질 수 있어요. 넘기기는 인터넷 없이 바로 동작합니다.',
+                        style:
+                            TextStyle(fontSize: 12, color: AppTheme.textSub)),
+                  ],
+                ],
+                const SizedBox(height: 40),
                 // Section 1: Personal notification toggles
                 _buildSectionHeader(
                   '알림 수신 설정',
@@ -151,23 +286,29 @@ class _NotificationSettingsScreenState extends ConsumerState<NotificationSetting
                       _buildSwitchTile(
                         title: '기도제목 알림',
                         subtitle: '조원들의 새로운 기도제목 등록 시 알림',
-                        value: _getValue('push_prayer_enabled', profile.pushPrayerEnabled),
-                        onChanged: (val) => _updatePreference('push_prayer_enabled', val),
+                        value: _getValue(
+                            'push_prayer_enabled', profile.pushPrayerEnabled),
+                        onChanged: (val) =>
+                            _updatePreference('push_prayer_enabled', val),
                       ),
                       _buildInnerDivider(),
                       _buildSwitchTile(
                         title: '공지사항 알림',
                         subtitle: '교회 및 부서 공지사항 등록 시 알림',
-                        value: _getValue('push_notice_enabled', profile.pushNoticeEnabled),
-                        onChanged: (val) => _updatePreference('push_notice_enabled', val),
+                        value: _getValue(
+                            'push_notice_enabled', profile.pushNoticeEnabled),
+                        onChanged: (val) =>
+                            _updatePreference('push_notice_enabled', val),
                       ),
                       if (!isAdmin) ...[
                         _buildInnerDivider(),
                         _buildSwitchTile(
                           title: '활동 리마인더',
                           subtitle: '출석체크 및 기도제목 미제출 시 리마인더',
-                          value: _getValue('push_reminder_enabled', profile.pushReminderEnabled),
-                          onChanged: (val) => _updatePreference('push_reminder_enabled', val),
+                          value: _getValue('push_reminder_enabled',
+                              profile.pushReminderEnabled),
+                          onChanged: (val) =>
+                              _updatePreference('push_reminder_enabled', val),
                         ),
                       ],
                     ],
@@ -186,7 +327,8 @@ class _NotificationSettingsScreenState extends ConsumerState<NotificationSetting
                       padding: EdgeInsets.symmetric(vertical: 24),
                       child: Center(
                         child: CircularProgressIndicator(
-                          valueColor: AlwaysStoppedAnimation<Color>(AppTheme.primaryViolet),
+                          valueColor: AlwaysStoppedAnimation<Color>(
+                              AppTheme.primaryViolet),
                           strokeWidth: 3,
                         ),
                       ),
@@ -196,11 +338,15 @@ class _NotificationSettingsScreenState extends ConsumerState<NotificationSetting
                     _buildScheduleCard(
                       title: '조장 리마인더 (미제출자)',
                       subtitle: '출석/기도 미등록 조의 조장에게 리마인더 발송',
-                      enabled: _deptSettings!['leader_reminder_enabled'] ?? false,
-                      onToggle: (val) => _updateDeptSetting('leader_reminder_enabled', val),
-                      days: List<int>.from(_deptSettings!['leader_reminder_days'] ?? []),
+                      enabled:
+                          _deptSettings!['leader_reminder_enabled'] ?? false,
+                      onToggle: (val) =>
+                          _updateDeptSetting('leader_reminder_enabled', val),
+                      days: List<int>.from(
+                          _deptSettings!['leader_reminder_days'] ?? []),
                       multiSelectDays: true,
-                      onDaysChanged: (days) => _updateDeptSetting('leader_reminder_days', days),
+                      onDaysChanged: (days) =>
+                          _updateDeptSetting('leader_reminder_days', days),
                       time: _parseTime(_deptSettings!['leader_reminder_time']),
                       onTimeChanged: (time) => _updateDeptSetting(
                         'leader_reminder_time',
@@ -212,12 +358,15 @@ class _NotificationSettingsScreenState extends ConsumerState<NotificationSetting
                     _buildScheduleCard(
                       title: '새가족 등반 알림',
                       subtitle: '등반 예정자가 있는 경우 관리자 및 새가족조 조장에게 자동 알림',
-                      enabled: _deptSettings!['climbing_alert_enabled'] ?? false,
-                      onToggle: (val) => _updateDeptSetting('climbing_alert_enabled', val),
+                      enabled:
+                          _deptSettings!['climbing_alert_enabled'] ?? false,
+                      onToggle: (val) =>
+                          _updateDeptSetting('climbing_alert_enabled', val),
                       days: [_deptSettings!['climbing_alert_day'] ?? 5],
                       multiSelectDays: false,
                       onDaysChanged: (days) {
-                        if (days.isNotEmpty) _updateDeptSetting('climbing_alert_day', days.last);
+                        if (days.isNotEmpty)
+                          _updateDeptSetting('climbing_alert_day', days.last);
                       },
                       time: _parseTime(_deptSettings!['climbing_alert_time']),
                       onTimeChanged: (time) => _updateDeptSetting(
@@ -386,10 +535,14 @@ class _NotificationSettingsScreenState extends ConsumerState<NotificationSetting
               child: Container(
                 height: 38,
                 decoration: BoxDecoration(
-                  color: isSelected ? AppTheme.primaryViolet : const Color(0xFFF8FAFC),
+                  color: isSelected
+                      ? AppTheme.primaryViolet
+                      : const Color(0xFFF8FAFC),
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(
-                    color: isSelected ? AppTheme.primaryViolet : const Color(0xFFE2E8F0),
+                    color: isSelected
+                        ? AppTheme.primaryViolet
+                        : const Color(0xFFE2E8F0),
                     width: 1,
                   ),
                 ),
@@ -423,7 +576,8 @@ class _NotificationSettingsScreenState extends ConsumerState<NotificationSetting
           builder: (context, child) {
             return Theme(
               data: Theme.of(context).copyWith(
-                colorScheme: const ColorScheme.light(primary: AppTheme.primaryViolet),
+                colorScheme:
+                    const ColorScheme.light(primary: AppTheme.primaryViolet),
               ),
               child: child!,
             );
@@ -440,7 +594,8 @@ class _NotificationSettingsScreenState extends ConsumerState<NotificationSetting
         ),
         child: Row(
           children: [
-            Icon(Icons.access_time_rounded, size: 18, color: AppTheme.textSub.withOpacity(0.5)),
+            Icon(Icons.access_time_rounded,
+                size: 18, color: AppTheme.textSub.withOpacity(0.5)),
             const SizedBox(width: 10),
             Text(
               '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}',
@@ -500,14 +655,19 @@ class _NotificationSettingsScreenState extends ConsumerState<NotificationSetting
   }
 
   Widget _buildInnerDivider() {
-    return const Divider(height: 1, thickness: 1, color: Color(0xFFF1F5F9), indent: 16, endIndent: 16);
+    return const Divider(
+        height: 1,
+        thickness: 1,
+        color: Color(0xFFF1F5F9),
+        indent: 16,
+        endIndent: 16);
   }
 
   Widget _buildSwitchTile({
     required String title,
     required String subtitle,
     required bool value,
-    required ValueChanged<bool> onChanged,
+    required ValueChanged<bool>? onChanged,
   }) {
     return SwitchListTile(
       value: value,
@@ -545,7 +705,8 @@ class _NotificationSettingsScreenState extends ConsumerState<NotificationSetting
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(Icons.info_outline_rounded, color: AppTheme.primaryViolet, size: 20),
+          const Icon(Icons.info_outline_rounded,
+              color: AppTheme.primaryViolet, size: 20),
           const SizedBox(width: 12),
           Expanded(
             child: Text(
@@ -558,6 +719,62 @@ class _NotificationSettingsScreenState extends ConsumerState<NotificationSetting
                 fontFamily: 'Pretendard',
               ),
             ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDevicePermissionCard() {
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: AppTheme.accentViolet,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppTheme.primaryViolet.withOpacity(0.12)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          const Icon(Icons.notifications_active_outlined,
+              color: AppTheme.primaryViolet, size: 22),
+          const SizedBox(width: 12),
+          const Expanded(
+            child: Text(
+              '기도·공지 알림을 받으려면 기기 권한을 허용해 주세요.',
+              style: TextStyle(
+                fontSize: 13,
+                color: AppTheme.textMain,
+                fontWeight: FontWeight.w600,
+                height: 1.4,
+                fontFamily: 'Pretendard',
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          FilledButton(
+            onPressed:
+                _requestingDevicePermission ? null : _requestDevicePermission,
+            style: FilledButton.styleFrom(
+              backgroundColor: AppTheme.primaryViolet,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+              textStyle: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                fontFamily: 'Pretendard',
+              ),
+            ),
+            child: _requestingDevicePermission
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : const Text('권한 허용'),
           ),
         ],
       ),

@@ -3,6 +3,7 @@
 import { usePathname } from 'next/navigation';
 import Sidebar from '@/components/Sidebar';
 import Header from '@/components/Header';
+import PolicyConsentGate from '@/components/PolicyConsentGate';
 
 export default function SidebarWrapper({ children }: { children: React.ReactNode }) {
     const pathname = usePathname();
@@ -13,15 +14,19 @@ export default function SidebarWrapper({ children }: { children: React.ReactNode
         '/upgrade',
         '/update-password',
         '/dev-tools',
+        '/legal',
+        '/consent-settings',
+        '/account-deletion',
     ];
     const isAuthPage = authPagePrefixes.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
 
     if (isAuthPage) {
+        if (pathname === '/upgrade') return <PolicyConsentGate>{children}</PolicyConsentGate>;
         return <main className="min-h-screen w-full bg-slate-50 dark:bg-[#0a0f1d] transition-colors duration-300">{children}</main>;
     }
 
     return (
-        <div className="flex min-h-screen">
+        <PolicyConsentGate><div className="flex min-h-screen">
             <Sidebar />
             <div className="flex-1 flex flex-col min-h-screen min-w-0 max-w-full">
                 <Header />
@@ -31,6 +36,6 @@ export default function SidebarWrapper({ children }: { children: React.ReactNode
                     </div>
                 </main>
             </div>
-        </div>
+        </div></PolicyConsentGate>
     );
 }

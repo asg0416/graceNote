@@ -75,7 +75,7 @@ export const DraggableCard: React.FC<DraggableCardProps> = ({ id, members, isSel
             className={cn(
                 "flex flex-col gap-2 relative",
                 readOnly ? "touch-auto cursor-default" : "touch-none",
-                isGhost && "border-2 border-dashed border-indigo-500/20 bg-indigo-500/5 dark:bg-indigo-400/5 rounded-2xl",
+                isGhost && "border-2 border-dashed border-groo-500/20 bg-groo-500/5 dark:bg-groo-400/5 rounded-2xl",
                 isHidden && "invisible"
             )}
         >
@@ -108,7 +108,7 @@ export const DraggableCard: React.FC<DraggableCardProps> = ({ id, members, isSel
             {/* Soft Ghost Background */}
             {isGhost && (
                 <div className="absolute inset-0 flex items-center justify-center animate-pulse duration-[3000ms]">
-                    <div className="w-[calc(100%-16px)] h-[calc(100%-16px)] bg-indigo-500/[0.03] rounded-[24px]" />
+                    <div className="w-[calc(100%-16px)] h-[calc(100%-16px)] bg-groo-500/[0.03] rounded-[24px]" />
                 </div>
             )}
         </div>

@@ -262,6 +262,7 @@ export default function UpgradePage() {
                 body: {
                     phone: sanitizedPhone,
                     code: verificationCode.trim(),
+                    purpose: 'admin_upgrade',
                     ...(fullName.trim() ? { fullName: fullName.trim() } : {}),
                 },
             });
@@ -356,7 +357,7 @@ export default function UpgradePage() {
     if (pageLoading) {
         return (
             <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-[#0a0f1d]">
-                <Loader2 className="w-8 h-8 animate-spin text-indigo-600" />
+                <Loader2 className="w-8 h-8 animate-spin text-groo-600" />
             </div>
         );
     }
@@ -365,7 +366,7 @@ export default function UpgradePage() {
         return (
             <div className="min-h-screen flex items-center justify-center p-6 bg-slate-50 dark:bg-[#0a0f1d]">
                 <div className="w-full max-w-md text-center space-y-8 bg-white dark:bg-[#111827]/60 backdrop-blur-2xl p-10 rounded-3xl border border-white dark:border-slate-800/80 shadow-2xl">
-                    <div className="inline-flex items-center justify-center w-20 h-20 bg-indigo-500 rounded-2xl shadow-2xl shadow-indigo-500/20 mb-4">
+                    <div className="inline-flex items-center justify-center w-20 h-20 bg-groo-500 rounded-2xl shadow-2xl shadow-groo-500/20 mb-4">
                         <User className="w-10 h-10 text-white" />
                     </div>
                     <h2 className="text-3xl font-black text-slate-900 dark:text-white tracking-tighter">신청 완료!</h2>
@@ -388,8 +389,8 @@ export default function UpgradePage() {
     return (
         <div className="min-h-screen flex flex-col lg:flex-row bg-slate-50 dark:bg-[#0a0f1d] transition-colors duration-500 overflow-hidden">
             {/* Left Side: Branding (Hidden on mobile) */}
-            <div className="hidden lg:flex lg:w-1/2 relative bg-indigo-600 items-center justify-center p-20 overflow-hidden">
-                <div className="absolute inset-0 bg-gradient-to-br from-indigo-600 via-indigo-700 to-purple-800" />
+            <div className="hidden lg:flex lg:w-1/2 relative bg-groo-600 items-center justify-center p-20 overflow-hidden">
+                <div className="absolute inset-0 bg-gradient-to-br from-groo-600 via-groo-700 to-groo-800" />
                 <div className="relative z-10 max-w-lg space-y-8">
                     <div className="w-24 h-24 bg-white/20 backdrop-blur-xl rounded-2xl flex items-center justify-center shadow-2xl border border-white/30">
                         <Church className="w-12 h-12 text-white" />
@@ -398,7 +399,7 @@ export default function UpgradePage() {
                         <h2 className="text-4xl font-black text-white leading-tight tracking-tighter uppercase">
                             관리자 권한 신청
                         </h2>
-                        <p className="text-indigo-100/70 text-lg font-medium leading-relaxed">
+                        <p className="text-groo-100/70 text-lg font-medium leading-relaxed">
                             기존 앱 계정을 사용하여 관리자 권한을 신청합니다.
                         </p>
                     </div>
@@ -410,7 +411,7 @@ export default function UpgradePage() {
                 <div className="absolute top-8 right-8 flex items-center gap-4 z-20">
                     <button
                         onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-                        className="w-12 h-12 bg-white dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 rounded-2xl flex items-center justify-center text-slate-500 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-white transition-all shadow-lg dark:shadow-none"
+                        className="w-12 h-12 bg-white dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 rounded-2xl flex items-center justify-center text-slate-500 dark:text-slate-400 hover:text-groo-600 dark:hover:text-white transition-all shadow-lg dark:shadow-none"
                     >
                         {theme === 'dark' ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
                     </button>
@@ -426,13 +427,13 @@ export default function UpgradePage() {
                     <div className="space-y-2">
                         <h1 className="text-4xl font-black text-slate-900 dark:text-white tracking-tighter">관리자 신청</h1>
                         <p className="text-slate-500 dark:text-slate-500 font-bold text-sm tracking-tight text-balance">
-                            <span className="text-indigo-600 dark:text-indigo-400">{currentAccountLabel}</span>으로 관리자 가입을 진행합니다.<br />관리자 권한을 위해 아래 정보를 확인해 주세요.
+                            <span className="text-groo-600 dark:text-groo-400">{currentAccountLabel}</span>으로 관리자 가입을 진행합니다.<br />관리자 권한을 위해 아래 정보를 확인해 주세요.
                         </p>
                     </div>
 
-                    <div className="bg-indigo-600/5 dark:bg-indigo-500/5 border border-indigo-600/10 dark:border-indigo-500/10 p-6 rounded-2xl space-y-3 relative overflow-hidden group">
-                        <div className="absolute -right-4 -top-4 w-24 h-24 bg-indigo-600/5 rounded-full blur-2xl transition-all group-hover:scale-150" />
-                        <div className="flex items-center gap-3 text-indigo-600 dark:text-indigo-400">
+                    <div className="bg-groo-600/5 dark:bg-groo-500/5 border border-groo-600/10 dark:border-groo-500/10 p-6 rounded-2xl space-y-3 relative overflow-hidden group">
+                        <div className="absolute -right-4 -top-4 w-24 h-24 bg-groo-600/5 rounded-full blur-2xl transition-all group-hover:scale-150" />
+                        <div className="flex items-center gap-3 text-groo-600 dark:text-groo-400">
                             <ShieldCheck className="w-5 h-5" />
                             <span className="text-xs font-black uppercase tracking-widest">휴대폰 본인 확인</span>
                         </div>
@@ -479,13 +480,13 @@ export default function UpgradePage() {
                                 <div className="space-y-2">
                                     <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-[0.2em] ml-1">관리자 성함</label>
                                     <div className="relative group">
-                                        <User className="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 dark:text-slate-600 group-focus-within:text-indigo-600 dark:group-focus-within:text-indigo-400 transition-colors" />
+                                        <User className="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 dark:text-slate-600 group-focus-within:text-teal-600 dark:group-focus-within:text-teal-400 transition-colors" />
                                         <input
                                             type="text"
                                             required
                                             value={fullName}
                                             onChange={(e) => setFullName(e.target.value)}
-                                            className="w-full pl-14 pr-6 py-4 bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800/60 rounded-2xl focus:outline-none focus:border-indigo-500/50 text-slate-900 dark:text-white font-bold placeholder:text-slate-300 dark:placeholder:text-slate-700 transition-all text-sm"
+                                            className="w-full pl-14 pr-6 py-4 bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800/60 rounded-2xl focus:outline-none focus:border-teal-500/50 text-slate-900 dark:text-white font-bold placeholder:text-slate-300 dark:placeholder:text-slate-700 transition-all text-sm"
                                             placeholder="홍길동"
                                         />
                                     </div>
@@ -495,13 +496,13 @@ export default function UpgradePage() {
                                     <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-[0.2em] ml-1">휴대폰 번호</label>
                                     <div className="flex gap-2">
                                         <div className="relative group flex-1">
-                                            <Lock className="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 dark:text-slate-600 group-focus-within:text-indigo-600 dark:group-focus-within:text-indigo-400 transition-colors" />
+                                            <Lock className="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 dark:text-slate-600 group-focus-within:text-teal-600 dark:group-focus-within:text-teal-400 transition-colors" />
                                             <input
                                                 type="tel"
                                                 required
                                                 value={phone}
                                                 onChange={(e) => setPhone(e.target.value.replace(/[^0-9]/g, ''))}
-                                                className="w-full pl-14 pr-6 py-4 bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800/60 rounded-2xl focus:outline-none focus:border-indigo-500/50 text-slate-900 dark:text-white font-bold placeholder:text-slate-300 dark:placeholder:text-slate-700 transition-all text-sm"
+                                                className="w-full pl-14 pr-6 py-4 bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800/60 rounded-2xl focus:outline-none focus:border-teal-500/50 text-slate-900 dark:text-white font-bold placeholder:text-slate-300 dark:placeholder:text-slate-700 transition-all text-sm"
                                                 placeholder="01012345678"
                                             />
                                         </div>
@@ -521,14 +522,14 @@ export default function UpgradePage() {
                                                 inputMode="numeric"
                                                 value={verificationCode}
                                                 onChange={(e) => setVerificationCode(e.target.value.replace(/[^0-9]/g, '').slice(0, 6))}
-                                                className="flex-1 px-5 py-4 bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800/60 rounded-2xl focus:outline-none focus:border-indigo-500/50 text-slate-900 dark:text-white font-bold placeholder:text-slate-300 dark:placeholder:text-slate-700 transition-all text-sm"
+                                                className="flex-1 px-5 py-4 bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800/60 rounded-2xl focus:outline-none focus:border-teal-500/50 text-slate-900 dark:text-white font-bold placeholder:text-slate-300 dark:placeholder:text-slate-700 transition-all text-sm"
                                                 placeholder="인증번호 6자리"
                                             />
-                                            <button
+                                            <button data-groo-variant="neutralSolid"
                                                 type="button"
                                                 onClick={handleVerifySms}
                                                 disabled={verifyingCode || verificationCode.length < 4}
-                                                className="min-w-[112px] px-4 rounded-2xl bg-indigo-600 text-white text-xs font-black disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center"
+                                                className="min-w-[112px] px-4 rounded-2xl bg-groo-600 text-white text-xs font-black disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center"
                                             >
                                                 {verifyingCode ? <Loader2 className="w-4 h-4 animate-spin" /> : '확인'}
                                             </button>
@@ -545,13 +546,13 @@ export default function UpgradePage() {
                                 <div className="space-y-2">
                                     <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-[0.2em] ml-1">관리 대상 교회</label>
                                     <div className="relative group">
-                                        <Church className="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 dark:text-slate-600 group-focus-within:text-indigo-600 dark:group-focus-within:text-indigo-400 transition-colors pointer-events-none" />
+                                        <Church className="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 dark:text-slate-600 group-focus-within:text-teal-600 dark:group-focus-within:text-teal-400 transition-colors pointer-events-none" />
                                         <select
                                             required
                                             value={selectedChurchId}
                                             onChange={(e) => setSelectedChurchId(e.target.value)}
                                             disabled={fetchingChurches}
-                                            className="w-full pl-14 pr-10 py-4 bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800/60 rounded-2xl focus:outline-none focus:border-indigo-500/50 text-slate-900 dark:text-white font-bold appearance-none transition-all text-sm"
+                                            className="w-full pl-14 pr-10 py-4 bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800/60 rounded-2xl focus:outline-none focus:border-teal-500/50 text-slate-900 dark:text-white font-bold appearance-none transition-all text-sm"
                                         >
                                             <option value="" disabled>{fetchingChurches ? '로딩 중...' : '소속 교회를 선택해 주세요'}</option>
                                             {churches.map((church) => (
@@ -559,7 +560,7 @@ export default function UpgradePage() {
                                             ))}
                                         </select>
                                         <div className="absolute right-5 top-1/2 -translate-y-1/2 pointer-events-none border-l pl-3 border-slate-200 dark:border-slate-700 flex items-center justify-center">
-                                            <div className="w-1.5 h-1.5 rounded-full bg-slate-400 group-hover:bg-indigo-500" />
+                                            <div className="w-1.5 h-1.5 rounded-full bg-slate-400 group-hover:bg-groo-500" />
                                         </div>
                                     </div>
                                 </div>
@@ -567,13 +568,13 @@ export default function UpgradePage() {
                                 <div className="space-y-2">
                                     <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-[0.2em] ml-1">관리 대상 부서</label>
                                     <div className="relative group">
-                                        <ShieldCheck className="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 dark:text-slate-600 group-focus-within:text-indigo-600 dark:group-focus-within:text-indigo-400 transition-colors pointer-events-none" />
+                                        <ShieldCheck className="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 dark:text-slate-600 group-focus-within:text-teal-600 dark:group-focus-within:text-teal-400 transition-colors pointer-events-none" />
                                         <select
                                             required
                                             value={selectedDepartmentId}
                                             onChange={(e) => setSelectedDepartmentId(e.target.value)}
                                             disabled={!selectedChurchId || fetchingDepartments}
-                                            className="w-full pl-14 pr-10 py-4 bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800/60 rounded-2xl focus:outline-none focus:border-indigo-500/50 text-slate-900 dark:text-white font-bold appearance-none transition-all text-sm disabled:opacity-50"
+                                            className="w-full pl-14 pr-10 py-4 bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800/60 rounded-2xl focus:outline-none focus:border-teal-500/50 text-slate-900 dark:text-white font-bold appearance-none transition-all text-sm disabled:opacity-50"
                                         >
                                             <option value="" disabled>{!selectedChurchId ? '교회를 먼저 선택해 주세요' : fetchingDepartments ? '로딩 중...' : '관리할 부서를 선택해 주세요'}</option>
                                             {departments.map((dept) => (
@@ -581,16 +582,16 @@ export default function UpgradePage() {
                                             ))}
                                         </select>
                                         <div className="absolute right-5 top-1/2 -translate-y-1/2 pointer-events-none border-l pl-3 border-slate-200 dark:border-slate-700 flex items-center justify-center">
-                                            <div className="w-1.5 h-1.5 rounded-full bg-slate-400 group-hover:bg-indigo-500" />
+                                            <div className="w-1.5 h-1.5 rounded-full bg-slate-400 group-hover:bg-groo-500" />
                                         </div>
                                     </div>
                                 </div>
                             </div>
 
-                            <button
+                            <button data-groo-variant="neutralSolid"
                                 type="submit"
                                 disabled={loading || verifiedPhone !== normalizePhone(phone)}
-                                className="w-full bg-indigo-600 hover:bg-indigo-500 text-white py-5 rounded-2xl font-black text-sm flex items-center justify-center gap-3 transition-all shadow-xl shadow-indigo-600/20 active:scale-95 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-400 dark:disabled:text-slate-600"
+                                className="w-full bg-groo-600 hover:bg-groo-500 text-white py-5 rounded-2xl font-black text-sm flex items-center justify-center gap-3 transition-all shadow-xl shadow-groo-600/20 active:scale-95 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-400 dark:disabled:text-slate-600"
                             >
                                 {loading ? (
                                     <Loader2 className="w-5 h-5 animate-spin" />

@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
+import { dialog } from '@/components/DialogProvider';
 
 function cn(...inputs: ClassValue[]) {
     return twMerge(clsx(inputs));
@@ -77,7 +78,7 @@ function MultiSelectDropdown({
                     disabled
                         ? "bg-slate-100 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 cursor-default opacity-70"
                         : open
-                            ? "bg-white dark:bg-slate-900/60 border-indigo-400 ring-2 ring-indigo-500/10"
+                            ? "bg-white dark:bg-slate-900/60 border-groo-400 ring-2 ring-groo-500/10"
                             : "bg-white dark:bg-slate-900/40 border-slate-200 dark:border-slate-800 hover:border-slate-300"
                 )}
             >
@@ -87,7 +88,7 @@ function MultiSelectDropdown({
                         <span className="text-slate-400 text-sm">{placeholder}</span>
                     ) : (
                         selectedLabels.map(opt => (
-                            <span key={opt.id} className="inline-flex items-center gap-1 px-2 py-0.5 bg-indigo-50 dark:bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 text-xs font-bold rounded-md border border-indigo-100 dark:border-indigo-500/20">
+                            <span key={opt.id} className="inline-flex items-center gap-1 px-2 py-0.5 bg-groo-50 dark:bg-groo-500/10 text-groo-700 dark:text-groo-300 text-xs font-bold rounded-md border border-groo-100 dark:border-groo-500/20">
                                 {opt.label}
                                 {!disabled && (
                                     <X className="w-3 h-3 cursor-pointer hover:text-rose-500 transition-colors" onClick={(e) => removeTag(opt.id, e)} />
@@ -113,13 +114,13 @@ function MultiSelectDropdown({
                                     className={cn(
                                         "px-4 py-2.5 flex items-center gap-3 cursor-pointer transition-colors text-sm font-bold",
                                         isSelected
-                                            ? "bg-indigo-50 dark:bg-indigo-500/10 text-indigo-700 dark:text-indigo-300"
+                                            ? "bg-groo-50 dark:bg-groo-500/10 text-groo-700 dark:text-groo-300"
                                             : "text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
                                     )}
                                 >
                                     <div className={cn(
                                         "w-4 h-4 rounded border-2 flex items-center justify-center shrink-0 transition-all",
-                                        isSelected ? "bg-indigo-600 border-indigo-600" : "border-slate-300 dark:border-slate-600"
+                                        isSelected ? "bg-groo-600 border-groo-600" : "border-slate-300 dark:border-slate-600"
                                     )}>
                                         {isSelected && <Check className="w-3 h-3 text-white" />}
                                     </div>
@@ -261,7 +262,7 @@ export default function NoticeForm({ noticeId }: NoticeFormProps) {
             router.push('/notices');
         } catch (err) {
             console.error('Submit Error:', err);
-            alert('저장에 실패했습니다.');
+            await dialog.alert('저장에 실패했습니다.');
         } finally {
             setIsSubmitting(false);
         }
@@ -277,7 +278,7 @@ export default function NoticeForm({ noticeId }: NoticeFormProps) {
     if (loading) {
         return (
             <div className="h-[80vh] flex flex-col items-center justify-center gap-4">
-                <Loader2 className="w-10 h-10 text-indigo-600 animate-spin" />
+                <Loader2 className="w-10 h-10 text-groo-600 animate-spin" />
                 <p className="text-slate-400 font-bold text-xs uppercase tracking-widest">
                     {isEditing ? '공지사항 로딩 중...' : '준비 중...'}
                 </p>
@@ -291,7 +292,7 @@ export default function NoticeForm({ noticeId }: NoticeFormProps) {
             <header className="flex items-center gap-4 mb-8 px-2">
                 <button
                     onClick={() => router.push('/notices')}
-                    className="p-2 rounded-xl text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-500/10 transition-all"
+                    className="p-2 rounded-xl text-slate-400 hover:text-groo-600 hover:bg-groo-50 dark:hover:bg-groo-500/10 transition-all"
                 >
                     <ArrowLeft className="w-5 h-5" />
                 </button>
@@ -301,10 +302,10 @@ export default function NoticeForm({ noticeId }: NoticeFormProps) {
                     </h1>
                     <p className="text-xs font-bold text-slate-400 mt-0.5">대상과 내용을 설정하여 공지사항을 발행합니다.</p>
                 </div>
-                <button
+                <button data-groo-variant="neutralSolid"
                     onClick={handleSubmit as any}
                     disabled={isSubmitting || !canSubmit}
-                    className="px-6 py-2.5 bg-indigo-600 text-white rounded-xl font-black text-sm hover:bg-indigo-700 transition-all flex items-center gap-2 shadow-lg shadow-indigo-500/20 disabled:opacity-40 disabled:cursor-not-allowed"
+                    className="px-6 py-2.5 bg-groo-600 text-white rounded-xl font-black text-sm hover:bg-groo-700 transition-all flex items-center gap-2 shadow-lg shadow-groo-500/20 disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                     {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Megaphone className="w-4 h-4" />}
                     {isEditing ? '수정 완료' : '발행하기'}
@@ -323,7 +324,7 @@ export default function NoticeForm({ noticeId }: NoticeFormProps) {
                                 value={title}
                                 onChange={(e) => setTitle(e.target.value)}
                                 placeholder="공지사항 제목을 입력하세요"
-                                className="w-full px-5 py-4 bg-white dark:bg-[#111827]/60 border border-slate-200 dark:border-slate-800 rounded-2xl font-black text-lg outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-400 text-slate-900 dark:text-white transition-all placeholder:text-slate-300 placeholder:font-bold"
+                                className="w-full px-5 py-4 bg-white dark:bg-[#111827]/60 border border-slate-200 dark:border-slate-800 rounded-2xl font-black text-lg outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-400 text-slate-900 dark:text-white transition-all placeholder:text-slate-300 placeholder:font-bold"
                                 required
                             />
                         </div>
@@ -359,7 +360,7 @@ export default function NoticeForm({ noticeId }: NoticeFormProps) {
                                         className={cn(
                                             "flex-1 py-2 rounded-lg font-bold text-xs transition-all",
                                             category === opt.value
-                                                ? "bg-indigo-600 text-white shadow-sm"
+                                                ? "bg-groo-600 text-white shadow-sm"
                                                 : "bg-slate-50 dark:bg-slate-800/60 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700"
                                         )}
                                     >
@@ -399,7 +400,7 @@ export default function NoticeForm({ noticeId }: NoticeFormProps) {
                                     {/* Church */}
                                     <div className="space-y-1.5">
                                         <label className="text-xs font-bold text-slate-500 flex items-center gap-1.5">
-                                            <Church className="w-3.5 h-3.5 text-indigo-500" />
+                                            <Church className="w-3.5 h-3.5 text-groo-500" />
                                             교회
                                             {profile.is_master && <span className="text-rose-400">*</span>}
                                         </label>

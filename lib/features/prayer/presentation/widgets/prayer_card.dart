@@ -1,9 +1,13 @@
+import 'dart:async';
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:grace_note/core/theme/app_theme.dart';
 import 'package:grace_note/core/providers/data_providers.dart';
-import 'package:grace_note/core/utils/prayer_entry_draft_state.dart';
+import 'package:grace_note/core/repositories/grace_note_repository.dart';
 import 'package:grace_note/core/utils/snack_bar_util.dart';
+import 'package:grace_note/core/widgets/groo_avatar.dart';
 import 'package:lucide_icons/lucide_icons.dart' as lucide;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -17,7 +21,9 @@ class PrayerCard extends ConsumerStatefulWidget {
   final int togetherCount;
   final String? date;
   final Function(String type, bool isPositive)? onInteractionToggle;
+  final VoidCallback? onPrayerUpdated;
   final Color? groupColor; // [NEW] 조 색상
+  final String? avatarUrl;
 
   const PrayerCard({
     super.key,
@@ -30,7 +36,9 @@ class PrayerCard extends ConsumerStatefulWidget {
     this.togetherCount = 0,
     this.date,
     this.onInteractionToggle,
+    this.onPrayerUpdated,
     this.groupColor,
+    this.avatarUrl,
   });
 
   @override
@@ -38,77 +46,272 @@ class PrayerCard extends ConsumerStatefulWidget {
 }
 
 class _PrayerCardState extends ConsumerState<PrayerCard> {
-  // ... (existing state variables)
   bool _isExpanded = false;
-  bool _isToggling = false;
+  final Map<({String profileId, String prayerId}), _PrayerInteractionMutation>
+      _interactionMutations = {};
 
-  bool _optimisticPraying = false;
-  bool _optimisticSaved = false;
-  int _optimisticCount = 0;
+  String? _snapshotProfileId;
+  String? _snapshotPrayerId;
+  String? _activeProfileId;
+  bool _hasInteractionSnapshot = false;
+  bool _lastActualPraying = false;
+  bool _lastActualSaved = false;
 
-  // ... (existing _toggleInteraction)
-  Future<void> _toggleInteraction(String type) async {
-    final profile = ref.read(userProfileProvider).value;
-    if (profile == null) return;
+  void _acceptServerInteractions(
+    _PrayerInteractionMutation mutation,
+    String prayerId,
+    List<Map<String, dynamic>> interactions,
+  ) {
+    final praying = interactions.any((interaction) =>
+        interaction['prayer_id'] == prayerId &&
+        interaction['interaction_type'] == 'pray');
+    final saved = interactions.any((interaction) =>
+        interaction['prayer_id'] == prayerId &&
+        interaction['interaction_type'] == 'save');
 
-    final interactions =
-        ref.read(prayerInteractionsProvider(profile.id)).valueOrNull ?? [];
-    final bool currentPraying = interactions.any((i) =>
-        i['prayer_id'] == widget.prayerId && i['interaction_type'] == 'pray');
-    final bool currentSaved = interactions.any((i) =>
-        i['prayer_id'] == widget.prayerId && i['interaction_type'] == 'save');
-
-    if (mounted) {
-      setState(() {
-        _isToggling = true;
-        if (type == 'pray') {
-          _optimisticPraying = !currentPraying;
-          _optimisticSaved = currentSaved;
-          _optimisticCount =
-              widget.togetherCount + (_optimisticPraying ? 1 : -1);
-        } else {
-          _optimisticSaved = !currentSaved;
-          _optimisticPraying = currentPraying;
-          _optimisticCount = widget.togetherCount;
-        }
-      });
+    if (!mutation.initialized) {
+      mutation.initialized = true;
+      mutation.praying = praying;
+      mutation.saved = saved;
+      mutation.desiredPraying =
+          mutation.pendingPrayToggles.isOdd ? !praying : null;
+      mutation.desiredSaved = mutation.pendingSaveToggles.isOdd ? !saved : null;
+      mutation.pendingPrayToggles = 0;
+      mutation.pendingSaveToggles = 0;
+      mutation.countBaselinePraying ??= praying;
+      return;
     }
 
-    try {
-      await ref.read(repositoryProvider).togglePrayerInteraction(
-            prayerId: widget.prayerId,
-            profileId: profile.id,
-            type: type,
-          );
+    if (mutation.syncing) return;
 
-      ref.invalidate(prayerInteractionsProvider(profile.id));
-      await ref.read(prayerInteractionsProvider(profile.id).future);
-      ref.invalidate(savedPrayersProvider(profile.id));
+    mutation.praying = praying;
+    mutation.saved = saved;
+    mutation.desiredPraying = null;
+    mutation.desiredSaved = null;
+    mutation.countBaselinePraying ??= praying;
+  }
 
-      if (type == 'pray') {
-        ref.invalidate(weeklyDataProvider);
-        ref.invalidate(departmentWeeklyDataProvider);
+  void _toggleInteraction(String type) {
+    final profile = ref.read(userProfileProvider).valueOrNull;
+    if (profile == null) return;
+
+    final key = (profileId: profile.id, prayerId: widget.prayerId);
+    final mutation = _interactionMutations.putIfAbsent(
+      key,
+      _PrayerInteractionMutation.new,
+    );
+    final interactionsAsync = ref.read(prayerInteractionsProvider(profile.id));
+    final interactions =
+        interactionsAsync.isLoading ? null : interactionsAsync.valueOrNull;
+    if (interactions != null) {
+      _acceptServerInteractions(mutation, key.prayerId, interactions);
+    }
+
+    final actualPraying = interactions != null
+        ? interactions.any((interaction) =>
+            interaction['prayer_id'] == widget.prayerId &&
+            interaction['interaction_type'] == 'pray')
+        : (_snapshotProfileId == profile.id &&
+                _snapshotPrayerId == widget.prayerId &&
+                _hasInteractionSnapshot
+            ? _lastActualPraying
+            : false);
+    final actualSaved = interactions != null
+        ? interactions.any((interaction) =>
+            interaction['prayer_id'] == widget.prayerId &&
+            interaction['interaction_type'] == 'save')
+        : (_snapshotProfileId == profile.id &&
+                _snapshotPrayerId == widget.prayerId &&
+                _hasInteractionSnapshot
+            ? _lastActualSaved
+            : false);
+
+    mutation.countBaselineCount ??= widget.togetherCount;
+    mutation.countBaselinePraying ??= mutation.praying ?? actualPraying;
+
+    if (type == 'pray') {
+      final current =
+          mutation.desiredPraying ?? mutation.praying ?? actualPraying;
+      if (!mutation.initialized) mutation.pendingPrayToggles++;
+      mutation.desiredPraying = !current;
+    } else {
+      final current = mutation.desiredSaved ?? mutation.saved ?? actualSaved;
+      if (!mutation.initialized) mutation.pendingSaveToggles++;
+      mutation.desiredSaved = !current;
+    }
+
+    if (mounted) setState(() {});
+    _startInteractionSync(key, mutation);
+  }
+
+  void _startInteractionSync(
+    ({String profileId, String prayerId}) key,
+    _PrayerInteractionMutation mutation,
+  ) {
+    if (mutation.syncing) return;
+
+    final container = ProviderScope.containerOf(context, listen: false);
+    final repository = container.read(repositoryProvider);
+    final interactionsFuture =
+        container.read(prayerInteractionsProvider(key.profileId).future);
+    mutation.syncing = true;
+    if (mounted && _isCurrentCard(key)) setState(() {});
+
+    late final Future<void> worker;
+    worker = _drainInteractionMutations(
+      key: key,
+      mutation: mutation,
+      container: container,
+      repository: repository,
+      interactionsFuture: interactionsFuture,
+    ).whenComplete(() {
+      if (identical(mutation.worker, worker)) {
+        mutation.worker = null;
+        mutation.syncing = false;
       }
+      if (mounted && _isCurrentCard(key)) setState(() {});
+    });
+    mutation.worker = worker;
 
-      if (widget.onInteractionToggle != null) {
-        widget.onInteractionToggle!(type, _optimisticPraying);
-      }
-    } catch (e) {
-      if (mounted) {
+    unawaited(worker.then<void>(
+      (_) {},
+      onError: (Object error, StackTrace stackTrace) {
+        if (!mounted || !_isCurrentCard(key)) return;
         SnackBarUtil.showSnackBar(
           context,
           message: '동작에 실패했습니다.',
           isError: true,
-          technicalDetails: e.toString(),
+          technicalDetails: error.toString(),
         );
+      },
+    ));
+  }
+
+  Future<void> _drainInteractionMutations({
+    required ({String profileId, String prayerId}) key,
+    required _PrayerInteractionMutation mutation,
+    required ProviderContainer container,
+    required GraceNoteRepository repository,
+    required Future<List<Map<String, dynamic>>> interactionsFuture,
+  }) async {
+    var prayerChanged = false;
+    var savedChanged = false;
+
+    try {
+      if (!mutation.initialized) {
+        final interactions = await interactionsFuture;
+        _acceptServerInteractions(mutation, key.prayerId, interactions);
+        if (mounted && _isCurrentCard(key)) setState(() {});
       }
-    } finally {
-      // 갱신된 데이터가 위젯의 widget.togetherCount 등으로 들어올 때까지
-      // 약간의 지연을 주어 숫자가 튀는 현상(1->0->1)을 방지
-      await Future.delayed(const Duration(milliseconds: 500));
-      if (mounted) setState(() => _isToggling = false);
+
+      while (true) {
+        final activeProfile =
+            container.read(userProfileProvider).valueOrNull?.id;
+        if (activeProfile != key.profileId) {
+          mutation.desiredPraying = mutation.praying;
+          mutation.desiredSaved = mutation.saved;
+          mutation.pendingPrayToggles = 0;
+          mutation.pendingSaveToggles = 0;
+          break;
+        }
+
+        final type = _nextInteractionType(mutation);
+        if (type == null) break;
+        final target =
+            type == 'pray' ? mutation.desiredPraying! : mutation.desiredSaved!;
+
+        await repository.togglePrayerInteraction(
+          prayerId: key.prayerId,
+          profileId: key.profileId,
+          type: type,
+        );
+
+        if (type == 'pray') {
+          prayerChanged = true;
+          final responseProfile =
+              container.read(userProfileProvider).valueOrNull?.id;
+          if (responseProfile == key.profileId) {
+            mutation.praying = target;
+            if (mutation.desiredPraying == target) {
+              mutation.desiredPraying = null;
+            }
+          } else {
+            mutation.desiredPraying = mutation.praying;
+            mutation.desiredSaved = mutation.saved;
+            break;
+          }
+        } else {
+          savedChanged = true;
+          final responseProfile =
+              container.read(userProfileProvider).valueOrNull?.id;
+          if (responseProfile == key.profileId) {
+            mutation.saved = target;
+            if (mutation.desiredSaved == target) {
+              mutation.desiredSaved = null;
+            }
+          } else {
+            mutation.desiredPraying = mutation.praying;
+            mutation.desiredSaved = mutation.saved;
+            break;
+          }
+        }
+
+        if (mounted && _isCurrentCard(key)) setState(() {});
+      }
+
+      if (prayerChanged || savedChanged) {
+        // Keep the current list mounted. Only refresh interaction details and
+        // the saved-prayer destination; weekly list queries cause card flicker.
+        container.invalidate(prayerInteractionsProvider(key.profileId));
+        if (savedChanged) {
+          container.invalidate(savedPrayersProvider(key.profileId));
+        }
+
+        if (mounted && _isCurrentCard(key)) {
+          if (prayerChanged) {
+            widget.onInteractionToggle?.call(
+              'pray',
+              mutation.praying ?? false,
+            );
+          }
+          if (savedChanged) {
+            widget.onInteractionToggle?.call(
+              'save',
+              mutation.saved ?? false,
+            );
+          }
+        }
+      }
+    } catch (_) {
+      mutation.desiredPraying = mutation.praying;
+      mutation.desiredSaved = mutation.saved;
+      mutation.pendingPrayToggles = 0;
+      mutation.pendingSaveToggles = 0;
+
+      if (prayerChanged || savedChanged) {
+        container.invalidate(prayerInteractionsProvider(key.profileId));
+        if (savedChanged) {
+          container.invalidate(savedPrayersProvider(key.profileId));
+        }
+      }
+      rethrow;
     }
   }
+
+  String? _nextInteractionType(_PrayerInteractionMutation mutation) {
+    if (mutation.desiredPraying != null &&
+        mutation.desiredPraying != mutation.praying) {
+      return 'pray';
+    }
+    if (mutation.desiredSaved != null &&
+        mutation.desiredSaved != mutation.saved) {
+      return 'save';
+    }
+    return null;
+  }
+
+  bool _isCurrentCard(({String profileId, String prayerId}) key) =>
+      _activeProfileId == key.profileId && widget.prayerId == key.prayerId;
 
   Color _getGroupColor(String groupName) {
     // [FIX] Admin에서 설정한 색상이 있으면 우선 적용
@@ -121,7 +324,7 @@ class _PrayerCardState extends ConsumerState<PrayerCard> {
       return const Color(0xFFF59E0B); // Orange
     if (groupName.contains('Re-born') || groupName.contains('새가족'))
       return const Color(0xFF14B8A6); // Teal/Mint
-    return AppTheme.primaryViolet; // Default
+    return AppTheme.chartAccent; // Default
   }
 
   Future<void> _showEditBottomSheet() async {
@@ -185,7 +388,7 @@ class _PrayerCardState extends ConsumerState<PrayerCard> {
               onPressed: () => Navigator.pop(context, controller.text),
               style: ElevatedButton.styleFrom(
                 minimumSize: const Size(double.infinity, 56),
-                backgroundColor: AppTheme.primaryViolet,
+                backgroundColor: AppTheme.chartAccent,
                 shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(20)),
               ),
@@ -205,14 +408,18 @@ class _PrayerCardState extends ConsumerState<PrayerCard> {
       try {
         await Supabase.instance.client.from('prayer_entries').update({
           'content': newContent.trim(),
-          prayerDraftContentKey: null,
-          prayerDraftUpdatedAtKey: null,
         }).eq('id', widget.prayerId);
 
         if (!mounted) return;
         SnackBarUtil.showSnackBar(context, message: '수정되었습니다.');
-        ref.invalidate(weeklyDataProvider);
-        ref.invalidate(departmentWeeklyDataProvider);
+        if (widget.onPrayerUpdated != null) {
+          widget.onPrayerUpdated!();
+        } else {
+          ref.invalidate(weeklyDataProvider);
+          ref.invalidate(departmentWeeklyDataProvider);
+          ref.invalidate(weeklyPrayerFeedDataProvider);
+          ref.invalidate(departmentPrayerFeedDataProvider);
+        }
       } catch (e) {
         if (!mounted) return;
         SnackBarUtil.showSnackBar(
@@ -227,24 +434,68 @@ class _PrayerCardState extends ConsumerState<PrayerCard> {
 
   @override
   Widget build(BuildContext context) {
-    final profile = ref.watch(userProfileProvider).value;
+    final profile = ref.watch(userProfileProvider).valueOrNull;
+    _activeProfileId = profile?.id;
     final interactionsAsync = profile != null
         ? ref.watch(prayerInteractionsProvider(profile.id))
         : const AsyncValue<List<Map<String, dynamic>>>.data([]);
 
-    final interactions = interactionsAsync.valueOrNull ?? [];
-    final bool actualPraying = interactions.any((i) =>
-        i['prayer_id'] == widget.prayerId && i['interaction_type'] == 'pray');
-    final bool actualSaved = interactions.any((i) =>
-        i['prayer_id'] == widget.prayerId && i['interaction_type'] == 'save');
+    if (_snapshotProfileId != profile?.id ||
+        _snapshotPrayerId != widget.prayerId) {
+      _snapshotProfileId = profile?.id;
+      _snapshotPrayerId = widget.prayerId;
+      _hasInteractionSnapshot = false;
+      _lastActualPraying = false;
+      _lastActualSaved = false;
+    }
 
+    final mutationKey = profile == null
+        ? null
+        : (profileId: profile.id, prayerId: widget.prayerId);
+    final mutation =
+        mutationKey == null ? null : _interactionMutations[mutationKey];
+    final interactions =
+        interactionsAsync.isLoading ? null : interactionsAsync.valueOrNull;
+    if (profile != null && interactions != null) {
+      _lastActualPraying = interactions.any((interaction) =>
+          interaction['prayer_id'] == widget.prayerId &&
+          interaction['interaction_type'] == 'pray');
+      _lastActualSaved = interactions.any((interaction) =>
+          interaction['prayer_id'] == widget.prayerId &&
+          interaction['interaction_type'] == 'save');
+      _hasInteractionSnapshot = true;
+      if (mutation != null) {
+        _acceptServerInteractions(mutation, widget.prayerId, interactions);
+      }
+    }
+
+    final bool actualPraying = _hasInteractionSnapshot &&
+            _snapshotProfileId == profile?.id &&
+            _snapshotPrayerId == widget.prayerId
+        ? _lastActualPraying
+        : false;
+    final bool actualSaved = _hasInteractionSnapshot &&
+            _snapshotProfileId == profile?.id &&
+            _snapshotPrayerId == widget.prayerId
+        ? _lastActualSaved
+        : false;
     final bool displayPraying =
-        _isToggling ? _optimisticPraying : actualPraying;
-    final bool displaySaved = _isToggling ? _optimisticSaved : actualSaved;
+        mutation?.desiredPraying ?? mutation?.praying ?? actualPraying;
+    final bool displaySaved =
+        mutation?.desiredSaved ?? mutation?.saved ?? actualSaved;
 
-    // widget.togetherCount가 stale해지더라도 _isToggling 동안은 낙관적 값을 우선함
-    final int displayCount =
-        _isToggling ? _optimisticCount : widget.togetherCount;
+    if (mutation != null &&
+        mutation.countBaselineCount != null &&
+        mutation.countBaselineCount != widget.togetherCount) {
+      mutation.countBaselineCount = widget.togetherCount;
+      mutation.countBaselinePraying =
+          mutation.desiredPraying ?? mutation.praying ?? actualPraying;
+    }
+    final countBaselinePraying =
+        mutation?.countBaselinePraying ?? actualPraying;
+    final countDelta =
+        displayPraying == countBaselinePraying ? 0 : (displayPraying ? 1 : -1);
+    final int displayCount = math.max(0, widget.togetherCount + countDelta);
 
     final String content = widget.content;
     final bool isOwner = profile?.id == widget.profileId;
@@ -277,14 +528,10 @@ class _PrayerCardState extends ConsumerState<PrayerCard> {
             padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
             child: Row(
               children: [
-                CircleAvatar(
+                GrooAvatar(
+                  imageUrl: widget.avatarUrl,
                   radius: 20,
-                  backgroundColor: AppTheme.primaryViolet.withOpacity(0.1),
-                  child: Text(widget.name.isNotEmpty ? widget.name[0] : '?',
-                      style: const TextStyle(
-                          color: AppTheme.primaryViolet,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 13)),
+                  backgroundColor: AppTheme.chartAccent.withOpacity(0.1),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -312,15 +559,15 @@ class _PrayerCardState extends ConsumerState<PrayerCard> {
                               padding: const EdgeInsets.symmetric(
                                   horizontal: 6, vertical: 2),
                               decoration: BoxDecoration(
-                                color: Colors.orange.withOpacity(0.08),
+                                color: AppTheme.brandInk.withOpacity(0.08),
                                 borderRadius: BorderRadius.circular(6),
                                 border: Border.all(
-                                    color: Colors.orange.withOpacity(0.2)),
+                                    color: AppTheme.brandInk.withOpacity(0.2)),
                               ),
                               child: const Text(
                                 '작성 중',
                                 style: TextStyle(
-                                    color: Colors.orange,
+                                    color: AppTheme.brandInk,
                                     fontSize: 10,
                                     fontWeight: FontWeight.w800),
                               ),
@@ -392,7 +639,7 @@ class _PrayerCardState extends ConsumerState<PrayerCard> {
                           child: Text(
                             _isExpanded ? '접기' : '더보기',
                             style: const TextStyle(
-                                color: AppTheme.primaryViolet,
+                                color: AppTheme.chartAccent,
                                 fontWeight: FontWeight.bold,
                                 fontSize: 13,
                                 fontFamily: 'Pretendard'),
@@ -410,7 +657,7 @@ class _PrayerCardState extends ConsumerState<PrayerCard> {
             child: Row(
               children: [
                 InkWell(
-                  onTap: _isToggling ? null : () => _toggleInteraction('pray'),
+                  onTap: () => _toggleInteraction('pray'),
                   borderRadius: BorderRadius.circular(12),
                   child: Padding(
                     padding:
@@ -424,7 +671,7 @@ class _PrayerCardState extends ConsumerState<PrayerCard> {
                               : lucide.LucideIcons.heart,
                           size: 18,
                           color: displayPraying
-                              ? AppTheme.primaryViolet
+                              ? AppTheme.chartAccent
                               : const Color(0xFF94A3B8),
                         ),
                         const SizedBox(width: 4),
@@ -433,7 +680,7 @@ class _PrayerCardState extends ConsumerState<PrayerCard> {
                           style: TextStyle(
                             fontSize: 12.5,
                             color: displayPraying
-                                ? AppTheme.primaryViolet
+                                ? AppTheme.chartAccent
                                 : const Color(0xFF94A3B8),
                             fontWeight: FontWeight.w600,
                             fontFamily: 'Pretendard',
@@ -446,7 +693,7 @@ class _PrayerCardState extends ConsumerState<PrayerCard> {
                                 horizontal: 6, vertical: 1.5),
                             decoration: BoxDecoration(
                               color: displayPraying
-                                  ? AppTheme.primaryViolet
+                                  ? AppTheme.chartAccent
                                   : const Color(0xFFF1F5F9),
                               borderRadius: BorderRadius.circular(8),
                             ),
@@ -467,7 +714,7 @@ class _PrayerCardState extends ConsumerState<PrayerCard> {
                 ),
                 const Spacer(),
                 InkWell(
-                  onTap: _isToggling ? null : () => _toggleInteraction('save'),
+                  onTap: () => _toggleInteraction('save'),
                   borderRadius: BorderRadius.circular(16),
                   child: Padding(
                     padding:
@@ -481,7 +728,7 @@ class _PrayerCardState extends ConsumerState<PrayerCard> {
                               : lucide.LucideIcons.bookmark,
                           size: 18,
                           color: displaySaved
-                              ? AppTheme.primaryViolet
+                              ? AppTheme.chartAccent
                               : const Color(0xFF94A3B8),
                         ),
                         const SizedBox(width: 4),
@@ -490,7 +737,7 @@ class _PrayerCardState extends ConsumerState<PrayerCard> {
                           style: TextStyle(
                             fontSize: 12.5,
                             color: displaySaved
-                                ? AppTheme.primaryViolet
+                                ? AppTheme.chartAccent
                                 : const Color(0xFF94A3B8),
                             fontWeight: FontWeight.w600,
                             fontFamily: 'Pretendard',
@@ -507,4 +754,18 @@ class _PrayerCardState extends ConsumerState<PrayerCard> {
       ),
     );
   }
+}
+
+class _PrayerInteractionMutation {
+  bool initialized = false;
+  bool syncing = false;
+  bool? praying;
+  bool? saved;
+  bool? desiredPraying;
+  bool? desiredSaved;
+  int pendingPrayToggles = 0;
+  int pendingSaveToggles = 0;
+  int? countBaselineCount;
+  bool? countBaselinePraying;
+  Future<void>? worker;
 }

@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:grace_note/core/theme/app_theme.dart';
-import 'package:lucide_icons/lucide_icons.dart' as lucide;
 
 class ServiceGuideScreen extends StatefulWidget {
   const ServiceGuideScreen({super.key});
@@ -9,8 +8,9 @@ class ServiceGuideScreen extends StatefulWidget {
   State<ServiceGuideScreen> createState() => _ServiceGuideScreenState();
 }
 
-class _ServiceGuideScreenState extends State<ServiceGuideScreen> with SingleTickerProviderStateMixin {
-  late TabController _tabController;
+class _ServiceGuideScreenState extends State<ServiceGuideScreen>
+    with SingleTickerProviderStateMixin {
+  late final TabController _tabController;
 
   @override
   void initState() {
@@ -22,28 +22,35 @@ class _ServiceGuideScreenState extends State<ServiceGuideScreen> with SingleTick
   void dispose() {
     _tabController.dispose();
     super.dispose();
-  }  @override
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppTheme.background,
+      backgroundColor: AppTheme.secondaryBackground,
       appBar: AppBar(
-        title: const Text('서비스 지원', style: TextStyle(fontWeight: FontWeight.w800, color: AppTheme.textMain, fontSize: 17, fontFamily: 'Pretendard', letterSpacing: -0.5)),
-        centerTitle: true,
-        backgroundColor: Colors.white,
-        elevation: 0,
-        shape: const Border(bottom: BorderSide(color: AppTheme.border, width: 1)),
+        title: const Text('서비스 가이드'),
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new, color: AppTheme.textMain, size: 20),
+          icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
           onPressed: () => Navigator.pop(context),
+          tooltip: '뒤로',
         ),
         bottom: TabBar(
           controller: _tabController,
-          labelColor: AppTheme.primaryViolet,
+          labelColor: AppTheme.actionPrimary,
           unselectedLabelColor: AppTheme.textSub,
-          indicatorColor: AppTheme.primaryViolet,
+          indicatorColor: AppTheme.brandSolid,
           indicatorWeight: 3,
-          labelStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14, fontFamily: 'Pretendard'),
-          unselectedLabelStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14, fontFamily: 'Pretendard'),
+          labelStyle: const TextStyle(
+            fontWeight: FontWeight.w800,
+            fontSize: 14,
+            fontFamily: 'Pretendard',
+          ),
+          unselectedLabelStyle: const TextStyle(
+            fontWeight: FontWeight.w600,
+            fontSize: 14,
+            fontFamily: 'Pretendard',
+          ),
           tabs: const [
             Tab(text: '사용 가이드'),
             Tab(text: '자주 묻는 질문'),
@@ -60,136 +67,78 @@ class _ServiceGuideScreenState extends State<ServiceGuideScreen> with SingleTick
     );
   }
 
-
   Widget _buildUsageGuideTab() {
     return ListView(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
       physics: const BouncingScrollPhysics(),
       children: [
-        _buildSectionHeader('시스템 운영 및 권한'),
-        _buildUsageAccordionItem(
-          '1. 시스템 운영 및 역할 안내',
-          '그레이스노트는 교회의 승인을 받은 분들만 이용할 수 있는 폐쇄형 서비스입니다.\n\n'
-          '• 가입 및 온보딩: 이메일 또는 소셜 로그인을 통한 가입 후, 이름과 휴대폰 인증으로 소속을 확인하는 온보딩 과정이 필수입니다.\n'
-          '• 조장: 조원들의 출석과 나눔 및 기도제목을 기록하고 관리합니다.\n'
-          '• 조원: 본인의 기도 타임라인과 부서 전체의 기도 소식을 볼 수 있습니다.\n'
-          '• 관리자: 웹페이지에서 가입하며, 전 성도 데이터 조회 및 시스템을 총괄합니다.\n'
-          '• 역할 전환: 다중 역할을 가진 경우 [프로필] 하단에서 역할을 전환할 수 있습니다.',
-          lucide.LucideIcons.shieldCheck,
+        _buildIntroCard(),
+        const SizedBox(height: 24),
+        _buildSectionHeader('역할별 길찾기'),
+        for (final role in _guideRoles) _buildRoleCard(role),
+        const SizedBox(height: 8),
+        const Text(
+          '해결되지 않으면 더보기의 [1:1 문의하기]에서 알려주세요.',
+          style: TextStyle(
+            color: AppTheme.textSub,
+            fontSize: 13,
+            height: 1.5,
+            fontFamily: 'Pretendard',
+          ),
         ),
-        const SizedBox(height: 16),
-        _buildSectionHeader('메뉴별 상세 설명'),
-        _buildUsageAccordionItem(
-          '[기록] 메뉴 안내',
-          '조장이 매주 조원들의 나눔과 기도제목을 기록하는 핵심 공간입니다.\n\n'
-          '• 출석체크 자동 팝업: 해당 주차의 출석 기록이 없으면 기록 시작 전 자동으로 체크 화면이 뜹니다.\n'
-          '• ✨ AI 정리: 입력한 나눔 내용을 문맥에 맞게 다듬어줍니다. 결과가 마음에 들지 않으면 \'되돌리기\' 버튼으로 수정 전 상태로 복구 가능합니다.\n'
-          '• 저장: 작성 중에는 [임시 저장]을 할 수 있으며, [최종 등록하기]를 완료하면 [기도소식]에 공개됩니다.',
-          lucide.LucideIcons.penTool,
-        ),
-        _buildUsageAccordionItem(
-          '[기도소식] 메뉴 안내',
-          '우리 조와 부서 전체의 기도제목을 확인하는 타임라인입니다.\n\n'
-          '• 검색: 성도님 이름이나 키워드로 기도제목을 빠르게 찾을 수 있습니다.\n'
-          '• 함께 기도하기: 해당 버튼을 눌러 중보 기도의 마음을 표현할 수 있습니다.\n'
-          '• 저장하기: 나중에 다시 보고 싶은 기도제목을 보관하여 모아볼 수 있습니다.',
-          lucide.LucideIcons.heart,
-        ),
-        _buildUsageAccordionItem(
-          '[출석] 메뉴 안내',
-          '[기록]에서 체크한 출석 현황을 시각적으로 확인하는 메뉴입니다.\n\n'
-          '• 출석 통계: 월별 출석 현황을 막대그래프로 한눈에 파악할 수 있습니다.\n'
-          '• 명단 확인: 출석 여부를 뱃지 형태로 표시하여 참석자를 직관적으로 보여줍니다.',
-          lucide.LucideIcons.barChart2,
-        ),
-        _buildUsageAccordionItem(
-          '[더보기] 메뉴 구성',
-          '다양한 관리 및 설정 기능을 제공합니다.\n\n'
-          '1. 역할 선택: 프로필 사진 하단에서 현재 역할을 확인하고 전환합니다.\n'
-          '2. 저장된 기도제목: \'저장\'하거나 \'함께 기도하기\'를 누른 기도를 모아봅니다.\n'
-          '3. 조원 관리: (권한 시) 조원의 추가나 정보 수정을 관리합니다.\n'
-          '4. AI 스타일 설정: 말투나 공유 시의 아이콘 등을 취향껏 설정합니다.\n'
-          '5. 프로필/계정 관리: 정보를 확인하고 비밀번호를 변경합니다.\n'
-          '6. 고객지원: 공지사항, 1:1 문의, 서비스 가이드 등을 이용합니다.',
-          lucide.LucideIcons.moreHorizontal,
-        ),
-        const SizedBox(height: 16),
-        _buildSectionHeader('조장 주간 가이드'),
-        _buildUsageAccordionItem(
-          '매주 해야 할 일 (3단계)',
-          '1단계: 모임 출석 체크\n'
-          '[기록] 메뉴 진입 시 뜨는 팝업에서 참석 조원을 선택하고 완료합니다.\n\n'
-          '2단계: 나눔 기록 및 AI 정리\n'
-          '기도제목을 입력하고 [✨ AI 정리]로 정돈합니다. (필요 시 되돌리기 활용)\n\n'
-          '3단계: 최종 제출\n'
-          '[최종 등록하기]를 누르면 [기도소식]에 즉시 반영됩니다.',
-          lucide.LucideIcons.calendarCheck,
-        ),
-        const SizedBox(height: 48),
       ],
     );
   }
 
-  Widget _buildSectionHeader(String title) {
-    return Padding(
-      padding: const EdgeInsets.only(left: 4, bottom: 12, top: 8),
-      child: Text(
-        title,
-        style: const TextStyle(
-          fontSize: 13,
-          fontWeight: FontWeight.w800,
-          color: AppTheme.textSub,
-          fontFamily: 'Pretendard',
-          letterSpacing: -0.3,
-        ),
-      ),
-    );
-  }
-
-  Widget _buildUsageAccordionItem(String title, String content, IconData icon) {
+  Widget _buildIntroCard() {
     return Container(
-      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppTheme.brandWeak,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppTheme.border, width: 1.0),
       ),
-      child: ExpansionTile(
-        leading: Container(
-          padding: const EdgeInsets.all(8),
-          decoration: BoxDecoration(
-            color: AppTheme.primaryViolet.withOpacity(0.08),
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Icon(icon, color: AppTheme.primaryViolet, size: 18),
-        ),
-        title: Text(
-          title,
-          style: const TextStyle(
-            fontSize: 15,
-            fontWeight: FontWeight.w700,
-            color: AppTheme.textMain,
-            fontFamily: 'Pretendard',
-          ),
-        ),
-        iconColor: AppTheme.primaryViolet,
-        collapsedIconColor: AppTheme.textSub,
-        shape: const RoundedRectangleBorder(side: BorderSide.none),
-        childrenPadding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-        expandedAlignment: Alignment.topLeft,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 8),
-            child: Divider(height: 1, color: AppTheme.border),
+          Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: const Icon(
+              Icons.explore_outlined,
+              color: AppTheme.actionPrimary,
+              size: 22,
+            ),
           ),
-          const SizedBox(height: 8),
-          Text(
-            content,
-            style: const TextStyle(
-              fontSize: 14,
-              color: AppTheme.textMain,
-              height: 1.6,
-              fontFamily: 'Pretendard',
+          const SizedBox(width: 12),
+          const Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '필요한 화면을 빠르게 찾아보세요',
+                  style: TextStyle(
+                    color: AppTheme.textMain,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    height: 1.35,
+                    fontFamily: 'Pretendard',
+                  ),
+                ),
+                SizedBox(height: 5),
+                Text(
+                  '성도 · 조장 · 관리자별로 자주 쓰는 메뉴를 모았어요.',
+                  style: TextStyle(
+                    color: AppTheme.textSub,
+                    fontSize: 13,
+                    height: 1.5,
+                    fontFamily: 'Pretendard',
+                  ),
+                ),
+              ],
             ),
           ),
         ],
@@ -197,62 +146,364 @@ class _ServiceGuideScreenState extends State<ServiceGuideScreen> with SingleTick
     );
   }
 
-  Widget _buildFAQTab() {
-    return ListView(
-      padding: const EdgeInsets.all(24),
-      physics: const BouncingScrollPhysics(),
+  Widget _buildSectionHeader(String title) {
+    return Padding(
+      padding: const EdgeInsets.only(left: 4, bottom: 12),
+      child: Text(
+        title,
+        style: const TextStyle(
+          color: AppTheme.textSub,
+          fontSize: 13,
+          fontWeight: FontWeight.w800,
+          fontFamily: 'Pretendard',
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRoleCard(_GuideRole role) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppTheme.border),
+      ),
+      child: Theme(
+        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          key: PageStorageKey<String>('guide-${role.title}'),
+          leading: Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: role.iconSurface,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Icon(role.icon, color: role.iconColor, size: 21),
+          ),
+          title: Text(
+            role.title,
+            style: const TextStyle(
+              color: AppTheme.textMain,
+              fontSize: 15,
+              fontWeight: FontWeight.w800,
+              fontFamily: 'Pretendard',
+            ),
+          ),
+          subtitle: Text(
+            role.summary,
+            style: const TextStyle(
+              color: AppTheme.textSub,
+              fontSize: 12,
+              height: 1.4,
+              fontFamily: 'Pretendard',
+            ),
+          ),
+          tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+          // Keep expanded guide content aligned with the title text after the
+          // leading icon and its gap.
+          childrenPadding: const EdgeInsets.fromLTRB(72, 0, 16, 16),
+          iconColor: AppTheme.actionPrimary,
+          collapsedIconColor: AppTheme.textSub,
+          shape: const RoundedRectangleBorder(side: BorderSide.none),
+          children: [
+            Divider(height: 1, color: AppTheme.border.withValues(alpha: 0.7)),
+            const SizedBox(height: 12),
+            for (var i = 0; i < role.steps.length; i++) ...[
+              _buildGuideStep(role.steps[i]),
+              if (i < role.steps.length - 1)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  child: Divider(
+                    height: 1,
+                    color: AppTheme.border.withValues(alpha: 0.7),
+                  ),
+                ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildGuideStep(_GuideStep step) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Padding(
-          padding: EdgeInsets.only(left: 4, bottom: 20),
-          child: Text('궁금하신 점을 빠르게 확인해보세요.', style: TextStyle(fontSize: 14, color: AppTheme.textSub, fontWeight: FontWeight.w600, fontFamily: 'Pretendard')),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            color: AppTheme.brandWeak,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Text(
+            step.location,
+            style: const TextStyle(
+              color: AppTheme.brandInk,
+              fontSize: 12,
+              fontWeight: FontWeight.w800,
+              height: 1.35,
+              fontFamily: 'Pretendard',
+            ),
+          ),
         ),
-        _buildAccordionItem(
-          '회원가입이 안 돼요.',
-          '관리자가 성도님을 사전에 등록하지 않았거나, 입력하신 정보가 교적부와 다를 수 있습니다. 온보딩 과정에서 실명과 휴대폰 번호가 정확한지 다시 확인해 주시고, 지속될 경우 교회 사무실로 문의해 주세요.',
+        const SizedBox(height: 8),
+        Text(
+          step.title,
+          style: const TextStyle(
+            color: AppTheme.textMain,
+            fontSize: 14,
+            fontWeight: FontWeight.w800,
+            fontFamily: 'Pretendard',
+          ),
         ),
-        _buildAccordionItem(
-          '조편성 정보가 달라요.',
-          '조장님이 [기록] 완료 후 [최종 등록하기]를 눌러야 해당 주의 조편성 정보가 앱에 반영됩니다. 최신 정보가 보이지 않는다면 조장님께 등록 여부를 확인해 보세요.',
-        ),
-        _buildAccordionItem(
-          '저장된 기도는 어디서 보나요?',
-          '[더보기] 메뉴의 [저장된 기도제목]에서 내가 저장한 기도와 \'함께 기도하기\'를 누른 중보 기도제목들을 모두 확인하실 수 있습니다.',
-        ),
-        _buildAccordionItem(
-          'AI 스타일은 어떻게 바꾸나요?',
-          '[더보기] > [AI 스타일 설정] 메뉴에서 AI가 기도제목을 다듬을 때의 말투나 이모지 사용 여부 등을 취향에 맞게 설정할 수 있습니다.',
+        const SizedBox(height: 4),
+        Text(
+          step.description,
+          style: const TextStyle(
+            color: AppTheme.textSub,
+            fontSize: 13,
+            height: 1.55,
+            fontFamily: 'Pretendard',
+          ),
         ),
       ],
     );
   }
 
-  Widget _buildAccordionItem(String question, String answer) {
+  Widget _buildFAQTab() {
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
+      physics: const BouncingScrollPhysics(),
+      children: [
+        const Padding(
+          padding: EdgeInsets.only(left: 4, bottom: 16),
+          child: Text(
+            '질문을 누르면 답을 볼 수 있어요.',
+            style: TextStyle(
+              color: AppTheme.textSub,
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+              fontFamily: 'Pretendard',
+            ),
+          ),
+        ),
+        for (final item in _guideFAQs) _buildFAQItem(item),
+      ],
+    );
+  }
+
+  Widget _buildFAQItem(_GuideFAQ item) {
     return Container(
-      margin: const EdgeInsets.only(bottom: 12),
+      margin: const EdgeInsets.only(bottom: 10),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppTheme.border, width: 1.0),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppTheme.border),
       ),
-      child: ExpansionTile(
-        title: Text(
-          question, 
-          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppTheme.textMain, fontFamily: 'Pretendard')
-        ),
-        iconColor: AppTheme.primaryViolet,
-        collapsedIconColor: AppTheme.textSub,
-        shape: const RoundedRectangleBorder(side: BorderSide.none),
-        childrenPadding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-        expandedAlignment: Alignment.topLeft,
-        children: [
-          Divider(height: 1, color: AppTheme.border.withOpacity(0.5)),
-          const SizedBox(height: 16),
-          Text(
-            answer,
-            style: const TextStyle(fontSize: 14, color: AppTheme.textSub, height: 1.6, fontFamily: 'Pretendard'),
+      child: Theme(
+        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          title: Text(
+            item.question,
+            style: const TextStyle(
+              color: AppTheme.textMain,
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
+              height: 1.4,
+              fontFamily: 'Pretendard',
+            ),
           ),
-        ],
+          tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+          childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          iconColor: AppTheme.actionPrimary,
+          collapsedIconColor: AppTheme.textSub,
+          shape: const RoundedRectangleBorder(side: BorderSide.none),
+          children: [
+            Divider(height: 1, color: AppTheme.border.withValues(alpha: 0.7)),
+            const SizedBox(height: 12),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                item.answer,
+                style: const TextStyle(
+                  color: AppTheme.textSub,
+                  fontSize: 13,
+                  height: 1.6,
+                  fontFamily: 'Pretendard',
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
 }
+
+class _GuideRole {
+  const _GuideRole({
+    required this.title,
+    required this.summary,
+    required this.icon,
+    required this.iconColor,
+    required this.iconSurface,
+    required this.steps,
+  });
+
+  final String title;
+  final String summary;
+  final IconData icon;
+  final Color iconColor;
+  final Color iconSurface;
+  final List<_GuideStep> steps;
+}
+
+class _GuideStep {
+  const _GuideStep({
+    required this.location,
+    required this.title,
+    required this.description,
+  });
+
+  final String location;
+  final String title;
+  final String description;
+}
+
+class _GuideFAQ {
+  const _GuideFAQ({required this.question, required this.answer});
+
+  final String question;
+  final String answer;
+}
+
+const _guideRoles = <_GuideRole>[
+  _GuideRole(
+    title: '성도님',
+    summary: '개인 기록 · 기도 히스토리 · 소속 조 기도소식',
+    icon: Icons.person_outline_rounded,
+    iconColor: AppTheme.chartAccent,
+    iconSurface: AppTheme.completionSurface,
+    steps: [
+      _GuideStep(
+        location: '나의 공간 → 개인 기록',
+        title: '기도와 예배 작성',
+        description: '나만 볼 수 있는 기도와 예배 기록을 작성하고 보관해요.',
+      ),
+      _GuideStep(
+        location: '나의 공간 → 기도 히스토리',
+        title: '내 기도 이력 돌아보기',
+        description: '조장이 공동체에 등록한 내 기도제목을 주차별로 돌아봐요.',
+      ),
+      _GuideStep(
+        location: '기도소식',
+        title: '소속 조 기도 나눔 보기',
+        description:
+            '해당 주차에 내가 속한 조의 공개 기도소식을 확인해요. 소속 조가 없으면 나의 공간에서 개인 기록을 이어갈 수 있어요.',
+      ),
+    ],
+  ),
+  _GuideRole(
+    title: '조장님',
+    summary: '조 업무공간 · 주간 기록 · 합조 · 출석',
+    icon: Icons.groups_outlined,
+    iconColor: AppTheme.brandSolid,
+    iconSurface: AppTheme.brandWeak,
+    steps: [
+      _GuideStep(
+        location: '더보기 → 프로필 카드 → 공간 선택',
+        title: '맡은 조 업무공간 열기',
+        description: '공간 선택에서 맡은 조를 고르면 해당 조 업무 화면으로 이동해요.',
+      ),
+      _GuideStep(
+        location: '기록',
+        title: '선택한 주의 출석과 기도 기록',
+        description: '화면에 표시된 주차를 확인하고 출석과 조원의 기도제목을 기록해요.',
+      ),
+      _GuideStep(
+        location: '기록 → 다른 조 함께 기록',
+        title: '같은 부서 조와 함께 기록',
+        description:
+            '조장이 없는 같은 부서 조를 골라 해당 주차의 출석과 기도제목을 함께 기록해요. 상대 조장도 내용을 확인하고 수정할 수 있어요. 시작 전에 주차와 조를 확인해 주세요.',
+      ),
+      _GuideStep(
+        location: '기도소식 · 출석',
+        title: '공개 기도와 출석 현황 확인',
+        description: '기도소식은 권한이 있는 부서의 공개 기도, 출석은 맡은 조의 현황을 보여줘요.',
+      ),
+    ],
+  ),
+  _GuideRole(
+    title: '관리자님',
+    summary: '구성원 · 부서 편성 · 출석 현황',
+    icon: Icons.admin_panel_settings_outlined,
+    iconColor: AppTheme.brandInk,
+    iconSurface: AppTheme.brandWeak,
+    steps: [
+      _GuideStep(
+        location: '구성원',
+        title: '담당 범위의 성도와 편성 관리',
+        description: '관리 권한이 있는 교회 또는 부서의 구성원과 소속을 확인해요.',
+      ),
+      _GuideStep(
+        location: '기도소식',
+        title: '부서의 공개 기도 확인',
+        description: '관리 권한이 있는 부서의 공개 기도소식을 확인해요.',
+      ),
+      _GuideStep(
+        location: '출석',
+        title: '부서 출석 현황 확인',
+        description: '관리 대상 부서의 주간 출석 현황과 기록을 확인해요.',
+      ),
+    ],
+  ),
+];
+
+const _guideFAQs = <_GuideFAQ>[
+  _GuideFAQ(
+    question: '개인 기록과 기도 히스토리는 무엇이 다른가요?',
+    answer:
+        '개인기록에는 내가 작성한 기도와 예배 기록을 남겨요. 기도 히스토리에는 조장이 공동체에서 기록한 내 기도 이력이 모여요.',
+  ),
+  _GuideFAQ(
+    question: '조장이나 관리자가 내 개인 기록을 볼 수 있나요?',
+    answer: '아니요. 나의 공간에 작성한 개인 기록은 본인 계정에서만 볼 수 있어요. 공동체 기도소식과는 별도로 보관돼요.',
+  ),
+  _GuideFAQ(
+    question: '다른 조의 기도소식은 왜 보이지 않나요?',
+    answer:
+        '성도는 해당 주차에 소속된 조의 공개 기도소식만 볼 수 있어요. 조장과 관리자는 권한이 있는 부서의 공개 기도소식을 볼 수 있어요. 해당 주차에 소속이 없으면 다른 조의 글이 대신 표시되지 않아요.',
+  ),
+  _GuideFAQ(
+    question: '합조할 조를 어떻게 고르나요?',
+    answer:
+        '더보기의 프로필 카드에서 조장 업무공간을 고른 뒤, [기록] 화면에서 [다른 조 함께 기록]을 누르세요. 선택한 주차에 같은 부서에 있는 조를 고르면 되고, 원래 조장도 기록을 확인하고 수정할 수 있어요.',
+  ),
+  _GuideFAQ(
+    question: '시작한 합조의 상대 조를 바꾸거나 해제할 수 있나요?',
+    answer:
+        '현재는 이미 시작한 합조의 상대 조 변경이나 해제를 지원하지 않아요. 합조를 시작하기 전에 주차와 조를 확인해 주세요.',
+  ),
+  _GuideFAQ(
+    question: '보관하거나 중보기도한 소식은 어디서 보나요?',
+    answer:
+        '더보기의 [즐겨찾기]에서 [저장된 기도제목]을 여세요. [내가 보관한 소식]과 [중보기도 소식] 탭에서 각각 볼 수 있어요.',
+  ),
+  _GuideFAQ(
+    question: '가입이나 소속 정보가 맞지 않아요.',
+    answer:
+        '가입할 때 이름과 휴대폰 번호를 정확히 입력했는지 확인해 주세요. 그래도 다르면 교회 관리자에게 명단의 이름·연락처와 소속을 확인해 달라고 요청하세요.',
+  ),
+  _GuideFAQ(
+    question: '개인 공간과 조장 업무공간은 어떻게 바꾸나요?',
+    answer:
+        '조장·관리자는 더보기 화면 위쪽의 프로필 카드를 눌러 [공간 선택]에서 업무공간을 바꿀 수 있어요. [나의 공간]에서는 개인 기도와 예배 기록을 이용하고, 과거 업무공간은 이전 주차를 확인하거나 고칠 때 선택하세요.',
+  ),
+  _GuideFAQ(
+    question: '기도 기록을 다듬는 AI 말투는 어디서 바꾸나요?',
+    answer:
+        '조장 업무공간의 [더보기] → [설정] → [AI 스타일 설정]에서 바꿀 수 있어요. AI가 다듬은 내용은 저장하기 전에 직접 확인하고 수정할 수 있어요.',
+  ),
+];

@@ -41,11 +41,22 @@ interface NavItem {
 export default function Sidebar() {
     const [profile, setProfile] = useState<any>(null);
     const [isOpen, setIsOpen] = useState(false);
+    const [isMobileViewport, setIsMobileViewport] = useState(false);
     const [mounted, setMounted] = useState(false);
     const { theme, setTheme } = useTheme();
     const router = useRouter();
     const pathname = usePathname();
     const [unreadInquiries, setUnreadInquiries] = useState(0);
+
+    useEffect(() => {
+        const mobileQuery = window.matchMedia('(max-width: 1023px)');
+        const syncViewport = () => setIsMobileViewport(mobileQuery.matches);
+
+        syncViewport();
+        mobileQuery.addEventListener('change', syncViewport);
+
+        return () => mobileQuery.removeEventListener('change', syncViewport);
+    }, []);
 
     useEffect(() => {
         setMounted(true);
@@ -139,6 +150,7 @@ export default function Sidebar() {
         { label: '조편성 관리', href: '/regrouping', icon: LayoutGrid },
         { label: '부서 관리', href: '/departments', icon: Layers },
         { label: '복구 관리', href: '/archive', icon: Archive },
+        { label: '졸업 · 부서 인수', href: '/transfers', icon: Users },
         { label: '공지사항 발행', href: '/notices', icon: Megaphone },
         { label: '인앱 메시지 발행', href: '/in-app-messages', icon: MonitorSmartphone },
     ];
@@ -159,19 +171,19 @@ export default function Sidebar() {
                     className={cn(
                         "flex items-center gap-3 px-3 py-2.5 rounded-xl transition-all duration-300 group relative overflow-hidden",
                         isActive
-                            ? "bg-indigo-600/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20 shadow-[0_0_20px_rgba(79,70,229,0.1)]"
+                            ? "bg-[var(--groo-seed-bg-brand-weak)] text-[var(--groo-seed-fg-brand-contrast)] border border-[var(--groo-seed-stroke-brand-weak)] shadow-[0_0_20px_rgba(255,102,0,0.06)]"
                             : "text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/40 border border-transparent"
                     )}
                 >
                     {isActive && (
-                        <div className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-5 bg-indigo-500 rounded-r-full shadow-[0_0_10px_rgba(99,102,241,0.5)]" />
+                        <div className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-5 bg-[var(--groo-seed-fg-brand-contrast)] rounded-r-full shadow-[0_0_10px_rgba(225,77,0,0.18)]" />
                     )}
-                    <item.icon className={cn("w-5 h-5 transition-transform duration-300", isActive ? "scale-110 text-indigo-600 dark:text-indigo-400" : "group-hover:text-indigo-500")} />
+                    <item.icon className={cn("w-5 h-5 transition-transform duration-300", isActive ? "scale-110 text-[var(--groo-seed-fg-brand-contrast)]" : "group-hover:text-slate-900 dark:group-hover:text-slate-200")} />
                     <span className="font-bold text-sm tracking-tight">{item.label}</span>
                     {item.href === '/inquiries' && unreadInquiries > 0 && (
                         <div className="ml-2 w-2 h-2 rounded-full bg-rose-500 shadow-[0_0_10px_rgba(244,63,94,0.5)]" />
                     )}
-                    {isActive && <div className="ml-auto w-1 h-1 rounded-full bg-indigo-500 dark:bg-indigo-400 animate-pulse" />}
+                    {isActive && <div className="ml-auto w-1 h-1 rounded-full bg-[var(--groo-seed-fg-brand-contrast)] animate-pulse" />}
                 </Link>
             );
         });
@@ -182,7 +194,11 @@ export default function Sidebar() {
             {/* Mobile Toggle Button */}
             <button
                 onClick={() => setIsOpen(!isOpen)}
-                className="fixed top-2 sm:top-4 left-4 z-[160] lg:hidden w-12 h-12 bg-white dark:bg-[#0d1221] border border-slate-200 dark:border-slate-800 rounded-2xl flex items-center justify-center shadow-lg text-slate-600 dark:text-slate-400 hover:text-indigo-500 transition-all font-black"
+                type="button"
+                aria-label={isOpen ? '메뉴 닫기' : '메뉴 열기'}
+                aria-expanded={isOpen}
+                aria-controls="admin-navigation"
+                className="fixed top-2 sm:top-4 left-4 z-[160] lg:hidden w-12 h-12 bg-white dark:bg-[#0d1221] border border-slate-200 dark:border-slate-800 rounded-2xl flex items-center justify-center shadow-lg text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-all font-black"
             >
                 {isOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
             </button>
@@ -199,7 +215,12 @@ export default function Sidebar() {
             <aside className={cn(
                 "w-64 bg-white dark:bg-[#0d1221] border-r border-slate-200 dark:border-slate-800/60 flex flex-col h-[calc(100vh-4rem)] sm:h-[calc(100vh-5rem)] fixed left-0 top-16 sm:top-20 z-[110] shadow-2xl transition-transform duration-300 lg:translate-x-0",
                 isOpen ? "translate-x-0" : "-translate-x-full"
-            )}>
+            )}
+                id="admin-navigation"
+                aria-label="관리 메뉴"
+                aria-hidden={mounted && isMobileViewport && !isOpen}
+                inert={mounted && isMobileViewport && !isOpen}
+            >
 
                 <div className="flex-1 overflow-y-auto p-5 py-8 space-y-10 custom-scrollbar">
                     {isLoading ? (
@@ -249,19 +270,19 @@ export default function Sidebar() {
                     {mounted && (
                         <button
                             onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-                            className="w-full flex items-center justify-between px-4 py-3 text-sm font-bold text-slate-500 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-white hover:bg-slate-50 dark:hover:bg-slate-800/50 rounded-xl transition-all group"
+                            className="w-full flex items-center justify-between px-4 py-3 text-sm font-bold text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-50 dark:hover:bg-slate-800/50 rounded-xl transition-all group"
                         >
                             <div className="flex items-center gap-3">
                                 {theme === 'dark' ? (
                                     <Sun className="w-5 h-5 text-amber-500" />
                                 ) : (
-                                    <Moon className="w-5 h-5 text-slate-400 group-hover:text-indigo-500" />
+                                    <Moon className="w-5 h-5 text-slate-400 group-hover:text-slate-700 dark:group-hover:text-slate-200" />
                                 )}
                                 <span>{theme === 'dark' ? '라이트 모드' : '다크 모드'}</span>
                             </div>
                             <div className={cn(
                                 "w-10 h-5 rounded-full relative transition-colors",
-                                theme === 'dark' ? "bg-indigo-600" : "bg-slate-200 dark:bg-slate-700"
+                                theme === 'dark' ? "bg-groo-600" : "bg-slate-200 dark:bg-slate-700"
                             )}>
                                 <div className={cn(
                                     "absolute top-1 w-3 h-3 bg-white rounded-full transition-all",
@@ -280,7 +301,7 @@ export default function Sidebar() {
                     </button>
 
                     <div className="px-4 py-2 mt-2">
-                        <p className="text-[10px] font-bold text-slate-400 dark:text-slate-600 uppercase tracking-widest">© {new Date().getFullYear()} Grace Note</p>
+                        <p className="text-[10px] font-bold text-slate-400 dark:text-slate-600 uppercase tracking-widest">© {new Date().getFullYear()} 그루</p>
                     </div>
                 </div>
             </aside>

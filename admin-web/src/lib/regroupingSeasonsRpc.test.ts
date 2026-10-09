@@ -5,6 +5,7 @@ import {
   createRegroupingSeason,
   deletePendingRegroupingSeason,
   registerCurrentRegroupingSeason,
+  saveCanonicalRegroupingMemberships,
   saveRegroupingSeasonDraft,
   syncCurrentRegroupingSeasonPlanFromLive,
   updateCurrentRegroupingGroupPeriods,
@@ -212,3 +213,62 @@ test('updateCurrentRegroupingGroupPeriods sends current season group period payl
     },
   ]);
 });
+
+test('정본 조편성 저장은 membership_id와 nullable legacy 결과를 그대로 반환한다', async () => {
+  const { client, calls } = createRpcClient({
+    data: [{ membership_id: 'membership-1', legacy_member_directory_id: null }],
+    error: null,
+  });
+
+  const result = await saveCanonicalRegroupingMemberships(client, {
+    churchId: 'church-1',
+    departmentId: 'department-1',
+    groups: [{ id: 'group-1', name: 'A', plan_status: 'active' }],
+    assignments: [{ person_id: 'person-1', group_id: 'group-1' }],
+    effectiveWeekDate: '2026-09-13',
+  });
+
+  assert.deepEqual(result, [{ membership_id: 'membership-1', legacy_member_directory_id: null }]);
+  assert.deepEqual(calls, [
+    {
+      functionName: 'save_regrouping_memberships_canonical',
+      args: {
+        p_church_id: 'church-1',
+        p_department_id: 'department-1',
+        p_groups: [{ id: 'group-1', name: 'A', plan_status: 'active' }],
+        p_assignments: [{ person_id: 'person-1', group_id: 'group-1' }],
+        p_effective_week_date: '2026-09-13',
+      },
+    },
+  ]);
+});
+
+test('정본 조편성 저장은 assignment가 있는데 membership_id가 비어 있으면 실패한다', async () => {
+  const { client } = createRpcClient({
+    data: [{ membership_id: null, legacy_member_directory_id: null }],
+    error: null,
+  });
+
+  await assert.rejects(
+    () => saveCanonicalRegroupingMemberships(client, {
+      churchId: 'church-1',
+      departmentId: 'department-1',
+      groups: [],
+      assignments: [{ person_id: 'person-1', group_id: null }],
+    }),
+    /membership_id/
+  );
+});
+
+for (const message of ['schema cache missing', 'permission denied']) {
+  test(`정본 저장 실패는 적용 주차를 버린 재시도를 하지 않는다: ${message}`, async () => {
+    const { client, calls } = createRpcClient({ data: null, error: { message } });
+    await assert.rejects(() => saveCanonicalRegroupingMemberships(client, {
+      churchId: 'church-1', departmentId: 'department-1',
+      groups: [], assignments: [{ person_id: 'person-1' }],
+      effectiveWeekDate: '2026-09-13',
+    }), { message });
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].args?.p_effective_week_date, '2026-09-13');
+  });
+}

@@ -6,6 +6,8 @@ import 'package:grace_note/features/admin/presentation/widgets/effective_week_pi
 import 'package:grace_note/features/admin/presentation/widgets/move_group_effective_week.dart';
 import 'package:intl/intl.dart';
 import 'package:grace_note/core/widgets/shadcn_spinner.dart';
+import 'package:grace_note/core/widgets/app_dialog.dart';
+import 'package:grace_note/core/widgets/groo_avatar.dart';
 import 'package:shadcn_ui/shadcn_ui.dart' hide DateFormat;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -40,6 +42,7 @@ class _AdminMemberDetailScreenState
   int _page = 0;
   static const int _pageSize = 15;
   String? _error;
+  String? _avatarUrl;
 
   @override
   void initState() {
@@ -98,18 +101,21 @@ class _AdminMemberDetailScreenState
   Future<void> _fetchPersonMemberships() async {
     try {
       final client = Supabase.instance.client;
-      final memberProfile = await client
-          .from('member_profiles')
-          .select('person_id')
-          .eq('member_directory_id', widget.directoryMemberId)
-          .maybeSingle();
+      final memberProfile = await ref
+          .read(repositoryProvider)
+          .getDirectoryMember(widget.directoryMemberId,
+              departmentId: widget.departmentId, groupId: widget.groupId);
+
+      final avatarUrl = memberProfile?['avatar_url']?.toString();
+      if (mounted) setState(() => _avatarUrl = avatarUrl);
 
       final personId = memberProfile?['person_id']?.toString();
       if (personId == null || personId.isEmpty) return;
 
       final response = await client
           .from('memberships')
-          .select('role, status, groups(name), departments(name)')
+          .select(
+              'role, status, groups!memberships_group_id_fkey(name), departments!memberships_department_id_fkey(name)')
           .eq('person_id', personId)
           .eq('status', 'active')
           .order('status', ascending: true);
@@ -119,8 +125,7 @@ class _AdminMemberDetailScreenState
       if (!mounted) return;
       setState(() => _personMemberships = memberships);
     } catch (e) {
-      debugPrint(
-          'AdminMemberDetailScreen: Phase 2 memberships read failed: $e');
+      debugPrint('AdminMemberDetailScreen: person memberships read failed: $e');
     }
   }
 
@@ -216,14 +221,14 @@ class _AdminMemberDetailScreenState
                   padding:
                       const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                   decoration: BoxDecoration(
-                    color: AppTheme.primaryViolet.withOpacity(0.1),
+                    color: AppTheme.brandInk.withOpacity(0.1),
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Text(
                     DateFormat('yyyy년 M월').format(date),
                     style: const TextStyle(
                         fontWeight: FontWeight.bold,
-                        color: AppTheme.primaryViolet,
+                        color: AppTheme.brandInk,
                         fontSize: 13),
                   ),
                 ),
@@ -246,18 +251,10 @@ class _AdminMemberDetailScreenState
       padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
       child: Row(
         children: [
-          CircleAvatar(
+          GrooAvatar(
+            imageUrl: _avatarUrl,
             radius: 36,
-            backgroundColor: AppTheme.primaryViolet.withOpacity(0.1),
-            child: Text(
-              widget.fullName.length >= 2
-                  ? widget.fullName.substring(widget.fullName.length - 2)
-                  : widget.fullName,
-              style: const TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.bold,
-                  color: AppTheme.primaryViolet),
-            ),
+            backgroundColor: AppTheme.brandInk.withOpacity(0.1),
           ),
           const SizedBox(width: 20),
           Expanded(
@@ -294,16 +291,15 @@ class _AdminMemberDetailScreenState
                         padding: const EdgeInsets.symmetric(
                             horizontal: 8, vertical: 4),
                         decoration: BoxDecoration(
-                          color: AppTheme.primaryViolet.withValues(alpha: 0.08),
+                          color: AppTheme.brandInk.withValues(alpha: 0.08),
                           borderRadius: BorderRadius.circular(999),
                           border: Border.all(
-                              color: AppTheme.primaryViolet
-                                  .withValues(alpha: 0.18)),
+                              color: AppTheme.brandInk.withValues(alpha: 0.18)),
                         ),
                         child: Text(
                           '$label · $role',
                           style: const TextStyle(
-                            color: AppTheme.primaryViolet,
+                            color: AppTheme.brandInk,
                             fontSize: 11,
                             fontWeight: FontWeight.w800,
                             fontFamily: 'Pretendard',
@@ -339,9 +335,10 @@ class _AdminMemberDetailScreenState
         final threshold = currentGroup['climbing_threshold'] ?? 4;
 
         return FutureBuilder<Map<String, dynamic>?>(
-          future: ref
-              .read(repositoryProvider)
-              .getDirectoryMember(widget.directoryMemberId),
+          future: ref.read(repositoryProvider).getDirectoryMember(
+              widget.directoryMemberId,
+              departmentId: widget.departmentId,
+              groupId: widget.groupId),
           builder: (context, snapshot) {
             if (!snapshot.hasData) return const SizedBox.shrink();
             final memberData = snapshot.data;
@@ -427,11 +424,11 @@ class _AdminMemberDetailScreenState
                                   padding: const EdgeInsets.symmetric(
                                       horizontal: 12, vertical: 6),
                                   decoration: BoxDecoration(
-                                    color: AppTheme.primaryViolet
+                                    color: AppTheme.brandInk
                                         .withValues(alpha: 0.1),
                                     borderRadius: BorderRadius.circular(10),
                                     border: Border.all(
-                                      color: AppTheme.primaryViolet
+                                      color: AppTheme.brandInk
                                           .withValues(alpha: 0.3),
                                     ),
                                   ),
@@ -439,15 +436,14 @@ class _AdminMemberDetailScreenState
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
                                       const Icon(LucideIcons.arrowLeftRight,
-                                          size: 14,
-                                          color: AppTheme.primaryViolet),
+                                          size: 14, color: AppTheme.brandInk),
                                       const SizedBox(width: 6),
                                       const Text(
                                         '조 편성',
                                         style: TextStyle(
                                           fontSize: 12,
                                           fontWeight: FontWeight.w700,
-                                          color: AppTheme.primaryViolet,
+                                          color: AppTheme.brandInk,
                                           fontFamily: 'Pretendard',
                                         ),
                                       ),
@@ -464,10 +460,10 @@ class _AdminMemberDetailScreenState
                             child: LinearProgressIndicator(
                               value: progress,
                               minHeight: 8,
-                              backgroundColor: AppTheme.primaryViolet
-                                  .withValues(alpha: 0.08),
+                              backgroundColor:
+                                  AppTheme.brandInk.withValues(alpha: 0.08),
                               valueColor: const AlwaysStoppedAnimation<Color>(
-                                AppTheme.primaryViolet,
+                                AppTheme.brandInk,
                               ),
                             ),
                           ),
@@ -526,7 +522,7 @@ class _AdminMemberDetailScreenState
             Row(
               children: [
                 Icon(Icons.calendar_today_rounded,
-                    size: 14, color: AppTheme.primaryViolet),
+                    size: 14, color: AppTheme.brandInk),
                 SizedBox(width: 6),
                 Text(dateDisplay,
                     style: const TextStyle(
@@ -558,7 +554,7 @@ class _AdminMemberDetailScreenState
   Future<void> _showMoveGroupDialog() async {
     final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
-    final movedGroupName = await showDialog<String>(
+    final movedGroupName = await showAppShadDialog<String>(
       context: context,
       builder: (context) => _MoveGroupDialog(
         departmentId: widget.departmentId,
@@ -869,13 +865,12 @@ class _MoveGroupDialogState extends ConsumerState<_MoveGroupDialog> {
       final repo = ref.read(repositoryProvider);
 
       // 1. 프로필 연결 여부 확인
-      final memberRes = await Supabase.instance.client
-          .from('member_directory')
-          .select('profile_id, full_name, church_id')
-          .eq('id', widget.directoryMemberId)
-          .single();
-
-      final String? profileId = memberRes['profile_id'];
+      final memberRes = await repo.getDirectoryMember(widget.directoryMemberId,
+          departmentId: widget.departmentId, groupId: widget.currentGroupId);
+      if (memberRes == null) {
+        throw StateError('이동할 성도의 소속을 확인하지 못했습니다. 다시 불러와 주세요.');
+      }
+      final String? profileId = memberRes['profile_id']?.toString();
 
       final groups =
           await ref.read(departmentGroupsProvider(widget.departmentId).future);

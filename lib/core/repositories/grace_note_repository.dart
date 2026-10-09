@@ -1,10 +1,15 @@
+import 'dart:convert';
+import 'roster_account_links.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../error/exceptions.dart';
 import 'package:grace_note/core/models/models.dart';
 import 'package:grace_note/core/utils/attendance_summary.dart';
 import 'package:grace_note/core/utils/group_record_submission_status.dart';
 import 'package:grace_note/core/utils/prayer_entry_draft_state.dart';
+import 'package:grace_note/core/utils/prayer_entry_public_projection.dart';
 import 'package:grace_note/core/utils/record_completion_status.dart';
+import 'package:grace_note/core/utils/service_week.dart';
+import 'package:grace_note/core/services/push_notification_service.dart';
 import 'package:flutter/foundation.dart';
 
 class _SeasonPlanMembersResult {
@@ -40,7 +45,15 @@ class _SeasonPlanGroupsResult {
 }
 
 class GraceNoteRepository {
-  final _supabase = Supabase.instance.client;
+  final SupabaseClient _supabase;
+  final Future<void> Function() _removePushToken;
+
+  GraceNoteRepository({
+    SupabaseClient? client,
+    @visibleForTesting Future<void> Function()? removePushToken,
+  })  : _supabase = client ?? Supabase.instance.client,
+        _removePushToken =
+            removePushToken ?? PushNotificationService().removeToken;
 
   Future<DateTime?> _getWeekDate(String weekId) async {
     try {
@@ -64,18 +77,11 @@ class GraceNoteRepository {
   ) {
     if (weekDate == null) return group['is_active'] == true;
 
-    final weekStart = DateTime(weekDate.year, weekDate.month, weekDate.day);
-    final weekEnd = weekStart.add(const Duration(days: 1));
-
-    // [FIX] UTC timestamp → 로컬 변환 후 비교
-    DateTime? parseLocalDate(dynamic value) {
-      final parsed = DateTime.tryParse(value?.toString() ?? '');
-      return parsed?.toLocal();
-    }
-
-    final activeFrom = parseLocalDate(group['active_from']) ??
-        parseLocalDate(group['created_at']);
-    final endedAt = parseLocalDate(group['ended_at']);
+    final weekStart = serviceWeekStartUtc(weekDate);
+    final weekEnd = weekStart.add(const Duration(days: 7));
+    final activeFrom = parseServiceDate(group['active_from']) ??
+        parseServiceDate(group['created_at']);
+    final endedAt = parseServiceDate(group['ended_at']);
 
     if (activeFrom != null && !activeFrom.isBefore(weekEnd)) return false;
     if (endedAt != null && endedAt.isBefore(weekStart)) return false;
@@ -88,25 +94,17 @@ class GraceNoteRepository {
   ) {
     if (weekDate == null) return membership['status'] == 'active';
 
-    final weekStart = DateTime(weekDate.year, weekDate.month, weekDate.day);
-    final weekEnd = weekStart.add(const Duration(days: 1));
+    final weekStart = serviceWeekStartUtc(weekDate);
+    final weekEnd = weekStart.add(const Duration(days: 7));
     final group = membership['groups'] is Map<String, dynamic>
         ? membership['groups'] as Map<String, dynamic>
         : <String, dynamic>{};
 
-    // [FIX] UTC timestamp를 로컬 DateTime으로 변환 후 비교해야 함.
-    // Dart에서 DateTime.tryParse("2026-06-13T23:59:59+00:00")는 isUtc=true를 반환하고
-    // DateTime(year, month, day)는 isUtc=false(로컬)라 섞어 비교하면 잘못된 결과가 나옴.
-    DateTime? parseLocalDate(dynamic value) {
-      final parsed = DateTime.tryParse(value?.toString() ?? '');
-      return parsed?.toLocal();
-    }
-
-    final startsAt = parseLocalDate(membership['starts_at']) ??
-        parseLocalDate(group['active_from']);
-    final endsAt = parseLocalDate(membership['ends_at']);
-    final groupActiveFrom = parseLocalDate(group['active_from']);
-    final groupEndedAt = parseLocalDate(group['ended_at']);
+    final startsAt = parseServiceDate(membership['starts_at']) ??
+        parseServiceDate(group['active_from']);
+    final endsAt = parseServiceDate(membership['ends_at']);
+    final groupActiveFrom = parseServiceDate(group['active_from']);
+    final groupEndedAt = parseServiceDate(group['ended_at']);
 
     if (startsAt != null && !startsAt.isBefore(weekEnd)) return false;
     if (groupActiveFrom != null && !groupActiveFrom.isBefore(weekEnd)) {
@@ -292,6 +290,7 @@ class GraceNoteRepository {
       };
       final planGroups = <Map<String, dynamic>>[];
       final includedGroupIds = <String>{};
+      final plannedSourceGroupIds = <String>{};
 
       for (final row in List<Map<String, dynamic>>.from(planRowsResponse)) {
         final sourceGroupId = row['source_group_id']?.toString();
@@ -301,6 +300,7 @@ class GraceNoteRepository {
           // 앱의 주차별 조 목록에는 포함하지 않는다.
           continue;
         }
+        plannedSourceGroupIds.add(sourceGroupId);
 
         final planGroupForWeek = _membershipWasInUseOnWeek({
           'starts_at': row['starts_week_date'],
@@ -338,8 +338,26 @@ class GraceNoteRepository {
         if (includedGroupIds.contains(recordGroupId)) continue;
         final recordGroup = liveGroupById[recordGroupId];
         if (recordGroup != null) {
+          includedGroupIds.add(recordGroupId);
           planGroups.add(recordGroup);
         }
+      }
+
+      // A live group can be created or restored after the current season was
+      // applied. Keep it visible for its real active period until the next
+      // season sync adds a source_group_id plan row. This matches the personal
+      // membership path, which already reads the canonical live membership.
+      for (final liveGroup in allGroups) {
+        final groupId = liveGroup['id']?.toString();
+        if (groupId == null ||
+            groupId.isEmpty ||
+            includedGroupIds.contains(groupId) ||
+            plannedSourceGroupIds.contains(groupId) ||
+            !_groupWasInUseOnWeek(liveGroup, weekDate)) {
+          continue;
+        }
+        includedGroupIds.add(groupId);
+        planGroups.add(liveGroup);
       }
 
       return _SeasonPlanGroupsResult.applied(planGroups);
@@ -459,119 +477,217 @@ class GraceNoteRepository {
     }
   }
 
-  Future<Set<String>> _getRelatedDirectoryIdsByPhase2Person(
-      String directoryMemberId) async {
-    try {
-      final profile = await _supabase
-          .from('member_profiles')
-          .select('person_id')
-          .eq('member_directory_id', directoryMemberId)
-          .maybeSingle();
-
-      final personId = profile?['person_id']?.toString();
-      if (personId == null || personId.isEmpty) return {directoryMemberId};
-
-      final profiles = await _supabase
-          .from('member_profiles')
-          .select('member_directory_id')
-          .eq('person_id', personId)
-          .not('member_directory_id', 'is', null);
-
-      final ids = List<Map<String, dynamic>>.from(profiles)
-          .map((row) => row['member_directory_id']?.toString())
-          .whereType<String>()
-          .toSet();
-
-      ids.add(directoryMemberId);
-      return ids;
-    } catch (e) {
-      debugPrint(
-          'GraceNoteRepository: Phase 2 related directory lookup failed: $e');
-      return {directoryMemberId};
-    }
-  }
-
   Future<List<Map<String, dynamic>>> _enrichPrayerRowsWithPhase2MemberInfo(
       List<Map<String, dynamic>> rows) async {
-    final directoryIds = rows
-        .map((row) => row['directory_member_id']?.toString())
+    String? normalizeId(dynamic value) {
+      final normalized = value?.toString().trim();
+      return normalized == null || normalized.isEmpty ? null : normalized;
+    }
+
+    final membershipIds = rows
+        .map((row) => normalizeId(row['membership_id']))
         .whereType<String>()
+        .where((id) => id.isNotEmpty)
+        .toSet()
+        .toList();
+    final directoryIds = rows
+        .where((row) => normalizeId(row['membership_id']) == null)
+        .map((row) => normalizeId(row['directory_member_id']))
+        .whereType<String>()
+        .where((id) => id.isNotEmpty)
+        .toSet()
+        .toList();
+    final personIds = rows
+        .where((row) =>
+            normalizeId(row['membership_id']) == null &&
+            normalizeId(row['directory_member_id']) == null)
+        .map((row) => normalizeId(row['person_id']))
+        .whereType<String>()
+        .where((id) => id.isNotEmpty)
         .toSet()
         .toList();
     final recordedGroupIds = rows
         .map((row) =>
-            row['recorded_group_id']?.toString() ?? row['group_id']?.toString())
+            normalizeId(row['recorded_group_id']) ??
+            normalizeId(row['group_id']))
         .whereType<String>()
+        .where((id) => id.isNotEmpty)
         .toSet()
         .toList();
 
-    if (directoryIds.isEmpty && recordedGroupIds.isEmpty) return rows;
+    if (directoryIds.isEmpty &&
+        personIds.isEmpty &&
+        membershipIds.isEmpty &&
+        recordedGroupIds.isEmpty) {
+      return rows;
+    }
 
     try {
-      final Map<String, Map<String, dynamic>> groupById = {};
-      if (recordedGroupIds.isNotEmpty) {
-        final groupsResponse = await _supabase
-            .from('groups')
-            .select('id, name, color_hex')
-            .inFilter('id', recordedGroupIds);
+      // The view is one row per canonical membership. Query it by each
+      // already-known identity instead of loading a department-wide result.
+      // This keeps a legacy directory id opaque and prevents selecting a
+      // person's unrelated historical department as the display context.
+      const canonicalSelect =
+          'membership_id, legacy_member_directory_id, person_id, '
+          'church_id, department_id, department_name, group_id, group_name, '
+          'profile_id, display_name, full_name, role, role_in_group, status, '
+          'membership_state, is_active, starts_at, ends_at, family_name, '
+          'spouse_name, children_info, notes, birth_date, '
+          'wedding_anniversary, avatar_url';
 
-        for (final group in List<Map<String, dynamic>>.from(groupsResponse)) {
-          final id = group['id']?.toString();
-          if (id != null) groupById[id] = group;
-        }
+      Future<List<Map<String, dynamic>>> readCanonicalRows(
+          String column, List<String> ids) async {
+        if (ids.isEmpty) return const <Map<String, dynamic>>[];
+        final response = await _supabase
+            .from('person_department_directory_read')
+            .select(canonicalSelect)
+            .inFilter(column, ids);
+        return List<Map<String, dynamic>>.from(response);
       }
 
-      final memberProfilesResponse = directoryIds.isEmpty
-          ? <Map<String, dynamic>>[]
-          : await _supabase
-              .from('member_profiles')
-              .select(
-                  'person_id, profile_id, member_directory_id, full_name, family_name')
-              .inFilter('member_directory_id', directoryIds);
-
-      final memberProfiles =
-          List<Map<String, dynamic>>.from(memberProfilesResponse);
-      final profileByDirectoryId = {
-        for (final profile in memberProfiles)
-          if (profile['member_directory_id'] != null)
-            profile['member_directory_id'].toString(): profile
+      // The group labels and identity rows are independent network reads.
+      final lookups = <Future<List<Map<String, dynamic>>>>[
+        readCanonicalRows('membership_id', membershipIds),
+        readCanonicalRows('legacy_member_directory_id', directoryIds),
+        readCanonicalRows('person_id', personIds),
+        recordedGroupIds.isEmpty
+            ? Future.value(const <Map<String, dynamic>>[])
+            : _supabase
+                .from('groups')
+                .select('id, name, color_hex')
+                .inFilter('id', recordedGroupIds)
+                .then((rows) => List<Map<String, dynamic>>.from(rows)),
+      ];
+      final results = await Future.wait(lookups);
+      final canonicalRows = <Map<String, dynamic>>[];
+      for (final result in results.take(3)) {
+        canonicalRows.addAll(result);
+      }
+      final groupById = <String, Map<String, dynamic>>{
+        for (final group in results[3])
+          if (group['id'] != null) group['id'].toString(): group,
       };
 
-      final personIds = memberProfiles
-          .map((profile) => profile['person_id']?.toString())
-          .whereType<String>()
-          .toSet()
-          .toList();
+      // The same row can be returned by more than one identity lookup.
+      final canonicalByKey = <String, Map<String, dynamic>>{};
+      for (final canonical in canonicalRows) {
+        final key = canonical['membership_id']?.toString() ??
+            '${canonical['person_id']}:${canonical['department_id']}:'
+                '${canonical['group_id']}:${canonical['starts_at']}';
+        canonicalByKey[key] = canonical;
+      }
 
-      final Map<String, Map<String, dynamic>> membershipByDirectoryId = {};
-      if (personIds.isNotEmpty) {
-        final membershipsResponse = await _supabase
-            .from('memberships')
-            .select(
-                'person_id, legacy_member_directory_id, role, status, groups(name)')
-            .inFilter('person_id', personIds)
-            .not('legacy_member_directory_id', 'is', null);
-
-        for (final membership
-            in List<Map<String, dynamic>>.from(membershipsResponse)) {
-          final directoryId =
-              membership['legacy_member_directory_id']?.toString();
-          if (directoryId == null) continue;
-          final existing = membershipByDirectoryId[directoryId];
-          if (existing == null || existing['status'] != 'active') {
-            membershipByDirectoryId[directoryId] = membership;
-          }
+      final canonicalByMembershipId = <String, List<Map<String, dynamic>>>{};
+      final canonicalByDirectoryId = <String, List<Map<String, dynamic>>>{};
+      final canonicalByPersonId = <String, List<Map<String, dynamic>>>{};
+      for (final canonical in canonicalByKey.values) {
+        void addToIndex(
+            Map<String, List<Map<String, dynamic>>> index, dynamic value) {
+          final key = value?.toString();
+          if (key == null || key.isEmpty) return;
+          (index[key] ??= <Map<String, dynamic>>[]).add(canonical);
         }
+
+        addToIndex(canonicalByMembershipId, canonical['membership_id']);
+        addToIndex(
+            canonicalByDirectoryId, canonical['legacy_member_directory_id']);
+        addToIndex(canonicalByPersonId, canonical['person_id']);
+      }
+
+      ({Map<String, dynamic> row, bool uniqueContext})? canonicalForRow(
+          Map<String, dynamic> row) {
+        final membershipId = normalizeId(row['membership_id']);
+        final directoryId = normalizeId(row['directory_member_id']);
+        final personId = normalizeId(row['person_id']);
+        final departmentId = normalizeId(row['recorded_department_id']);
+        final groupId = normalizeId(row['recorded_group_id']) ??
+            normalizeId(row['group_id']);
+
+        // An explicit membership snapshot is authoritative. Do not replace
+        // it with another period when RLS hides the requested membership.
+        var candidates = membershipId == null
+            ? <Map<String, dynamic>>[]
+            : List<Map<String, dynamic>>.from(
+                canonicalByMembershipId[membershipId] ?? const []);
+        if (membershipId == null) {
+          candidates = directoryId != null
+              ? List<Map<String, dynamic>>.from(
+                  canonicalByDirectoryId[directoryId] ?? const [])
+              : personId != null
+                  ? List<Map<String, dynamic>>.from(
+                      canonicalByPersonId[personId] ?? const [])
+                  : <Map<String, dynamic>>[];
+        }
+
+        if (personId != null) {
+          candidates = candidates
+              .where(
+                  (candidate) => candidate['person_id']?.toString() == personId)
+              .toList();
+        }
+        if (departmentId != null) {
+          candidates = candidates
+              .where((candidate) =>
+                  candidate['department_id']?.toString() == departmentId)
+              .toList();
+        }
+        if (groupId != null) {
+          candidates = candidates
+              .where(
+                  (candidate) => candidate['group_id']?.toString() == groupId)
+              .toList();
+        }
+        if (candidates.isEmpty) return null;
+
+        // Periods sharing one legacy id are allowed. A record without a
+        // membership snapshot may use their canonical identity for the name,
+        // but only a uniquely matching context can supply role/detail fields.
+        candidates.sort((a, b) {
+          final aStarts = DateTime.tryParse(a['starts_at']?.toString() ?? '');
+          final bStarts = DateTime.tryParse(b['starts_at']?.toString() ?? '');
+          if (aStarts == null && bStarts == null) return 0;
+          if (aStarts == null) return 1;
+          if (bStarts == null) return -1;
+          return bStarts.compareTo(aStarts);
+        });
+        return (
+          row: candidates.first,
+          uniqueContext: membershipId != null || candidates.length == 1,
+        );
       }
 
       return rows.map((row) {
-        final directoryId = row['directory_member_id']?.toString();
-        final recordedGroupId =
-            row['recorded_group_id']?.toString() ?? row['group_id']?.toString();
+        final directoryId = normalizeId(row['directory_member_id']);
+        final recordedGroupId = normalizeId(row['recorded_group_id']) ??
+            normalizeId(row['group_id']);
         final recordedGroup =
             recordedGroupId == null ? null : groupById[recordedGroupId];
 
-        if (directoryId == null) {
+        final canonicalMatch = canonicalForRow(row);
+        final canonical = canonicalMatch?.row;
+        final canonicalDepartmentId = canonical?['department_id']?.toString();
+        final recordedDepartmentId = normalizeId(row['recorded_department_id']);
+        final canonicalGroupId = canonical?['group_id']?.toString();
+        final canonicalContextMatches = canonicalMatch != null &&
+            (row['membership_id']?.toString() ==
+                    canonical!['membership_id']?.toString() ||
+                (canonicalMatch.uniqueContext &&
+                    ((recordedDepartmentId != null &&
+                            canonicalDepartmentId == recordedDepartmentId &&
+                            (recordedGroupId == null ||
+                                canonicalGroupId == recordedGroupId)) ||
+                        (recordedDepartmentId == null &&
+                            recordedGroupId != null &&
+                            canonicalGroupId == recordedGroupId))));
+        final detailsMatch = canonical != null &&
+            recordedDepartmentId != null &&
+            canonicalDepartmentId == recordedDepartmentId;
+        final hasMemberIdentity = directoryId != null ||
+            normalizeId(row['person_id']) != null ||
+            normalizeId(row['membership_id']) != null ||
+            canonical != null;
+
+        if (!hasMemberIdentity) {
           return {
             ...row,
             if (recordedGroup?['name'] != null)
@@ -581,38 +697,49 @@ class GraceNoteRepository {
           };
         }
 
-        final profile = profileByDirectoryId[directoryId];
-        final membership = membershipByDirectoryId[directoryId];
-        if (profile == null && membership == null && recordedGroup == null) {
-          return row;
-        }
-
-        final memberDirectory = Map<String, dynamic>.from(
-            (row['member_directory'] as Map?) ??
-                (row['member'] as Map?) ??
-                <String, dynamic>{});
-
-        final group = membership?['groups'];
-        final enrichedMemberDirectory = {
-          ...memberDirectory,
-          'id': directoryId,
-          if (profile?['person_id'] != null) 'person_id': profile!['person_id'],
-          if (profile?['profile_id'] != null)
-            'profile_id': profile!['profile_id'],
-          if (profile?['full_name'] != null) 'full_name': profile!['full_name'],
-          if (profile?['family_name'] != null)
-            'family_name': profile!['family_name'],
-          if (group is Map && group['name'] != null)
-            'group_name': group['name'],
+        // Do not carry family fields from an old embedded alias. If the
+        // canonical detail row is hidden by RLS, the fields remain empty.
+        final enrichedMemberDirectory = <String, dynamic>{
+          if (directoryId != null) 'id': directoryId,
+          if (row['person_id'] != null) 'person_id': row['person_id'],
+          if (row['membership_id'] != null)
+            'membership_id': row['membership_id'],
+          if (canonical?['person_id'] != null)
+            'person_id': canonical!['person_id'],
+          if (canonical?['profile_id'] != null)
+            'profile_id': canonical!['profile_id'],
+          if (canonical?['display_name'] != null)
+            'display_name': canonical!['display_name'],
+          if (canonical?['display_name'] != null)
+            'full_name': canonical!['display_name'],
+          if (canonical?['birth_date'] != null)
+            'birth_date': canonical!['birth_date'],
+          if (canonical?['wedding_anniversary'] != null)
+            'wedding_anniversary': canonical!['wedding_anniversary'],
+          if (canonical?['avatar_url'] != null)
+            'avatar_url': canonical!['avatar_url'],
+          if (detailsMatch) ...{
+            'family_name': canonical['family_name'],
+            'spouse_name': canonical['spouse_name'],
+            'children_info': canonical['children_info'],
+            'notes': canonical['notes'],
+          },
+          if (canonicalContextMatches && canonical['group_name'] != null)
+            'group_name': canonical['group_name'],
+          if (canonicalContextMatches && canonical['role_in_group'] != null)
+            'role_in_group': canonical['role_in_group'],
+          if (canonicalContextMatches && canonical['status'] != null)
+            'membership_status': canonical['status'],
           if (recordedGroup?['name'] != null)
             'recorded_group_name': recordedGroup!['name'],
           if (recordedGroup?['color_hex'] != null)
             'recorded_group_color_hex': recordedGroup!['color_hex'],
-          if (membership?['role'] != null) 'role_in_group': membership!['role'],
-          if (membership?['status'] != null)
-            'membership_status': membership!['status'],
-          'phase2_member_source': 'member_profiles',
+          'phase2_member_source': 'person_department_directory_read',
         };
+
+        if (enrichedMemberDirectory.isEmpty && recordedGroup == null) {
+          return row;
+        }
 
         return {
           ...row,
@@ -672,19 +799,6 @@ class GraceNoteRepository {
     }
   }
 
-  // 특정 조원의 활성 Group Member ID 조회
-  Future<String?> getActiveGroupMemberId(
-      String groupId, String profileId) async {
-    final res = await _supabase
-        .from('group_members')
-        .select('id')
-        .eq('group_id', groupId)
-        .eq('profile_id', profileId)
-        .eq('is_active', true)
-        .maybeSingle();
-    return res?['id'];
-  }
-
   Future<Map<String, Map<String, dynamic>>>
       _resolvePhase3SnapshotsForDirectoryMembers({
     required Set<String> directoryMemberIds,
@@ -732,16 +846,23 @@ class GraceNoteRepository {
           .toList();
       if (missingDirectoryIds.isEmpty) return result;
 
-      final memberProfileResponse = await _supabase
-          .from('member_profiles')
-          .select('member_directory_id, person_id')
-          .inFilter('member_directory_id', missingDirectoryIds);
-      final personByDirectoryId = {
-        for (final row
-            in List<Map<String, dynamic>>.from(memberProfileResponse))
-          if (row['member_directory_id'] != null)
-            row['member_directory_id'].toString(): row['person_id']
-      };
+      final canonicalRows =
+          await _readCanonicalRowsForLegacyOrMembershipIds(missingDirectoryIds);
+      final rowsByDirectoryAndGroup = <String, List<Map<String, dynamic>>>{};
+      for (final row in canonicalRows) {
+        final groupId = row['group_id']?.toString();
+        if (groupId == null || groupId.isEmpty) continue;
+        for (final directoryId in {
+          row['legacy_member_directory_id']?.toString(),
+          row['membership_id']?.toString(),
+        }) {
+          if (directoryId != null && directoryId.isNotEmpty) {
+            (rowsByDirectoryAndGroup['$groupId:$directoryId'] ??=
+                    <Map<String, dynamic>>[])
+                .add(row);
+          }
+        }
+      }
 
       final groupResponse = await _supabase
           .from('groups')
@@ -755,13 +876,21 @@ class GraceNoteRepository {
       for (final directoryId in missingDirectoryIds) {
         for (final groupId in groups) {
           final key = '$groupId:$directoryId';
+          final selected = _selectCanonicalDirectoryRow(
+            rowsByDirectoryAndGroup[key] ?? const <Map<String, dynamic>>[],
+            groupId: groupId,
+          );
           result.putIfAbsent(
               key,
               () => {
-                    if (personByDirectoryId[directoryId] != null)
-                      'person_id': personByDirectoryId[directoryId],
+                    if (selected?['person_id'] != null)
+                      'person_id': selected!['person_id'],
+                    if (selected?['membership_id'] != null)
+                      'membership_id': selected!['membership_id'],
                     'recorded_group_id': groupId,
-                    if (departmentByGroupId[groupId] != null)
+                    if (selected?['department_id'] != null)
+                      'recorded_department_id': selected!['department_id']
+                    else if (departmentByGroupId[groupId] != null)
                       'recorded_department_id': departmentByGroupId[groupId],
                   });
         }
@@ -866,6 +995,42 @@ class GraceNoteRepository {
     return payloads;
   }
 
+  String _recordIdentityKey(Map<String, dynamic> payload) {
+    return '${payload['week_id']}:${payload['person_id']}:${payload['recorded_group_id']}';
+  }
+
+  void _assertRecordIdentity(
+    Map<String, dynamic> payload, {
+    required String recordType,
+    required int index,
+  }) {
+    final weekId = payload['week_id']?.toString().trim();
+    final personId = payload['person_id']?.toString().trim();
+    final recordedGroupId = payload['recorded_group_id']?.toString().trim();
+    if (weekId == null ||
+        weekId.isEmpty ||
+        personId == null ||
+        personId.isEmpty ||
+        recordedGroupId == null ||
+        recordedGroupId.isEmpty) {
+      throw StateError('$recordType ${index + 1}번째 기록을 저장할 수 없습니다: '
+          'week_id, person_id, recorded_group_id가 확정되지 않았습니다.');
+    }
+  }
+
+  void _assertRecordIdentities(
+    List<Map<String, dynamic>> payloads, {
+    required String recordType,
+  }) {
+    for (var index = 0; index < payloads.length; index++) {
+      _assertRecordIdentity(
+        payloads[index],
+        recordType: recordType,
+        index: index,
+      );
+    }
+  }
+
   Future<void> saveAttendanceAndPrayers({
     required List<AttendanceModel> attendanceList,
     required List<PrayerEntryModel> prayerList,
@@ -891,25 +1056,33 @@ class GraceNoteRepository {
       groupIds: snapshotGroupIds,
     );
 
-    // 1. Attendance Upsert (group-scoped for multi-membership weeks)
-    if (attendanceList.isNotEmpty) {
-      // 팁: attendanceList의 각 항목에는 저장 시점의 groupId가 이미 포함되어 있어야 함
-      final attendancePayloads = await _buildPhase3AttendancePayloads(
-        attendanceList,
-        preloadedSnapshots: snapshots,
-      );
+    // Build and validate every record before the first write. The directory id
+    // is a display/link field; it must never be guessed as the record person.
+    final attendancePayloads = attendanceList.isEmpty
+        ? <Map<String, dynamic>>[]
+        : await _buildPhase3AttendancePayloads(
+            attendanceList,
+            preloadedSnapshots: snapshots,
+          );
+    final prayerPayloads = prayerList.isEmpty
+        ? <Map<String, dynamic>>[]
+        : await _buildPhase3PrayerPayloads(
+            prayerList,
+            preloadedSnapshots: snapshots,
+          );
+    _assertRecordIdentities(attendancePayloads, recordType: '출석');
+    _assertRecordIdentities(prayerPayloads, recordType: '기도');
+
+    // 1. Attendance Upsert (person + recorded group scoped for multi-membership weeks)
+    if (attendancePayloads.isNotEmpty) {
       await _supabase.from('attendance').upsert(
             attendancePayloads,
-            onConflict: 'week_id,directory_member_id,group_id',
+            onConflict: 'week_id,person_id,recorded_group_id',
           );
     }
 
-    // 2. Prayer Entries Upsert (directory_member_id 기반)
-    if (prayerList.isNotEmpty) {
-      final prayerPayloads = await _buildPhase3PrayerPayloads(
-        prayerList,
-        preloadedSnapshots: snapshots,
-      );
+    // 2. Prayer Entries Upsert (person + recorded group scoped)
+    if (prayerPayloads.isNotEmpty) {
       final existingRowsByKey = <String, Map<String, dynamic>>{};
       final weekIds = prayerPayloads
           .map((payload) => payload['week_id']?.toString())
@@ -917,32 +1090,40 @@ class GraceNoteRepository {
           .where((id) => id.isNotEmpty)
           .toSet()
           .toList();
-      final directoryMemberIds = prayerPayloads
-          .map((payload) => payload['directory_member_id']?.toString())
+      final personIds = prayerPayloads
+          .map((payload) => payload['person_id']?.toString())
+          .whereType<String>()
+          .where((id) => id.isNotEmpty)
+          .toSet()
+          .toList();
+      final recordedGroupIds = prayerPayloads
+          .map((payload) => payload['recorded_group_id']?.toString())
           .whereType<String>()
           .where((id) => id.isNotEmpty)
           .toSet()
           .toList();
 
-      if (weekIds.isNotEmpty && directoryMemberIds.isNotEmpty) {
+      if (weekIds.isNotEmpty &&
+          personIds.isNotEmpty &&
+          recordedGroupIds.isNotEmpty) {
         final existingRows = await _supabase
             .from('prayer_entries')
-            .select('id, week_id, directory_member_id, status')
+            .select(prayerEntryPublicSelectColumns)
             .inFilter('week_id', weekIds)
-            .inFilter('directory_member_id', directoryMemberIds);
+            .inFilter('person_id', personIds)
+            .inFilter('recorded_group_id', recordedGroupIds);
         for (final row in List<Map<String, dynamic>>.from(existingRows)) {
-          final key = '${row['week_id']}:${row['directory_member_id']}';
+          final key = _recordIdentityKey(row);
           existingRowsByKey[key] = row;
         }
       }
 
       final upsertPayloads = <Map<String, dynamic>>[];
       final draftUpdates = <Map<String, dynamic>>[];
-      final draftClears = <String>[];
       final now = DateTime.now().toUtc().toIso8601String();
 
       for (final payload in prayerPayloads) {
-        final key = '${payload['week_id']}:${payload['directory_member_id']}';
+        final key = _recordIdentityKey(payload);
         final existing = existingRowsByKey[key];
         final requestedStatus = payload['status']?.toString() ?? 'draft';
 
@@ -959,39 +1140,24 @@ class GraceNoteRepository {
         }
 
         final nextPayload = Map<String, dynamic>.from(payload);
-        if (requestedStatus == 'published') {
-          nextPayload.remove('draft_content');
-          nextPayload.remove('draft_updated_at');
-          final existingId = existing?['id']?.toString();
-          if (existingId != null && existingId.isNotEmpty) {
-            draftClears.add(existingId);
-          }
-        }
+        // Draft columns are editor-only. Autosave beside an existing
+        // published row is handled above; every upsert stays on the public
+        // record path and lets the publication trigger clear stale drafts.
+        nextPayload.remove('draft_content');
+        nextPayload.remove('draft_updated_at');
         upsertPayloads.add(nextPayload);
       }
 
       if (upsertPayloads.isNotEmpty) {
         await _supabase.from('prayer_entries').upsert(
               upsertPayloads,
-              onConflict: 'week_id,directory_member_id',
+              onConflict: 'week_id,person_id,recorded_group_id',
             );
       }
 
       for (final draftUpdate in draftUpdates) {
         final id = draftUpdate.remove('id');
         await _supabase.from('prayer_entries').update(draftUpdate).eq('id', id);
-      }
-
-      for (final id in draftClears) {
-        try {
-          await _supabase.from('prayer_entries').update({
-            'draft_content': null,
-            'draft_updated_at': null,
-          }).eq('id', id);
-        } catch (e) {
-          debugPrint(
-              'GraceNoteRepository: clearing pending prayer draft failed: $e');
-        }
       }
     }
   }
@@ -1110,10 +1276,10 @@ class GraceNoteRepository {
     bool includeDrafts = false,
     List<Map<String, dynamic>>? preloadedMembers,
   }) async {
-    // 1. 조원 명단 정보 먼저 확보
-    final weekDate = await _getWeekDate(weekId);
-    final members =
-        preloadedMembers ?? await getGroupMembers(groupId, weekDate: weekDate);
+    // The record screen has already loaded this week's roster. Avoid another
+    // week lookup and roster request when that snapshot is supplied.
+    final members = preloadedMembers ??
+        await getGroupMembers(groupId, weekDate: await _getWeekDate(weekId));
 
     // 2. 출석 및 기도제목 데이터 별도 조회
     // Attendance: No Join (Safest)
@@ -1128,54 +1294,39 @@ class GraceNoteRepository {
     // 하지만 UI에서 이름을 보여줘야 하므로, 여기서는 나중에 수동 매핑을 시도할 것임.
     var prayersQuery = _supabase
         .from('prayer_entries')
-        .select()
+        .select(prayerEntryPublicSelectColumns)
         .eq('week_id', weekId)
         .or('group_id.eq.$groupId,recorded_group_id.eq.$groupId');
     if (!includeDrafts) {
       prayersQuery = prayersQuery.eq('status', 'published');
     }
     final prayersTask = prayersQuery.order('created_at', ascending: true);
+    final submissionTask = () async {
+      try {
+        final submissionRows = await _supabase
+            .from('group_week_record_submissions')
+            .select(
+                'attendance_submitted_at, attendance_submission_kind, prayer_submitted_at, prayer_submission_kind, submission_note')
+            .eq('week_id', weekId)
+            .eq('group_id', groupId)
+            .limit(1);
+        final rows = List<Map<String, dynamic>>.from(submissionRows);
+        return rows.isEmpty ? null : rows.first;
+      } catch (e) {
+        debugPrint(
+            'GraceNoteRepository: group week submission lookup failed: $e');
+        return null;
+      }
+    }();
 
     final results = await Future.wait([attendanceTask, prayersTask]);
     final attendanceList = List<Map<String, dynamic>>.from(results[0]);
-    final prayersList = List<Map<String, dynamic>>.from(results[1]);
-
-    // 3. 누락된 멤버 및 기도 작성자 정보 추가 조회
-    // Attendance용 ID 수집
-    final currentMemberIds = members.map((m) => m['id']).toSet();
-    final missingMemberIds = attendanceList
-        .map((a) => a['directory_member_id'] as String)
-        .where((id) => !currentMemberIds.contains(id))
-        .toSet();
-
-    // Prayers용 ID 수집 (directory_member_id)
-    final prayerMemberIds = prayersList
-        .map((p) => p['directory_member_id'] as String?)
-        .where((id) => id != null && !currentMemberIds.contains(id))
-        .cast<String>()
-        .toSet();
-
-    missingMemberIds.addAll(prayerMemberIds);
-
-    Map<String, dynamic> missingMembersMap = {};
-    if (missingMemberIds.isNotEmpty) {
-      try {
-        // 안전한 필드만 조회
-        final missingResponse = await _supabase
-            .from('member_directory')
-            .select(
-                'id, full_name, family_name, spouse_name, group_name, profile_id, person_id')
-            .inFilter('id', missingMemberIds.toList());
-
-        for (final m in missingResponse) {
-          missingMembersMap[m['id']] = m;
-        }
-      } catch (e) {
-        debugPrint('GraceNoteRepository: Failed to fetch missing members: $e');
-      }
+    var prayersList = List<Map<String, dynamic>>.from(results[1]);
+    if (includeDrafts) {
+      prayersList = await mergePrayerPendingDrafts(_supabase, prayersList);
     }
 
-    // 4. 데이터 병합 (Attendance)
+    // 3. 데이터 병합 (Attendance)
     final List<Map<String, dynamic>> attendanceWithInfo = [];
 
     // [FIX] 조장 화면에서도 미제출 시 빈 배열을 반환해야 "출석 등록하기" 버튼 노출 로직이 동작함
@@ -1190,9 +1341,6 @@ class GraceNoteRepository {
                   orElse: () => null,
                 );
 
-        // 2순위: 추가 조회된 이동/비활성 멤버 리스트
-        memberInfo ??= missingMembersMap[dirId];
-
         attendanceWithInfo.add(<String, dynamic>{
           ...att,
           'member_directory':
@@ -1201,7 +1349,7 @@ class GraceNoteRepository {
       }
     }
 
-    // 5. 데이터 병합 (Prayers)
+    // 4. 데이터 병합 (Prayers)
     // Prayer 객체에도 member_directory 정보를 넣어줘야 UI에서 이름을 표시함
     final List<Map<String, dynamic>> prayersWithInfo = [];
     for (final prayer in prayersList) {
@@ -1211,8 +1359,6 @@ class GraceNoteRepository {
                 (m) => m?['id'] == dirId,
                 orElse: () => null,
               );
-      memberInfo ??= missingMembersMap[dirId];
-
       prayersWithInfo.add({
         ...prayer,
         'member_directory': memberInfo ?? {'full_name': '알 수 없음', 'id': dirId},
@@ -1226,27 +1372,67 @@ class GraceNoteRepository {
     final enrichedRows =
         await _enrichPrayerRowsWithPhase2MemberInfo(combinedRows);
 
-    Map<String, dynamic>? submission;
-    try {
-      final submissionRows = await _supabase
-          .from('group_week_record_submissions')
-          .select(
-              'attendance_submitted_at, attendance_submission_kind, prayer_submitted_at, prayer_submission_kind, submission_note')
-          .eq('week_id', weekId)
-          .eq('group_id', groupId)
-          .limit(1);
-      final rows = List<Map<String, dynamic>>.from(submissionRows);
-      if (rows.isNotEmpty) submission = rows.first;
-    } catch (e) {
-      debugPrint(
-          'GraceNoteRepository: group week submission lookup failed: $e');
-    }
+    final submission = await submissionTask;
 
     return {
       'attendance': enrichedRows.take(attendanceWithInfo.length).toList(),
       'prayers': enrichedRows.skip(attendanceWithInfo.length).toList(),
       'record_submission': submission,
     };
+  }
+
+  /// Reads only the published prayers and prayer submission used by the
+  /// prayer-news group page. Attendance screens keep using [getWeeklyData],
+  /// which also resolves the historical roster.
+  Future<Map<String, dynamic>> getPrayerWeeklyFeed(
+    String groupId,
+    String weekId,
+  ) async {
+    if (groupId.isEmpty || weekId.isEmpty) {
+      return {'prayers': [], 'record_submission': null};
+    }
+
+    final results = await Future.wait<dynamic>([
+      _supabase
+          .from('prayer_entries')
+          .select(prayerEntryPublicSelectColumns)
+          .eq('week_id', weekId)
+          .eq('status', 'published')
+          .or('group_id.eq.$groupId,recorded_group_id.eq.$groupId')
+          .order('created_at', ascending: true),
+      _supabase
+          .from('group_week_record_submissions')
+          .select(
+              'prayer_submitted_at, prayer_submission_kind, submission_note')
+          .eq('week_id', weekId)
+          .eq('group_id', groupId)
+          .limit(1),
+    ]);
+
+    final prayers = await _enrichPrayerRowsWithPhase2MemberInfo(
+      List<Map<String, dynamic>>.from(results[0]),
+    );
+    final submissions = List<Map<String, dynamic>>.from(results[1]);
+    return {
+      'prayers': prayers,
+      'record_submission': submissions.isEmpty ? null : submissions.first,
+    };
+  }
+
+  /// Reads only attendance rows for a flow that already owns its roster.
+  /// Record screens that need both attendance and prayers keep using
+  /// [getWeeklyData].
+  Future<List<Map<String, dynamic>>> getGroupAttendanceForWeek(
+    String groupId,
+    String weekId,
+  ) async {
+    if (groupId.isEmpty || weekId.isEmpty) return const [];
+    final response = await _supabase
+        .from('attendance')
+        .select('id, week_id, group_id, directory_member_id, status')
+        .eq('week_id', weekId)
+        .eq('group_id', groupId);
+    return List<Map<String, dynamic>>.from(response);
   }
 
   Future<Map<String, RecordCompletionStatus>>
@@ -1357,41 +1543,69 @@ class GraceNoteRepository {
     if (departmentId.isEmpty || weekId.isEmpty) {
       return {'groups': [], 'prayers': []};
     }
-    final weekDate = await _getWeekDate(weekId);
-
-    // 1. 부서 내 조 조회: 선택 주차에 존재했거나 실제 기록이 있는 조만 포함한다.
-    final groupsResponse = await _supabase
-        .from('groups')
-        .select(
-            'id, name, color_hex, is_new_member_group, climbing_threshold, is_active, created_at, active_from, ended_at')
-        .eq('department_id', departmentId);
+    // Week metadata and the department's groups do not depend on each other.
+    final initial = await Future.wait<dynamic>([
+      _getWeekDate(weekId),
+      _supabase
+          .from('groups')
+          .select(
+              'id, name, color_hex, is_new_member_group, climbing_threshold, is_active, created_at, active_from, ended_at')
+          .eq('department_id', departmentId),
+    ]);
+    final weekDate = initial[0] as DateTime?;
+    final groupsResponse = initial[1];
 
     final allGroups = List<Map<String, dynamic>>.from(groupsResponse);
     final groupIds = allGroups.map((g) => g['id'] as String).toList();
     if (groupIds.isEmpty) return {'groups': [], 'prayers': []};
 
     // 2. 모든 조의 기도제목 조회
-    final prayersResponse = await _supabase
-        .from('prayer_entries')
-        .select(
-            '*, member_directory!directory_member_id(family_name, full_name, person_id, spouse_name)') // [FIX] 없는 컬럼 family_id 제거
-        .eq('status', 'published')
-        .eq('week_id', weekId)
-        .or(
-          [
-            'group_id.in.(${groupIds.join(',')})',
-            'recorded_group_id.in.(${groupIds.join(',')})',
-          ].join(','),
-        )
-        .order('family_name',
-            referencedTable: 'member_directory',
-            ascending: true,
-            nullsFirst: false)
-        .order('full_name',
-            referencedTable: 'member_directory', ascending: true);
+    final weekRows = await Future.wait<dynamic>([
+      _supabase
+          .from('prayer_entries')
+          .select(prayerEntryPublicSelectColumns)
+          .eq('status', 'published')
+          .eq('week_id', weekId)
+          .or(
+            [
+              'group_id.in.(${groupIds.join(',')})',
+              'recorded_group_id.in.(${groupIds.join(',')})',
+            ].join(','),
+          )
+          .order('created_at', ascending: true),
+      _supabase
+          .from('group_week_record_submissions')
+          .select(
+              'group_id, attendance_submitted_at, attendance_submission_kind, prayer_submitted_at, prayer_submission_kind, submission_note')
+          .eq('week_id', weekId)
+          .inFilter('group_id', groupIds),
+    ]);
+    final prayersResponse = weekRows[0];
+    final submissionResponse = weekRows[1];
 
     final enrichedPrayers = await _enrichPrayerRowsWithPhase2MemberInfo(
         List<Map<String, dynamic>>.from(prayersResponse));
+    // The previous embedded legacy join sorted by family_name/full_name. Keep
+    // that display order after enriching from the canonical view, while
+    // retaining the prayer row order for equal display keys.
+    enrichedPrayers.sort((a, b) {
+      final memberA = a['member_directory'] is Map
+          ? Map<String, dynamic>.from(a['member_directory'] as Map)
+          : const <String, dynamic>{};
+      final memberB = b['member_directory'] is Map
+          ? Map<String, dynamic>.from(b['member_directory'] as Map)
+          : const <String, dynamic>{};
+      final familyA = memberA['family_name']?.toString().trim() ?? '';
+      final familyB = memberB['family_name']?.toString().trim() ?? '';
+      if (familyA.isEmpty != familyB.isEmpty) {
+        return familyA.isEmpty ? 1 : -1;
+      }
+      final familyCompare = familyA.compareTo(familyB);
+      if (familyCompare != 0) return familyCompare;
+      final nameA = memberA['full_name']?.toString().trim() ?? '';
+      final nameB = memberB['full_name']?.toString().trim() ?? '';
+      return nameA.compareTo(nameB);
+    });
     final prayerGroupIds = enrichedPrayers
         .map((prayer) =>
             prayer['recorded_group_id']?.toString() ??
@@ -1421,19 +1635,12 @@ class GraceNoteRepository {
         .whereType<String>()
         .where((id) => id.isNotEmpty)
         .toList();
+    final groupIdsForWeekSet = groupIdsForWeek.toSet();
     final submissionByGroupId = <String, Map<String, dynamic>>{};
-    if (groupIdsForWeek.isNotEmpty) {
-      final submissionResponse = await _supabase
-          .from('group_week_record_submissions')
-          .select(
-              'group_id, attendance_submitted_at, attendance_submission_kind, prayer_submitted_at, prayer_submission_kind, submission_note')
-          .eq('week_id', weekId)
-          .inFilter('group_id', groupIdsForWeek);
-      for (final row in List<Map<String, dynamic>>.from(submissionResponse)) {
-        final groupId = row['group_id']?.toString();
-        if (groupId != null && groupId.isNotEmpty) {
-          submissionByGroupId[groupId] = row;
-        }
+    for (final row in List<Map<String, dynamic>>.from(submissionResponse)) {
+      final groupId = row['group_id']?.toString();
+      if (groupId != null && groupIdsForWeekSet.contains(groupId)) {
+        submissionByGroupId[groupId] = row;
       }
     }
 
@@ -1492,81 +1699,243 @@ class GraceNoteRepository {
         .toList();
   }
 
-  // 프로필 ID, 이름, 또는 전화번호로 성도 명부 정보 가져오기 (가장 강력한 버전)
-  Future<Map<String, dynamic>?> getMemberDirectoryEntry({
-    required String profileId,
-    required String fullName,
-    String? phone,
-  }) async {
-    final cleanName = fullName.trim();
-    final cleanPhone = phone?.trim() ?? '';
-
-    debugPrint(
-        'GraceNoteRepository: Seeking directory for [$cleanName] (ID: $profileId, Phone: $cleanPhone)');
-
-    try {
-      // 1. profile_id로 우선 조회
-      final byIdRes = await _supabase
-          .from('member_directory')
-          .select()
-          .eq('profile_id', profileId)
-          .limit(1);
-
-      final byIdList = byIdRes as List;
-      if (byIdList.isNotEmpty) {
-        final found = byIdList.first;
-        debugPrint(
-            'GraceNoteRepository: Match found by profile_id -> DirectoryID: ${found['id']}, Name: ${found['full_name']}');
-        return Map<String, dynamic>.from(found);
-      }
-
-      // 2. 전화번호로 조회
-      if (cleanPhone.isNotEmpty) {
-        final byPhoneRes = await _supabase
-            .from('member_directory')
-            .select()
-            .eq('phone', cleanPhone)
-            .limit(1);
-
-        final byPhoneList = byPhoneRes as List;
-        if (byPhoneList.isNotEmpty) {
-          final found = byPhoneList.first;
-          debugPrint(
-              'GraceNoteRepository: Match found by phone -> DirectoryID: ${found['id']}, Name: ${found['full_name']}');
-          return Map<String, dynamic>.from(found);
-        }
-      }
-
-      // 3. 이름으로 조회 (최후의 보루)
-      final byNameRes = await _supabase
-          .from('member_directory')
-          .select()
-          .eq('full_name', cleanName)
-          .limit(1);
-
-      final byNameList = byNameRes as List;
-      if (byNameList.isNotEmpty) {
-        final found = byNameList.first;
-        debugPrint(
-            'GraceNoteRepository: Match found by full_name -> DirectoryID: ${found['id']}, Name: ${found['full_name']}');
-        return Map<String, dynamic>.from(found);
-      }
-
-      debugPrint(
-          'GraceNoteRepository: No directory entry found for [$cleanName]');
-    } catch (e) {
-      debugPrint('GraceNoteRepository Error in getMemberDirectoryEntry: $e');
-    }
-
-    debugPrint(
-        'GraceNoteRepository: CRITICAL - No entry found in member_directory for $cleanName');
-    return null;
+  // The server binds this query to auth.uid(); callers cannot supply another person.
+  Future<List<Map<String, dynamic>>> getOwnPrayerHistory() async {
+    final rows =
+        await _supabase.rpc('get_own_person_prayer_history', params: const {});
+    return List<Map<String, dynamic>>.from(rows as List);
   }
 
-  // 특정 조의 멤버 목록 가져오기 (성도 명부 기준 - 메모리 조인 방식)
+  // Canonical roster reads keep the old flat aliases consumed by attendance
+  // screens, while membership_id remains the authoritative identity.
+  static const _canonicalRosterSelect =
+      'membership_id, legacy_member_directory_id, person_id, '
+      'church_id, department_id, department_name, group_id, group_name, '
+      'profile_id, display_name, full_name, phone, normalized_phone, role, '
+      'role_in_group, status, membership_state, is_current, is_dormant, '
+      'is_ended, is_scheduled, is_active, starts_at, ends_at, joined_at, '
+      'left_at, created_at, updated_at, detail_created_at, family_name, '
+      'spouse_name, children_info, notes, birth_date, wedding_anniversary, '
+      'avatar_url, is_linked';
+
+  Future<List<Map<String, dynamic>>> _readCanonicalRosterRows({
+    Iterable<String> membershipIds = const <String>[],
+    Iterable<String> personIds = const <String>[],
+    Iterable<String> legacyDirectoryIds = const <String>[],
+  }) async {
+    final canonicalMembershipIds = membershipIds
+        .map((value) => value.trim())
+        .where((value) => value.isNotEmpty)
+        .toSet()
+        .toList();
+    final canonicalPersonIds = personIds
+        .map((value) => value.trim())
+        .where((value) => value.isNotEmpty)
+        .toSet()
+        .toList();
+    final canonicalLegacyIds = legacyDirectoryIds
+        .map((value) => value.trim())
+        .where((value) => value.isNotEmpty)
+        .toSet()
+        .toList();
+
+    Future<List<Map<String, dynamic>>> readBy(
+        String column, List<String> values) async {
+      if (values.isEmpty) return const <Map<String, dynamic>>[];
+      final response = await _supabase
+          .from('person_department_directory_read')
+          .select(_canonicalRosterSelect)
+          .inFilter(column, values);
+      return List<Map<String, dynamic>>.from(response);
+    }
+
+    final results = await Future.wait(
+      <Future<List<Map<String, dynamic>>>>[
+        readBy('membership_id', canonicalMembershipIds),
+        readBy('person_id', canonicalPersonIds),
+        readBy('legacy_member_directory_id', canonicalLegacyIds),
+      ],
+    );
+
+    final unique = <String, Map<String, dynamic>>{};
+    for (final result in results) {
+      for (final row in result) {
+        final membershipId = row['membership_id']?.toString().trim();
+        final key = membershipId == null || membershipId.isEmpty
+            ? '${row['person_id']}:${row['department_id']}:${row['group_id']}:${row['starts_at']}'
+            : membershipId;
+        unique[key] = row;
+      }
+    }
+    return unique.values.toList();
+  }
+
+  Future<List<Map<String, dynamic>>> _readCanonicalRowsForLegacyOrMembershipIds(
+      Iterable<String> ids) async {
+    final requestedIds = ids
+        .map((value) => value.trim())
+        .where((value) => value.isNotEmpty)
+        .toSet()
+        .toList();
+    if (requestedIds.isEmpty) return const <Map<String, dynamic>>[];
+
+    final legacyRows = await _readCanonicalRosterRows(
+      legacyDirectoryIds: requestedIds,
+    );
+    final foundLegacyIds = legacyRows
+        .map((row) => row['legacy_member_directory_id']?.toString())
+        .whereType<String>()
+        .toSet();
+    final membershipFallbackIds =
+        requestedIds.where((id) => !foundLegacyIds.contains(id)).toList();
+    final membershipRows = await _readCanonicalRosterRows(
+      membershipIds: membershipFallbackIds,
+    );
+
+    final unique = <String, Map<String, dynamic>>{};
+    for (final row in [...legacyRows, ...membershipRows]) {
+      final membershipId = row['membership_id']?.toString();
+      final key = membershipId == null || membershipId.isEmpty
+          ? '${row['person_id']}:${row['department_id']}:${row['group_id']}:${row['starts_at']}'
+          : membershipId;
+      unique[key] = row;
+    }
+    return unique.values.toList();
+  }
+
+  Future<List<Map<String, dynamic>>> _readCanonicalRowsForLegacyOrMembershipId(
+      String id) {
+    return _readCanonicalRowsForLegacyOrMembershipIds([id]);
+  }
+
+  // A legacy directory id can have more than one membership across seasons.
+  // Select only an unambiguous current row; never guess a person or group from
+  // names, phone numbers, or an arbitrary historical row.
+  Map<String, dynamic>? _selectCanonicalDirectoryRow(
+    Iterable<Map<String, dynamic>> rows, {
+    String? departmentId,
+    String? groupId,
+  }) {
+    var candidates = rows.where((row) {
+      if (departmentId != null &&
+          row['department_id']?.toString() != departmentId) {
+        return false;
+      }
+      if (groupId != null && row['group_id']?.toString() != groupId) {
+        return false;
+      }
+      return true;
+    }).toList();
+    if (candidates.isEmpty) return null;
+
+    final personIds = candidates
+        .map((row) => row['person_id']?.toString().trim())
+        .whereType<String>()
+        .where((value) => value.isNotEmpty)
+        .toSet();
+    if (personIds.length != 1) return null;
+
+    final current = candidates
+        .where((row) => row['is_current'] == true)
+        .toList(growable: false);
+    if (current.length == 1) return current.single;
+
+    final active = candidates
+        .where((row) => row['is_active'] == true)
+        .toList(growable: false);
+    if (active.length == 1) return active.single;
+    if (candidates.length == 1) return candidates.single;
+
+    // Multiple rows for the same historical membership are safe to collapse
+    // only when their department/group context is identical.
+    final contexts = candidates
+        .map((row) =>
+            '${row['department_id']?.toString()}:${row['group_id']?.toString()}')
+        .toSet();
+    if (contexts.length != 1) return null;
+
+    DateTime? startsAt(Map<String, dynamic> row) =>
+        DateTime.tryParse(row['starts_at']?.toString() ?? '');
+    candidates.sort((a, b) {
+      final aDate = startsAt(a);
+      final bDate = startsAt(b);
+      if (aDate == null && bDate == null) return 0;
+      if (aDate == null) return 1;
+      if (bDate == null) return -1;
+      return bDate.compareTo(aDate);
+    });
+    return candidates.first;
+  }
+
+  Map<String, dynamic> _canonicalRosterMember({
+    required Map<String, dynamic> canonical,
+    Map<String, dynamic>? membership,
+    String? roleInGroup,
+    dynamic membershipStartsAt,
+    dynamic membershipEndsAt,
+    required String source,
+  }) {
+    final membershipId =
+        canonical['membership_id']?.toString() ?? membership?['id']?.toString();
+    final legacyDirectoryId =
+        canonical['legacy_member_directory_id']?.toString() ??
+            membership?['legacy_member_directory_id']?.toString();
+    final personId = canonical['person_id']?.toString() ??
+        membership?['person_id']?.toString();
+    final displayName = canonical['display_name'] ?? canonical['full_name'];
+    final compatibilityId = legacyDirectoryId ?? membershipId ?? personId;
+
+    return <String, dynamic>{
+      ...canonical,
+      // Existing Flutter screens use id as a row key. Keep the legacy id when
+      // present, and use the canonical membership id only when it is absent.
+      'id': compatibilityId,
+      'legacy_member_directory_id': legacyDirectoryId,
+      if (legacyDirectoryId != null) 'directory_member_id': legacyDirectoryId,
+      if (personId != null) 'person_id': personId,
+      if (displayName != null) ...{
+        'display_name': displayName,
+        'full_name': displayName,
+      },
+      'role_in_group':
+          roleInGroup ?? canonical['role_in_group'] ?? canonical['role'],
+      if (membershipId != null) 'membership_id': membershipId,
+      'membership_starts_at':
+          (membershipStartsAt ?? canonical['starts_at'])?.toString(),
+      'membership_ends_at':
+          (membershipEndsAt ?? canonical['ends_at'])?.toString(),
+      'phase2_membership_source': source,
+    };
+  }
+
+  void _sortCanonicalRosterRows(List<Map<String, dynamic>> rows) {
+    String? value(Map<String, dynamic> row, String key) {
+      final text = row[key]?.toString().trim();
+      return text == null || text.isEmpty ? null : text;
+    }
+
+    rows.sort((a, b) {
+      final familyA = value(a, 'family_name');
+      final familyB = value(b, 'family_name');
+      if (familyA == null && familyB != null) return 1;
+      if (familyA != null && familyB == null) return -1;
+      if (familyA != null && familyB != null) {
+        final familyCompare = familyA.compareTo(familyB);
+        if (familyCompare != 0) return familyCompare;
+      }
+
+      final nameA = value(a, 'full_name') ?? value(a, 'display_name') ?? '';
+      final nameB = value(b, 'full_name') ?? value(b, 'display_name') ?? '';
+      final nameCompare = nameA.compareTo(nameB);
+      if (nameCompare != 0) return nameCompare;
+      return (a['id']?.toString() ?? '').compareTo(b['id']?.toString() ?? '');
+    });
+  }
+
+  // 특정 조의 멤버 목록 가져오기. 주차 지정 시 시즌 plan이 source of
+  // truth이고, 화면 표시 정보는 canonical memberships/view에서만 읽는다.
   Future<List<Map<String, dynamic>>> getGroupMembers(String groupId,
       {DateTime? weekDate}) async {
-    // 1. 조 정보 가져오기
     final groupResponse = await _supabase
         .from('groups')
         .select(
@@ -1577,25 +1946,27 @@ class GraceNoteRepository {
     final groupName = groupResponse['name'];
     final churchId = groupResponse['church_id'];
     final departmentId = groupResponse['department_id'];
-    final seasonAwareGroup = (await _overlayCurrentSeasonGroupPeriods(
-      departmentId,
-      weekDate,
-      [Map<String, dynamic>.from(groupResponse)],
-    ))
-        .first;
-
-    // 2. 명부 데이터 가져오기:
-    // 주차가 지정된 출석/기도 작성 화면에서는 적용된 시즌 plan이 source of truth다.
-    final seasonPlanMembers = weekDate == null
-        ? const _SeasonPlanMembersResult.notApplicable()
-        : await _getGroupMembersFromSeasonPlanAssignments(
-            groupId,
-            weekDate: weekDate,
-            groupName: groupName?.toString(),
-            churchId: churchId,
-            departmentId: departmentId,
-          );
-    final phase2Members = seasonPlanMembers.applies
+    final seasonReads = await Future.wait<dynamic>([
+      _overlayCurrentSeasonGroupPeriods(
+        departmentId,
+        weekDate,
+        [Map<String, dynamic>.from(groupResponse)],
+      ),
+      weekDate == null
+          ? Future<_SeasonPlanMembersResult>.value(
+              const _SeasonPlanMembersResult.notApplicable())
+          : _getGroupMembersFromSeasonPlanAssignments(
+              groupId,
+              weekDate: weekDate,
+              groupName: groupName?.toString(),
+              churchId: churchId,
+              departmentId: departmentId,
+            ),
+    ]);
+    final seasonAwareGroup =
+        (seasonReads[0] as List<Map<String, dynamic>>).first;
+    final seasonPlanMembers = seasonReads[1] as _SeasonPlanMembersResult;
+    final members = seasonPlanMembers.applies
         ? seasonPlanMembers.members
         : await _getGroupMembersFromMemberships(
             groupId,
@@ -1604,143 +1975,23 @@ class GraceNoteRepository {
             departmentId: departmentId,
             groupPeriodOverride: seasonAwareGroup,
           );
-    final directoryResponse = phase2Members.isNotEmpty
-        ? phase2Members
-        : weekDate != null
-            ? <Map<String, dynamic>>[]
-            : await _supabase
-                .from('member_directory')
-                .select()
-                .eq('church_id', churchId)
-                .eq('department_id', departmentId)
-                .eq('group_name', groupName)
-                .eq('is_active', true)
-                .order('family_name', ascending: true, nullsFirst: false)
-                .order('full_name', ascending: true);
+    if (members.isEmpty) return [];
 
-    final membersList = List<Map<String, dynamic>>.from(directoryResponse);
-    if (membersList.isEmpty) return [];
-
-    // 3. Phase 2 member_profiles로 person/profile 연결을 보강한다.
-    // member_directory.profile_id가 비어 있어도 같은 person 구조에서는
-    // member_profiles.profile_id가 앱 계정 연결의 기준이 될 수 있다.
-    final directoryIds = membersList
-        .map((m) => m['id']?.toString())
+    final personIds = members
+        .map((member) => member['person_id']?.toString())
         .whereType<String>()
-        .toList();
-
-    final Map<String, Map<String, dynamic>> memberProfileByDirectoryId = {};
-    if (directoryIds.isNotEmpty) {
-      try {
-        final memberProfilesResponse = await _supabase
-            .from('member_profiles')
-            .select('member_directory_id, profile_id, person_id')
-            .inFilter('member_directory_id', directoryIds);
-
-        for (final profile
-            in List<Map<String, dynamic>>.from(memberProfilesResponse)) {
-          final directoryId = profile['member_directory_id']?.toString();
-          if (directoryId != null) {
-            memberProfileByDirectoryId[directoryId] = profile;
-          }
-        }
-      } catch (e) {
-        debugPrint(
-            'GraceNoteRepository: member_profiles group member enrichment failed: $e');
-      }
-    }
-
-    String? profileIdForMember(Map<String, dynamic> member) {
-      final legacyProfileId = member['profile_id']?.toString();
-      if (legacyProfileId != null && legacyProfileId.isNotEmpty) {
-        return legacyProfileId;
-      }
-
-      final directoryId = member['id']?.toString();
-      if (directoryId == null) return null;
-      return memberProfileByDirectoryId[directoryId]?['profile_id']?.toString();
-    }
-
-    final profileIds = membersList
-        .map(profileIdForMember)
-        .whereType<String>()
+        .where((id) => id.isNotEmpty)
         .toSet()
         .toList();
-
-    // 4. 해당 프로필들의 정보와 group_members 정보 가져오기
-    // profile_id가 있는 경우 해당 ID들로 조회, 없으면 이름 매칭을 위해 부서 전체(혹은 빈 리스트) 대신
-    // 이름 목록으로 필터링하여 가져옴
-    final List<Map<String, dynamic>> allProfiles;
-    if (profileIds.isNotEmpty) {
-      final profilesResponse = await _supabase
+    final accounts = <Map<String, dynamic>>[];
+    if (personIds.isNotEmpty) {
+      final response = await _supabase
           .from('profiles')
-          .select('*, group_members(*), families(name)') // [FIX] 가족 이름 추가 조회
-          .inFilter('id', profileIds);
-      allProfiles = List<Map<String, dynamic>>.from(profilesResponse);
-    } else {
-      allProfiles = [];
+          .select('*, families(name)')
+          .inFilter('person_id', personIds);
+      accounts.addAll(List<Map<String, dynamic>>.from(response));
     }
-
-    // 이름으로만 존재하는 (미연동) 프로필들도 추가 조회 (안전장치)
-    final missingNames = membersList
-        .where((m) => profileIdForMember(m) == null)
-        .map((m) => m['full_name'] as String)
-        .toList();
-
-    if (missingNames.isNotEmpty) {
-      final extraProfilesResponse = await _supabase
-          .from('profiles')
-          .select('*, group_members(*), families(name)') // [FIX] 가족 이름 추가 조회
-          .eq('church_id', churchId)
-          .eq('department_id', departmentId)
-          .inFilter('full_name', missingNames);
-      allProfiles
-          .addAll(List<Map<String, dynamic>>.from(extraProfilesResponse));
-    }
-
-    // 5. 메모리에서 조인 수행
-    return membersList.map<Map<String, dynamic>>((dir) {
-      final pId = profileIdForMember(dir);
-      final name = dir['full_name'];
-      final directoryId = dir['id']?.toString();
-      final phase2Profile =
-          directoryId == null ? null : memberProfileByDirectoryId[directoryId];
-
-      // 1순위: profile_id 매칭, 2순위: 이름 매칭
-      Map<String, dynamic>? profile;
-      if (pId != null) {
-        profile = allProfiles.cast<Map<String, dynamic>?>().firstWhere(
-              (p) => p?['id'] == pId,
-              orElse: () => null,
-            );
-      }
-
-      if (profile == null && name != null) {
-        profile = allProfiles.cast<Map<String, dynamic>?>().firstWhere(
-              (p) =>
-                  p?['full_name'] == name &&
-                  p?['id'] != null, // 다른 사람과 겹치지 않게 조심
-              orElse: () => null,
-            );
-      }
-
-      String? groupMemberId;
-      if (profile != null && profile['group_members'] != null) {
-        final gMembers = profile['group_members'] as List;
-        final match = gMembers.firstWhere((gm) => gm['group_id'] == groupId,
-            orElse: () => null);
-        groupMemberId = match?['id'];
-      }
-
-      return <String, dynamic>{
-        ...dir,
-        'profiles': profile,
-        'profile_id': profile?['id'] ?? pId, // 프로필을 못 찾더라도 명부의 pId는 유지
-        if (phase2Profile?['person_id'] != null)
-          'person_id': phase2Profile!['person_id'],
-        'group_member_id': dir['group_member_id'] ?? groupMemberId,
-      };
-    }).toList();
+    return attachVerifiedRosterAccounts(members, accounts);
   }
 
   Future<_SeasonPlanMembersResult> _getGroupMembersFromSeasonPlanAssignments(
@@ -1766,7 +2017,6 @@ class GraceNoteRepository {
           .or('end_week_date.is.null,end_week_date.gte.$weekText')
           .order('effective_week_date', ascending: false)
           .limit(1);
-
       final seasonRows = List<Map<String, dynamic>>.from(seasons);
       if (seasonRows.isEmpty) {
         return const _SeasonPlanMembersResult.notApplicable();
@@ -1782,7 +2032,6 @@ class GraceNoteRepository {
           .select(
               'id, source_group_id, name, starts_week_date, ends_week_date, plan_status')
           .eq('season_id', seasonId);
-
       final planGroupRows = List<Map<String, dynamic>>.from(planGroups);
       final planGroup = planGroupRows.firstWhere(
         (row) => row['source_group_id']?.toString() == groupId,
@@ -1795,7 +2044,6 @@ class GraceNoteRepository {
                 orElse: () => <String, dynamic>{},
               ),
       );
-
       if (planGroup.isEmpty) {
         return const _SeasonPlanMembersResult.notApplicable();
       }
@@ -1813,7 +2061,6 @@ class GraceNoteRepository {
           'ended_at': planGroup['ends_week_date'],
         },
       }, snappedWeekDate);
-
       if (!planGroupForWeek) {
         return const _SeasonPlanMembersResult.applied([]);
       }
@@ -1827,99 +2074,119 @@ class GraceNoteRepository {
           .lte('starts_week_date', weekText)
           .or('ends_week_date.is.null,ends_week_date.gte.$weekText')
           .order('role_in_group', ascending: true);
-
       final assignments = List<Map<String, dynamic>>.from(assignmentsResponse);
       if (assignments.isEmpty) {
         return const _SeasonPlanMembersResult.applied([]);
       }
 
-      final directoryIds = assignments
-          .map((row) => row['source_member_directory_id']?.toString())
-          .whereType<String>()
-          .where((id) => id.isNotEmpty)
-          .toSet()
-          .toList();
-      final personIds = assignments
+      final assignmentPersonIds = assignments
           .map((row) => row['person_id']?.toString())
           .whereType<String>()
           .where((id) => id.isNotEmpty)
-          .toSet()
-          .toList();
-
-      final directoryRowsById = <String, Map<String, dynamic>>{};
-      if (directoryIds.isNotEmpty) {
-        final directoryResponse = await _supabase
-            .from('member_directory')
-            .select()
-            .inFilter('id', directoryIds)
-            .order('is_active', ascending: false)
-            .order('family_name', ascending: true, nullsFirst: false)
-            .order('full_name', ascending: true);
-
-        for (final row in List<Map<String, dynamic>>.from(directoryResponse)) {
-          final id = row['id']?.toString();
-          if (id != null && id.isNotEmpty) {
-            directoryRowsById[id] = row;
-          }
-        }
-      }
-
-      if (personIds.isNotEmpty && churchId != null) {
-        final personDirectoryResponse = await _supabase
-            .from('member_directory')
-            .select()
-            .eq('church_id', churchId)
-            .eq('department_id', departmentId)
-            .inFilter('person_id', personIds)
-            .order('is_active', ascending: false)
-            .order('family_name', ascending: true, nullsFirst: false)
-            .order('full_name', ascending: true);
-
-        for (final row
-            in List<Map<String, dynamic>>.from(personDirectoryResponse)) {
-          final id = row['id']?.toString();
-          if (id != null && id.isNotEmpty) {
-            directoryRowsById[id] = row;
-          }
-        }
-      }
-
-      final assignmentByDirectoryId = {
-        for (final assignment in assignments)
-          if (assignment['source_member_directory_id'] != null)
-            assignment['source_member_directory_id'].toString(): assignment,
-      };
-      final assignmentByPersonId = <String, Map<String, dynamic>>{};
-      for (final assignment in assignments) {
-        final personId = assignment['person_id']?.toString();
+          .toSet();
+      final assignmentLegacyIds = assignments
+          .map((row) => row['source_member_directory_id']?.toString())
+          .whereType<String>()
+          .where((id) => id.isNotEmpty)
+          .toSet();
+      final canonicalRows = await _readCanonicalRosterRows(
+        personIds: assignmentPersonIds,
+        legacyDirectoryIds: assignmentLegacyIds,
+      );
+      final canonicalByPersonId = <String, List<Map<String, dynamic>>>{};
+      final canonicalByLegacyId = <String, List<Map<String, dynamic>>>{};
+      for (final row in canonicalRows) {
+        final personId = row['person_id']?.toString();
         if (personId != null && personId.isNotEmpty) {
-          assignmentByPersonId[personId] ??= assignment;
+          (canonicalByPersonId[personId] ??= <Map<String, dynamic>>[]).add(row);
         }
+        final legacyId = row['legacy_member_directory_id']?.toString();
+        if (legacyId != null && legacyId.isNotEmpty) {
+          (canonicalByLegacyId[legacyId] ??= <Map<String, dynamic>>[]).add(row);
+        }
+      }
+
+      Map<String, dynamic>? canonicalForAssignment(
+          Map<String, dynamic> assignment) {
+        final sourceLegacyId =
+            assignment['source_member_directory_id']?.toString();
+        final personId = assignment['person_id']?.toString();
+        var candidates = sourceLegacyId == null
+            ? <Map<String, dynamic>>[]
+            : List<Map<String, dynamic>>.from(
+                canonicalByLegacyId[sourceLegacyId] ?? const []);
+        if (candidates.isEmpty && personId != null && personId.isNotEmpty) {
+          candidates = List<Map<String, dynamic>>.from(
+              canonicalByPersonId[personId] ?? const []);
+        }
+        candidates = candidates.where((row) {
+          final rowChurchId = row['church_id']?.toString();
+          final rowDepartmentId = row['department_id']?.toString();
+          final rowGroupId = row['group_id']?.toString();
+          return (churchId == null || rowChurchId == churchId) &&
+              rowDepartmentId == departmentId &&
+              rowGroupId == groupId;
+        }).toList();
+        if (candidates.isEmpty &&
+            sourceLegacyId != null &&
+            personId != null &&
+            personId.isNotEmpty) {
+          candidates = List<Map<String, dynamic>>.from(
+              canonicalByPersonId[personId] ?? const [])
+            ..removeWhere((row) {
+              return (churchId != null &&
+                      row['church_id']?.toString() != churchId) ||
+                  row['department_id']?.toString() != departmentId ||
+                  row['group_id']?.toString() != groupId;
+            });
+        }
+        if (candidates.isEmpty) return null;
+
+        candidates.sort((a, b) {
+          bool inPlanWeek(Map<String, dynamic> row) {
+            return _membershipWasInUseOnWeek({
+              'status': row['status'] ?? 'active',
+              'starts_at': row['starts_at'],
+              'ends_at': row['ends_at'],
+              'groups': {
+                'active_from': planGroup['starts_week_date'],
+                'ended_at': planGroup['ends_week_date'],
+              },
+            }, snappedWeekDate);
+          }
+
+          final aInWeek = inPlanWeek(a);
+          final bInWeek = inPlanWeek(b);
+          if (aInWeek != bInWeek) return aInWeek ? -1 : 1;
+          final aStarts = parseServiceDate(a['starts_at']);
+          final bStarts = parseServiceDate(b['starts_at']);
+          if (aStarts == null && bStarts == null) return 0;
+          if (aStarts == null) return 1;
+          if (bStarts == null) return -1;
+          return bStarts.compareTo(aStarts);
+        });
+        return candidates.first;
       }
 
       final seenPersonIds = <String>{};
       final rows = <Map<String, dynamic>>[];
-      for (final dir in directoryRowsById.values) {
-        final personId = dir['person_id']?.toString();
-        if (personId != null && personId.isNotEmpty) {
-          if (seenPersonIds.contains(personId)) continue;
-          seenPersonIds.add(personId);
+      for (final assignment in assignments) {
+        final canonical = canonicalForAssignment(assignment);
+        if (canonical == null) continue;
+        final personId = canonical['person_id']?.toString() ??
+            assignment['person_id']?.toString();
+        if (personId != null &&
+            personId.isNotEmpty &&
+            !seenPersonIds.add(personId)) {
+          continue;
         }
-
-        final assignment = assignmentByDirectoryId[dir['id']?.toString()] ??
-            (personId == null ? null : assignmentByPersonId[personId]);
-        if (assignment == null) continue;
-
-        rows.add({
-          ...dir,
-          if (assignment['person_id'] != null)
-            'person_id': assignment['person_id'],
-          'role_in_group': assignment['role_in_group'] ?? dir['role_in_group'],
-          'membership_id': assignment['id'],
-          'membership_starts_at': assignment['starts_week_date']?.toString(),
-          'membership_ends_at': assignment['ends_week_date']?.toString(),
-          'phase2_membership_source': 'regrouping_plan_assignments',
-        });
+        rows.add(_canonicalRosterMember(
+          canonical: canonical,
+          roleInGroup: assignment['role_in_group']?.toString(),
+          membershipStartsAt: assignment['starts_week_date'],
+          membershipEndsAt: assignment['ends_week_date'],
+          source: 'regrouping_plan_assignments',
+        ));
       }
 
       rows.sort((a, b) {
@@ -1929,7 +2196,6 @@ class GraceNoteRepository {
         return (a['full_name']?.toString() ?? '')
             .compareTo(b['full_name']?.toString() ?? '');
       });
-
       return _SeasonPlanMembersResult.applied(rows);
     } catch (e) {
       debugPrint(
@@ -1948,7 +2214,7 @@ class GraceNoteRepository {
       final membershipsResponse = await _supabase
           .from('memberships')
           .select(
-              'id, person_id, legacy_member_directory_id, legacy_group_member_id, role, status, starts_at, ends_at, groups(active_from, ended_at)')
+              'id, person_id, legacy_member_directory_id, role, status, starts_at, ends_at, groups!memberships_group_id_fkey(active_from, ended_at)')
           .eq('group_id', groupId)
           .inFilter('status', ['active', 'ended']);
 
@@ -1976,112 +2242,83 @@ class GraceNoteRepository {
           .toList();
       if (memberships.isEmpty) return [];
 
-      final directoryIds = memberships
-          .map((m) => m['legacy_member_directory_id'])
-          .where((id) => id != null)
-          .cast<String>()
-          .toList();
-      final personIds = memberships
-          .map((m) => m['person_id'])
-          .where((id) => id != null)
-          .map((id) => id.toString())
+      final membershipIds = memberships
+          .map((membership) => membership['id']?.toString())
+          .whereType<String>()
           .where((id) => id.isNotEmpty)
-          .toSet()
-          .toList();
+          .toSet();
+      if (membershipIds.isEmpty) return [];
 
-      if (directoryIds.isEmpty && personIds.isEmpty) return [];
-
-      final membershipByDirectoryId = {
-        for (final membership in memberships)
-          if (membership['legacy_member_directory_id'] != null)
-            membership['legacy_member_directory_id'].toString(): membership
+      final canonicalRows = await _readCanonicalRosterRows(
+        membershipIds: membershipIds,
+      );
+      final canonicalByMembershipId = <String, Map<String, dynamic>>{
+        for (final row in canonicalRows)
+          if (row['membership_id'] != null)
+            row['membership_id'].toString(): row,
       };
 
-      // [FIX] legacy_member_directory_id가 없는 조장 row도 person_id로 명부 row를
-      // 찾아 출석/기도 작성 대상에 포함한다.
-      final directoryRowsById = <String, Map<String, dynamic>>{};
-      if (directoryIds.isNotEmpty) {
-        final directoryResponse = await _supabase
-            .from('member_directory')
-            .select()
-            .inFilter('id', directoryIds)
-            .order('is_active', ascending: false)
-            .order('family_name', ascending: true, nullsFirst: false)
-            .order('full_name', ascending: true);
+      // Prefer an active/latest period when malformed data exposes overlapping
+      // rows for one person. The week filter above still controls inclusion.
+      memberships.sort((a, b) {
+        final aStatus = a['status']?.toString() == 'active' ? 0 : 1;
+        final bStatus = b['status']?.toString() == 'active' ? 0 : 1;
+        if (aStatus != bStatus) return aStatus.compareTo(bStatus);
+        final aStarts = parseServiceDate(a['starts_at']);
+        final bStarts = parseServiceDate(b['starts_at']);
+        if (aStarts == null && bStarts == null) return 0;
+        if (aStarts == null) return 1;
+        if (bStarts == null) return -1;
+        return bStarts.compareTo(aStarts);
+      });
 
-        for (final row in List<Map<String, dynamic>>.from(directoryResponse)) {
-          final id = row['id']?.toString();
-          if (id != null) directoryRowsById[id] = row;
-        }
-      }
-
-      if (personIds.isNotEmpty && churchId != null && departmentId != null) {
-        final personDirectoryResponse = await _supabase
-            .from('member_directory')
-            .select()
-            .eq('church_id', churchId)
-            .eq('department_id', departmentId)
-            .inFilter('person_id', personIds)
-            .order('is_active', ascending: false)
-            .order('family_name', ascending: true, nullsFirst: false)
-            .order('full_name', ascending: true);
-
-        for (final row
-            in List<Map<String, dynamic>>.from(personDirectoryResponse)) {
-          final id = row['id']?.toString();
-          if (id != null) directoryRowsById[id] = row;
-        }
-      }
-
-      // 동일 person_id에 여러 row가 있을 때 is_active=true 우선으로 1개만 선택
-      final allDirs = directoryRowsById.values.toList();
       final seenPersonIds = <String>{};
-      final deduped = <Map<String, dynamic>>[];
-      for (final dir in allDirs) {
-        final pid = dir['person_id']?.toString();
-        if (pid != null && pid.isNotEmpty) {
-          if (seenPersonIds.contains(pid)) continue;
-          seenPersonIds.add(pid);
-        }
-        deduped.add(dir);
-      }
-
-      // [FIX] person_id 기준 멤버십 룩업도 추가:
-      // deduped에서 is_active=true row가 선택됐지만 실제 멤버십은
-      // 같은 person의 다른 directory id에 연결된 경우 폴백으로 사용
-      final membershipByPersonId = <String, Map<String, dynamic>>{};
+      final rows = <Map<String, dynamic>>[];
       for (final membership in memberships) {
-        final pid = membership['person_id']?.toString();
-        if (pid != null && pid.isNotEmpty) {
-          membershipByPersonId[pid] ??= membership;
+        final membershipId = membership['id']?.toString();
+        if (membershipId == null || membershipId.isEmpty) continue;
+        final canonical = canonicalByMembershipId[membershipId];
+        // A view row can be hidden by source-table RLS. Do not revive the row
+        // from member_directory or infer a replacement identity.
+        if (canonical == null) continue;
+
+        if (canonical['group_id']?.toString() != groupId) continue;
+        if (churchId != null &&
+            canonical['church_id']?.toString() != churchId) {
+          continue;
         }
+        if (departmentId != null &&
+            canonical['department_id']?.toString() != departmentId) {
+          continue;
+        }
+        if (weekDate == null &&
+            canonical.containsKey('is_active') &&
+            canonical['is_active'] != true) {
+          continue;
+        }
+
+        final personId = canonical['person_id']?.toString() ??
+            membership['person_id']?.toString();
+        if (personId != null &&
+            personId.isNotEmpty &&
+            !seenPersonIds.add(personId)) {
+          continue;
+        }
+        rows.add(_canonicalRosterMember(
+          canonical: canonical,
+          membership: membership,
+          roleInGroup: membership['role']?.toString(),
+          membershipStartsAt: membership['starts_at'],
+          membershipEndsAt: membership['ends_at'],
+          source: 'memberships',
+        ));
       }
 
-      return deduped.map((dir) {
-        // 1순위: directory id로 직접 매핑
-        Map<String, dynamic>? membership = membershipByDirectoryId[dir['id']];
-        // 2순위: 같은 person_id의 다른 directory row에 연결된 멤버십
-        if (membership == null) {
-          final pid = dir['person_id']?.toString();
-          if (pid != null && pid.isNotEmpty) {
-            membership = membershipByPersonId[pid];
-          }
-        }
-        return <String, dynamic>{
-          ...dir,
-          if (membership?['person_id'] != null)
-            'person_id': membership!['person_id'],
-          'group_member_id': membership?['legacy_group_member_id'],
-          'role_in_group': membership?['role'] ?? dir['role_in_group'],
-          'membership_id': membership?['id'],
-          'membership_starts_at': membership?['starts_at']?.toString(),
-          'membership_ends_at': membership?['ends_at']?.toString(),
-          'phase2_membership_source': 'memberships',
-        };
-      }).toList();
+      _sortCanonicalRosterRows(rows);
+      return rows;
     } catch (e) {
       debugPrint(
-          'GraceNoteRepository: memberships group member read failed, using legacy fallback: $e');
+          'GraceNoteRepository: memberships group member read failed: $e');
       return [];
     }
   }
@@ -2102,39 +2339,9 @@ class GraceNoteRepository {
     Map<String, dynamic>? matchedData,
   }) async {
     String? departmentId = matchedData?['department_id'];
-    String? familyId;
 
-    // 1. 만약 매칭된 데이터가 있고 가족 정보가 있다면 처리
-    if (matchedData != null) {
-      if (matchedData['family_name'] != null) {
-        // 이미 생성된 가족이 있는지 확인 (간소화 위해 이름 기반)
-        final existingFamily = (churchId != null)
-            ? await _supabase
-                .from('families')
-                .select('id')
-                .eq('church_id', churchId)
-                .eq('name', matchedData['family_name'])
-                .maybeSingle()
-            : null;
-
-        if (existingFamily != null) {
-          familyId = existingFamily['id'];
-        } else {
-          final newFamily = await _supabase
-              .from('families')
-              .insert({
-                'church_id': churchId,
-                'department_id': departmentId,
-                'name': matchedData['family_name'],
-              })
-              .select('id')
-              .single();
-          familyId = newFamily['id'];
-        }
-      }
-    }
-
-    // 2. 프로필 생성 및 업데이트
+    // 프로필 생성 및 업데이트. Department detail (including family data)
+    // remains scoped to the canonical person/department record.
     // [FIX] For admins, preserve existing church/dept if matchedData is null
     Map<String, dynamic> updateData = {
       'id': profileId,
@@ -2145,15 +2352,14 @@ class GraceNoteRepository {
 
     if (churchId != null) updateData['church_id'] = churchId;
     if (departmentId != null) updateData['department_id'] = departmentId;
-    if (familyId != null) updateData['family_id'] = familyId;
     if (matchedData != null && matchedData['person_id'] != null) {
       updateData['person_id'] = matchedData['person_id'];
     }
 
     await _supabase.from('profiles').upsert(updateData, onConflict: 'id');
 
-    // [NOTE] 나머지 group_members 및 member_directory 연결은
-    // 백엔드의 sync_profile_to_all_memberships 트리거가 person_id 할당 시 자동으로 처리합니다.
+    // 온보딩은 프로필 저장만 담당하며, 사람·소속 정본 연결은 서버의
+    // 정본 RPC와 관련 트리거가 처리합니다.
   }
 
   // 소셜 로그인 (Kakao, Google)
@@ -2181,7 +2387,7 @@ class GraceNoteRepository {
     }
   }
 
-  String _formatPhase2SyncNames(
+  String _formatMemberWriteNames(
       List<Map<String, dynamic>> directories, Set<String> ids) {
     final names = directories
         .where((row) => ids.contains(row['id']?.toString()))
@@ -2192,7 +2398,7 @@ class GraceNoteRepository {
     return '${names.take(5).join(', ')} 외 ${names.length - 5}명';
   }
 
-  Future<void> _assertPhase2MemberDirectorySync(
+  Future<void> _assertMemberWritePersisted(
     List<String> memberDirectoryIds,
     String contextLabel,
   ) async {
@@ -2200,80 +2406,63 @@ class GraceNoteRepository {
         memberDirectoryIds.where((id) => id.isNotEmpty).toSet().toList();
     if (ids.isEmpty) return;
 
-    final directoryResponse = await _supabase
-        .from('member_directory')
-        .select('id, full_name, group_name, is_active')
-        .inFilter('id', ids);
-    final directories = List<Map<String, dynamic>>.from(directoryResponse);
-    final existingDirectoryIds = directories
-        .map((row) => row['id']?.toString())
-        .whereType<String>()
-        .toSet();
+    final canonicalRows = await _readCanonicalRowsForLegacyOrMembershipIds(ids);
+    final rowsByDirectoryId = <String, List<Map<String, dynamic>>>{};
+    for (final row in canonicalRows) {
+      for (final directoryId in {
+        row['legacy_member_directory_id']?.toString(),
+        row['membership_id']?.toString(),
+      }) {
+        if (directoryId != null && ids.contains(directoryId)) {
+          (rowsByDirectoryId[directoryId] ??= <Map<String, dynamic>>[])
+              .add(row);
+        }
+      }
+    }
     final missingDirectoryIds =
-        ids.where((id) => !existingDirectoryIds.contains(id)).toList();
+        ids.where((id) => (rowsByDirectoryId[id] ?? const []).isEmpty).toList();
+
+    final directories = <Map<String, dynamic>>[];
+    final missingPersonIds = <String>{};
+    for (final id in ids) {
+      final rows = rowsByDirectoryId[id] ?? const <Map<String, dynamic>>[];
+      final personIds = rows
+          .map((row) => row['person_id']?.toString().trim())
+          .whereType<String>()
+          .where((value) => value.isNotEmpty)
+          .toSet();
+      if (personIds.length != 1) missingPersonIds.add(id);
+
+      final selected = _selectCanonicalDirectoryRow(rows);
+      directories.add(<String, dynamic>{
+        'id': id,
+        'person_id': personIds.length == 1 ? personIds.single : null,
+        'full_name': selected?['display_name'] ?? selected?['full_name'],
+        'group_name': selected?['group_name'],
+        'is_active': selected?['is_active'],
+      });
+    }
 
     if (missingDirectoryIds.isNotEmpty) {
       throw Exception(
-          '$contextLabel 후 legacy 명부 row를 다시 확인하지 못했습니다: ${missingDirectoryIds.join(', ')}');
+          '$contextLabel 후 저장한 성도를 다시 확인하지 못했습니다: ${missingDirectoryIds.join(', ')}');
     }
 
-    final profileResponse = await _supabase
-        .from('member_profiles')
-        .select('member_directory_id, person_id')
-        .inFilter('member_directory_id', ids);
-    final profileRows = List<Map<String, dynamic>>.from(profileResponse);
-    final profileDirectoryIds = profileRows
-        .where((row) =>
-            row['member_directory_id'] != null && row['person_id'] != null)
-        .map((row) => row['member_directory_id'].toString())
-        .toSet();
-
-    final missingProfileIds = directories
-        .where((row) => !profileDirectoryIds.contains(row['id']?.toString()))
-        .map((row) => row['id'].toString())
-        .toSet();
-
-    final membershipExpectedIds = directories
-        .where((row) => row['is_active'] != false)
-        .where((row) => (row['group_name']?.toString().trim() ?? '').isNotEmpty)
-        .map((row) => row['id'].toString())
-        .toList();
-
-    final membershipDirectoryIds = <String>{};
-    if (membershipExpectedIds.isNotEmpty) {
-      final membershipResponse = await _supabase
-          .from('memberships')
-          .select('legacy_member_directory_id')
-          .inFilter('legacy_member_directory_id', membershipExpectedIds)
-          .inFilter('status', ['active', 'inactive', 'ended']);
-      membershipDirectoryIds.addAll(
-        List<Map<String, dynamic>>.from(membershipResponse)
-            .map((row) => row['legacy_member_directory_id']?.toString())
-            .whereType<String>(),
-      );
-    }
-
-    final missingMembershipIds = membershipExpectedIds
-        .where((id) => !membershipDirectoryIds.contains(id))
-        .toSet();
-
-    if (missingProfileIds.isEmpty && missingMembershipIds.isEmpty) return;
+    if (missingPersonIds.isEmpty) return;
 
     final messages = [
-      if (missingProfileIds.isNotEmpty)
-        'member_profiles 누락: ${_formatPhase2SyncNames(directories, missingProfileIds)}',
-      if (missingMembershipIds.isNotEmpty)
-        'memberships 누락: ${_formatPhase2SyncNames(directories, missingMembershipIds)}',
+      if (missingPersonIds.isNotEmpty)
+        '사람 연결 누락: ${_formatMemberWriteNames(directories, missingPersonIds)}',
     ];
 
     throw Exception(
-        '$contextLabel 후 Phase 2 person 동기화가 완료되지 않았습니다. ${messages.join(' / ')}');
+        '$contextLabel 후 사람·소속 저장 결과를 확인하지 못했습니다. ${messages.join(' / ')}');
   }
 
   // 명부에 새 멤버 추가
   Future<void> addDirectoryMember(Map<String, dynamic> data) async {
     final inserted = await _upsertMemberPersonMembership(data);
-    await _assertPhase2MemberDirectorySync(
+    await _assertMemberWritePersisted(
       [inserted['id']?.toString() ?? ''],
       '성도 추가',
     );
@@ -2282,20 +2471,29 @@ class GraceNoteRepository {
   // 명부 멤버 정보 수정
   Future<void> updateDirectoryMember(
       String id, Map<String, dynamic> data) async {
-    final existing = await _supabase
-        .from('member_directory')
-        .select()
-        .eq('id', id)
-        .maybeSingle();
+    // `id` is a compatibility key at the UI boundary. It may be either the
+    // historical directory id or the canonical membership id, so resolve it
+    // through the fail-closed resolver instead of guessing from a legacy id.
+    final canonicalRows = await _readCanonicalRowsForLegacyOrMembershipId(id);
+    final selected = _selectCanonicalDirectoryRow(canonicalRows);
+    final membershipId = selected?['membership_id']?.toString().trim();
+    if (selected == null || membershipId == null || membershipId.isEmpty) {
+      throw StateError('성도 소속 식별 결과가 모호하거나 존재하지 않아 수정할 수 없습니다.');
+    }
+    final existing = _canonicalRosterMember(
+      canonical: selected,
+      source: 'person_department_directory_read',
+    )..['id'] = id;
     final merged = {
-      if (existing != null) ...Map<String, dynamic>.from(existing),
+      ...existing,
       ...data,
     };
     final updated = await _upsertMemberPersonMembership(
       merged,
-      memberDirectoryId: id,
+      membershipId: membershipId,
+      changedKeys: data.keys.toSet(),
     );
-    await _assertPhase2MemberDirectorySync(
+    await _assertMemberWritePersisted(
       [updated['id']?.toString() ?? id],
       '성도 수정',
     );
@@ -2307,48 +2505,150 @@ class GraceNoteRepository {
     required String targetGroupId,
     required DateTime effectiveWeekDate,
   }) async {
+    final rows =
+        await _readCanonicalRowsForLegacyOrMembershipId(memberDirectoryId);
+    final source = _selectCanonicalDirectoryRow(
+      rows
+          .where((row) => row['group_id']?.toString() == sourceGroupId)
+          .toList(),
+    );
+    final membershipId = source?['membership_id']?.toString();
+    if (membershipId == null || membershipId.isEmpty) {
+      throw StateError('이동할 성도의 소속을 명확히 확인하지 못했습니다.');
+    }
     final result = await _supabase.rpc(
-      'move_member_directory_to_group',
+      'move_person_membership_to_group',
       params: {
-        'p_member_directory_id': memberDirectoryId,
-        'p_source_group_id': sourceGroupId,
+        'p_membership_id': membershipId,
         'p_target_group_id': targetGroupId,
         'p_effective_week_date':
             effectiveWeekDate.toIso8601String().split('T').first,
       },
     );
-
-    final updated = result is Map
-        ? Map<String, dynamic>.from(result)
-        : result is List && result.isNotEmpty && result.first is Map
-            ? Map<String, dynamic>.from(result.first as Map)
-            : <String, dynamic>{'id': memberDirectoryId};
-
-    await _assertPhase2MemberDirectorySync(
-      [updated['id']?.toString() ?? memberDirectoryId],
-      '성도 조 편성',
-    );
+    final updated = result is List && result.isNotEmpty && result.first is Map
+        ? Map<String, dynamic>.from(result.first as Map)
+        : result is Map
+            ? Map<String, dynamic>.from(result)
+            : null;
+    final updatedId = updated?['membership_id']?.toString();
+    if (updatedId == null || updatedId.isEmpty) {
+      throw StateError('조 이동 결과를 확인하지 못했습니다. 새로고침 후 확인해 주세요.');
+    }
+    await _assertMemberWritePersisted([updatedId], '성도 조 편성');
   }
 
   Future<Map<String, dynamic>> _upsertMemberPersonMembership(
     Map<String, dynamic> data, {
-    String? memberDirectoryId,
+    String? membershipId,
+    Set<String>? changedKeys,
   }) async {
+    String? textParam(dynamic value) {
+      final text = value?.toString().trim();
+      return text == null || text.isEmpty ? null : text;
+    }
+
     dynamic dateParam(dynamic value) {
       if (value is DateTime) return value.toIso8601String().split('T').first;
       return value;
     }
 
+    dynamic timestampParam(dynamic value) {
+      if (value is DateTime) return value.toIso8601String();
+      return value;
+    }
+
+    final canonicalMembershipId = textParam(membershipId);
+    final isExistingMembership = canonicalMembershipId != null;
+    final changes = changedKeys ?? data.keys.toSet();
+    final churchId = textParam(data['church_id']);
+    final departmentId = textParam(data['department_id']);
+    var groupId = textParam(data['group_id']);
+    final groupName = textParam(data['group_name']);
+
+    // The canonical writer accepts only a group UUID. A name-only create is
+    // still supported for the existing form, but it must resolve to exactly
+    // one group inside the requested church and department.
+    if (groupId == null && groupName != null) {
+      if (churchId == null || departmentId == null) {
+        throw StateError('조 이름을 확인하려면 교회와 부서가 필요합니다.');
+      }
+      final groupResponse = await _supabase
+          .from('groups')
+          .select('id')
+          .eq('church_id', churchId)
+          .eq('department_id', departmentId)
+          .eq('name', groupName)
+          .limit(2);
+      final groups = List<Map<String, dynamic>>.from(groupResponse);
+      if (groups.isEmpty) {
+        throw StateError('해당 교회와 부서에서 조를 찾을 수 없습니다.');
+      }
+      if (groups.length != 1) {
+        throw StateError('같은 이름의 조가 여러 개라 저장할 수 없습니다.');
+      }
+      groupId = textParam(groups.single['id']);
+      if (groupId == null) {
+        throw StateError('조 식별자가 없어 저장할 수 없습니다.');
+      }
+    }
+
+    const personBasicKeys = <String>{
+      'display_name',
+      'full_name',
+      'phone',
+      'normalized_phone',
+      'birth_date',
+      'wedding_anniversary',
+      'avatar_url',
+    };
+    const departmentDetailKeys = <String>{
+      'family_name',
+      'spouse_name',
+      'children_info',
+      'notes',
+    };
+    final updatePersonBasics = isExistingMembership
+        ? changes.any(personBasicKeys.contains)
+        : data['p_update_person_basics'] is bool
+            ? data['p_update_person_basics'] as bool
+            : null;
+    final updateDepartmentDetails = isExistingMembership
+        ? changes.any(departmentDetailKeys.contains)
+        : data['p_update_department_details'] is bool
+            ? data['p_update_department_details'] as bool
+            : null;
+    final requestedIsActive =
+        !isExistingMembership || changes.contains('is_active')
+            ? data['is_active'] is bool
+                ? data['is_active'] as bool
+                : null
+            : null;
+    final fullName =
+        changes.contains('display_name') && data.containsKey('display_name')
+            ? data['display_name']
+            : data['full_name'] ?? data['display_name'];
+    final phone = changes.contains('phone') && data.containsKey('phone')
+        ? data['phone']
+        : changes.contains('normalized_phone') &&
+                data.containsKey('normalized_phone')
+            ? data['normalized_phone']
+            : data['normalized_phone'] ?? data['phone'];
+    final role = changes.contains('role') && data.containsKey('role')
+        ? data['role']
+        : changes.contains('role_in_group') && data.containsKey('role_in_group')
+            ? data['role_in_group']
+            : data['role'] ?? data['role_in_group'];
+
     final result = await _supabase.rpc(
-      'upsert_member_person_membership',
+      'upsert_canonical_person_membership',
       params: {
-        'p_member_directory_id': memberDirectoryId ?? data['id'],
-        'p_church_id': data['church_id'],
-        'p_department_id': data['department_id'],
-        'p_full_name': data['full_name'],
-        'p_phone': data['phone'],
-        'p_group_name': data['group_name'],
-        'p_role_in_group': data['role_in_group'] ?? 'member',
+        'p_membership_id': canonicalMembershipId,
+        'p_church_id': churchId,
+        'p_department_id': departmentId,
+        'p_group_id': groupId,
+        'p_full_name': fullName,
+        'p_phone': phone,
+        'p_role': role,
         'p_family_name': data['family_name'],
         'p_spouse_name': data['spouse_name'],
         'p_children_info': data['children_info'],
@@ -2356,18 +2656,59 @@ class GraceNoteRepository {
         'p_wedding_anniversary': dateParam(data['wedding_anniversary']),
         'p_notes': data['notes'],
         'p_avatar_url': data['avatar_url'],
-        'p_profile_id': data['profile_id'],
+        // A hydrated primary profile is display data, not an instruction to
+        // relink the account on every edit. Only an explicit input may link.
+        'p_profile_id':
+            changes.contains('profile_id') ? data['profile_id'] : null,
         'p_person_id': data['person_id'],
-        'p_is_active': data['is_active'] != false,
+        'p_is_active': requestedIsActive,
+        'p_starts_at': changes.contains('starts_at')
+            ? timestampParam(data['starts_at'])
+            : null,
+        'p_ends_at': changes.contains('ends_at')
+            ? timestampParam(data['ends_at'])
+            : null,
+        'p_update_person_basics': updatePersonBasics,
+        'p_update_department_details': updateDepartmentDetails,
+        'p_unassign_group': changes.contains('unassign_group') &&
+            data['unassign_group'] == true,
       },
     );
 
+    Map<String, dynamic> normalizeResult(Map<String, dynamic> raw) {
+      final returnedMembershipId = textParam(raw['membership_id']);
+      if (returnedMembershipId == null) {
+        throw Exception('성도 저장 RPC가 canonical membership_id를 반환하지 않았습니다.');
+      }
+      final displayName = raw['display_name'] ?? raw['full_name'];
+      final normalizedPhone = raw['normalized_phone'] ?? raw['phone'];
+      final role = raw['role'] ?? raw['role_in_group'];
+      return <String, dynamic>{
+        ...raw,
+        // The repository's existing callers consume these flat aliases. The
+        // canonical membership id is the only authoritative write key.
+        'id': returnedMembershipId,
+        'membership_id': returnedMembershipId,
+        'full_name': displayName,
+        'display_name': displayName,
+        'phone': normalizedPhone,
+        'normalized_phone': normalizedPhone,
+        'role_in_group': role,
+        'role': role,
+        'is_active': raw['is_active'] ?? raw['status'] == 'active',
+        // The new writer deliberately does not maintain the legacy
+        // projection. Keep its compatibility fields explicit and null.
+        'legacy_member_directory_id': null,
+        'directory_member_id': null,
+      };
+    }
+
     if (result is Map) {
-      return Map<String, dynamic>.from(result);
+      return normalizeResult(Map<String, dynamic>.from(result));
     }
 
     if (result is List && result.isNotEmpty && result.first is Map) {
-      return Map<String, dynamic>.from(result.first as Map);
+      return normalizeResult(Map<String, dynamic>.from(result.first as Map));
     }
 
     throw Exception('성도 저장 RPC가 저장된 성도 정보를 반환하지 않았습니다.');
@@ -2376,7 +2717,7 @@ class GraceNoteRepository {
   // 명부 멤버 활성화/비활성화 토글
   Future<void> toggleMemberActivation(String id, bool isActive) async {
     final updated = await _setMemberDirectoryActiveStatus(id, isActive);
-    await _assertPhase2MemberDirectorySync(
+    await _assertMemberWritePersisted(
       [updated['id']?.toString() ?? id],
       isActive ? '성도 소속 활성화' : '성도 소속 비활성화',
     );
@@ -2384,34 +2725,41 @@ class GraceNoteRepository {
 
   // 명부 멤버 제거
   Future<void> deleteDirectoryMember(String id) async {
-    final updated = await _setMemberDirectoryActiveStatus(id, false);
-    await _assertPhase2MemberDirectorySync(
-      [updated['id']?.toString() ?? id],
-      '성도 소속 비활성화',
-    );
+    // A leader removes only this group affiliation, not the entire department.
+    await updateDirectoryMember(id, {'is_active': false});
   }
 
   Future<Map<String, dynamic>> _setMemberDirectoryActiveStatus(
     String id,
     bool isActive,
   ) async {
-    final result = await _supabase.rpc(
-      'set_member_directory_active_status',
-      params: {
-        'p_member_directory_id': id,
-        'p_is_active': isActive,
-      },
+    final source = _selectCanonicalDirectoryRow(
+      await _readCanonicalRowsForLegacyOrMembershipId(id),
     );
-
-    if (result is Map) {
-      return Map<String, dynamic>.from(result);
+    final personId = source?['person_id']?.toString();
+    final churchId = source?['church_id']?.toString();
+    final departmentId = source?['department_id']?.toString();
+    if (personId == null || churchId == null || departmentId == null) {
+      throw StateError('성도의 사람·교회·부서 정보를 확인하지 못했습니다.');
     }
-
-    if (result is List && result.isNotEmpty && result.first is Map) {
-      return Map<String, dynamic>.from(result.first as Map);
+    await _supabase.rpc('set_person_department_active_status', params: {
+      'p_person_id': personId,
+      'p_church_id': churchId,
+      'p_department_id': departmentId,
+      'p_is_active': isActive,
+    });
+    final rows = (await _readCanonicalRosterRows(personIds: [personId]))
+        .where((row) =>
+            row['church_id']?.toString() == churchId &&
+            row['department_id']?.toString() == departmentId)
+        .toList();
+    final activeRows = rows.where((row) => row['status'] == 'active').toList();
+    if (rows.isEmpty ||
+        (isActive ? activeRows.isEmpty : activeRows.isNotEmpty)) {
+      throw StateError('소속 변경 결과를 확인하지 못했습니다. 새로고침 후 확인해 주세요.');
     }
-
-    throw Exception('성도 활성 상태 변경 RPC가 저장된 성도 정보를 반환하지 않았습니다.');
+    final updated = _selectCanonicalDirectoryRow(isActive ? activeRows : rows)!;
+    return {...updated, 'id': updated['membership_id']};
   }
 
   // 특정 조의 주차별 출석 히스토리 및 통계 가져오기 (년/월 필터링 추가)
@@ -2558,13 +2906,17 @@ class GraceNoteRepository {
     int fallbackTotalMembersInDept = 0;
     if (targetPersonKeysByWeekId.length < weeks.length) {
       final directoryResponse = await _supabase
-          .from('member_directory')
-          .select('id, person_id')
+          .from('person_department_directory_read')
+          .select('person_id, legacy_member_directory_id')
           .eq('department_id', departmentId)
+          .eq('is_current', true)
           .eq('is_active', true);
       final keys = <String>{};
       for (final row in List<Map<String, dynamic>>.from(directoryResponse)) {
-        final key = attendancePersonKey(row);
+        final key = attendancePersonKey({
+          'person_id': row['person_id'],
+          'directory_member_id': row['legacy_member_directory_id'],
+        });
         if (key != null) keys.add(key);
       }
       fallbackTotalMembersInDept = keys.length;
@@ -2607,49 +2959,91 @@ class GraceNoteRepository {
   Future<Map<String, dynamic>> getDepartmentWeeklyAttendanceDetails(
       String departmentId, String weekId) async {
     if (departmentId.isEmpty || weekId.isEmpty) return {'groups': []};
-    final weekDate = await _getWeekDate(weekId);
+    // These reads have no dependency on one another. Keep historical groups
+    // included so transferred members and joint records retain their context.
+    final initial = await Future.wait<dynamic>([
+      _getWeekDate(weekId),
+      _supabase
+          .from('groups')
+          .select('id, name, is_active, created_at, active_from, ended_at')
+          .eq('department_id', departmentId)
+          .order('name'),
+      _supabase
+          .from('person_department_directory_read')
+          .select(_canonicalRosterSelect)
+          .eq('department_id', departmentId)
+          .eq('is_current', true)
+          .eq('is_active', true),
+    ]);
+    final weekDate = initial[0] as DateTime?;
+    final allGroups = List<Map<String, dynamic>>.from(initial[1] as List);
+    final directoryResponse = initial[2] as List;
+    if (allGroups.isEmpty) return {'groups': <Map<String, dynamic>>[]};
+    final allMembers = List<Map<String, dynamic>>.from(directoryResponse)
+        .map((row) => _canonicalRosterMember(
+              canonical: row,
+              source: 'department_attendance',
+            ))
+        .toList();
 
-    // 1. 부서 내 모든 조 조회
-    final groupsResponse = await _supabase
-        .from('groups')
-        .select('id, name, is_active, created_at, active_from, ended_at')
-        .eq('department_id', departmentId)
-        .order('name');
-    final allGroups = List<Map<String, dynamic>>.from(groupsResponse);
-
-    // 2. 부서 내 모든 멤버 조회 (매칭용)
-    final directoryResponse = await _supabase
-        .from('member_directory')
-        .select('id, person_id, full_name, group_name, profile_id, spouse_name')
-        .eq('department_id', departmentId)
-        .eq('is_active', true);
-    final allMembers = List<Map<String, dynamic>>.from(directoryResponse);
-
-    // 3. 해당 주차의 출석 데이터 조회
+    // Scope to this department, retaining both ownership and recorded-group
+    // links for joint meetings and historical transfers.
+    final groupIds = allGroups.map((group) => group['id'] as String).join(',');
     final attendanceResponse = await _supabase
         .from('attendance')
         .select(
             'directory_member_id, person_id, status, group_id, recorded_group_id')
-        .eq('week_id', weekId);
+        .eq('week_id', weekId)
+        .or('group_id.in.($groupIds),recorded_group_id.in.($groupIds)');
     final attendanceData = List<Map<String, dynamic>>.from(attendanceResponse);
 
     // 4. 누락된 멤버(조 이동/비활성 등) 추가 조회
     final currentMemberIds = allMembers.map((m) => m['id']).toSet();
     final missingMemberIds = attendanceData
-        .map((a) => a['directory_member_id'] as String)
+        .map((a) => a['directory_member_id'] as String?)
+        .whereType<String>()
         .where((id) => !currentMemberIds.contains(id))
         .toSet()
         .toList();
+    final recordedGroupIdsByMemberId = <String, Set<String>>{};
+    for (final attendance in attendanceData) {
+      final directoryId = attendance['directory_member_id']?.toString();
+      final groupId = attendance['recorded_group_id']?.toString() ??
+          attendance['group_id']?.toString();
+      if (directoryId == null || groupId == null || groupId.isEmpty) continue;
+      (recordedGroupIdsByMemberId[directoryId] ??= <String>{}).add(groupId);
+    }
 
     Map<String, dynamic> missingMembersMap = {};
     if (missingMemberIds.isNotEmpty) {
       try {
         final missingResponse = await _supabase
-            .from('member_directory')
-            .select('id, person_id, full_name, group_name')
-            .inFilter('id', missingMemberIds);
-        for (final m in missingResponse) {
-          missingMembersMap[m['id']] = m;
+            .from('person_department_directory_read')
+            .select(_canonicalRosterSelect)
+            .inFilter('legacy_member_directory_id', missingMemberIds);
+        final missingRows = List<Map<String, dynamic>>.from(missingResponse);
+        final rowsByDirectoryId = <String, List<Map<String, dynamic>>>{};
+        for (final row in missingRows) {
+          final directoryId = row['legacy_member_directory_id']?.toString();
+          if (directoryId != null && directoryId.isNotEmpty) {
+            (rowsByDirectoryId[directoryId] ??= <Map<String, dynamic>>[])
+                .add(row);
+          }
+        }
+        for (final id in missingMemberIds) {
+          final recordedGroupIds =
+              recordedGroupIdsByMemberId[id] ?? const <String>{};
+          if (recordedGroupIds.length != 1) continue;
+          final selected = _selectCanonicalDirectoryRow(
+            rowsByDirectoryId[id] ?? const <Map<String, dynamic>>[],
+            groupId: recordedGroupIds.single,
+          );
+          if (selected == null) continue;
+          final member = _canonicalRosterMember(
+            canonical: selected,
+            source: 'department_attendance_snapshot',
+          )..['id'] = id;
+          missingMembersMap[id] = member;
         }
       } catch (e) {
         debugPrint(
@@ -2749,9 +3143,17 @@ class GraceNoteRepository {
 
       // 출석 제출 기록이 있는 조: 과거 제출된 기록(Snapshot) 기반으로만 명단을 구성.
       membersWithStatus.addAll(groupAttendanceData.map((a) {
-        final dirId = a['directory_member_id'];
+        final dirId = a['directory_member_id']?.toString();
+        final personId = a['person_id']?.toString();
+        final recordGroupId =
+            a['recorded_group_id']?.toString() ?? a['group_id']?.toString();
         final memberInfo = allMembers.firstWhere(
-          (m) => m['id'] == dirId,
+          (m) =>
+              ((dirId != null && m['id']?.toString() == dirId) ||
+                  (personId != null &&
+                      m['person_id']?.toString() == personId)) &&
+              (recordGroupId == null ||
+                  m['group_id']?.toString() == recordGroupId),
           orElse: () => missingMembersMap[dirId] ?? {},
         );
 
@@ -2821,15 +3223,21 @@ class GraceNoteRepository {
   }
 
   // Directory Member ID로 단일 멤버 조회
-  Future<Map<String, dynamic>?> getDirectoryMember(
-      String directoryMemberId) async {
+  Future<Map<String, dynamic>?> getDirectoryMember(String directoryMemberId,
+      {String? departmentId, String? groupId}) async {
     try {
-      final res = await _supabase
-          .from('member_directory')
-          .select()
-          .eq('id', directoryMemberId)
-          .maybeSingle();
-      return res;
+      final rows =
+          await _readCanonicalRowsForLegacyOrMembershipId(directoryMemberId);
+      final selected = _selectCanonicalDirectoryRow(
+        rows,
+        departmentId: departmentId,
+        groupId: groupId,
+      );
+      if (selected == null) return null;
+      return _canonicalRosterMember(
+        canonical: selected,
+        source: 'person_department_directory_read',
+      )..['id'] = directoryMemberId;
     } catch (e) {
       debugPrint('GraceNoteRepository: Error in getDirectoryMember: $e');
       return null;
@@ -2840,17 +3248,7 @@ class GraceNoteRepository {
     final response = await _supabase.from('prayer_interactions').select('''
           interaction_type,
           prayer_entries:prayer_id (
-            id,
-            content,
-            updated_at,
-            directory_member_id,
-            member_directory:directory_member_id (
-              full_name,
-              group_name,
-              profile_id,
-              person_id,
-              family_name
-            )
+            $prayerEntryPublicSelectColumns
           )
         ''').eq('profile_id', profileId).order('created_at', ascending: false);
 
@@ -2887,64 +3285,37 @@ class GraceNoteRepository {
     debugPrint(
         'GraceNoteRepository: Fetching history for directoryMemberId: $directoryMemberId');
 
-    // 1. Find the profile_id or identifiers for the given member
-    final memberRes = await _supabase
-        .from('member_directory')
-        .select('profile_id, full_name, phone, church_id')
-        .eq('id', directoryMemberId)
-        .maybeSingle();
-
-    if (memberRes == null) {
-      debugPrint(
-          'GraceNoteRepository: Member entry not found for history query: $directoryMemberId');
+    // Canonical identity is authoritative, including records whose old directory
+    // was deleted. Never infer identity from shared names or phone numbers.
+    final canonicalRows =
+        await _readCanonicalRowsForLegacyOrMembershipId(directoryMemberId);
+    // History belongs to a person, not one current group. Multiple concurrent
+    // memberships are valid; only ambiguous identity/church must fail closed.
+    final identities = canonicalRows
+        .map((row) => (
+              personId: row['person_id']?.toString().trim(),
+              churchId: row['church_id']?.toString().trim(),
+            ))
+        .toSet();
+    if (identities.length != 1) return [];
+    final identity = identities.single;
+    final personId = identity.personId;
+    final churchId = identity.churchId;
+    if (personId == null ||
+        personId.isEmpty ||
+        churchId == null ||
+        churchId.isEmpty) {
       return [];
     }
 
-    final String? profileId = memberRes['profile_id'];
-    final String fullName = memberRes['full_name'];
-    final String? phone = memberRes['phone'];
-    final String churchId = memberRes['church_id'];
-
-    // 2. Find all directory member IDs associated with this person.
-    // Phase 2 person linkage is authoritative for read expansion. Legacy
-    // profile/phone matching stays as fallback for old rows not backfilled yet.
-    Set<String> allIdSet =
-        await _getRelatedDirectoryIdsByPhase2Person(directoryMemberId);
-
-    if (allIdSet.length == 1) {
-      var relatedQuery = _supabase.from('member_directory').select('id');
-
-      if (profileId != null) {
-        relatedQuery = relatedQuery.eq('profile_id', profileId);
-      } else if (phone != null && phone.isNotEmpty) {
-        relatedQuery = relatedQuery
-            .eq('full_name', fullName)
-            .eq('phone', phone)
-            .eq('church_id', churchId);
-      } else {
-        relatedQuery = relatedQuery.eq('id', directoryMemberId);
-      }
-
-      final relatedMembers = await relatedQuery;
-      allIdSet.addAll(
-          List<String>.from(relatedMembers.map((m) => m['id'] as String)));
-    }
-
-    final List<String> allIds = allIdSet.toList();
-    debugPrint(
-        'GraceNoteRepository: Related directory IDs for person: $allIds');
-
-    // 3. Fetch published prayers for those IDs (exclude drafts)
-    var query = _supabase
-        .from('prayer_entries')
-        .select('''
-          *,
-          weeks(week_date),
-          member:member_directory!directory_member_id(group_name)
-        ''')
-        .inFilter('directory_member_id', allIds)
+    final filtered = _supabase.from('prayer_entries').select('''
+          $prayerEntryPublicSelectColumns,
+          weeks!inner(week_date, church_id)
+        ''').eq('weeks.church_id', churchId).eq('person_id', personId);
+    var query = filtered
         .eq('status', 'published')
-        .order('first_published_at', ascending: false);
+        .order('first_published_at', ascending: false)
+        .order('id', ascending: false);
 
     if (page != null && pageSize != null) {
       final start = page * pageSize;
@@ -2973,100 +3344,55 @@ class GraceNoteRepository {
     DateTime? date,
     String? searchTerm,
   }) async {
+    if (churchId.isEmpty) return [];
     dynamic query = _supabase.from('prayer_entries').select('''
-          *,
-          weeks(week_date),
-          member_directory!directory_member_id(full_name, family_name, spouse_name, person_id, group_name, profile_id)
-        ''').eq('status', 'published');
+          $prayerEntryPublicSelectColumns,
+          weeks!inner(week_date, church_id)
+        ''').eq('status', 'published').eq('weeks.church_id', churchId);
 
-    // 1. 날짜 필터 (선택된 경우만)
     if (date != null) {
-      final dateStr = date.toIso8601String().split('T')[0];
-      query = query.eq('weeks.week_date', dateStr);
+      query = query.eq('weeks.week_date', date.toIso8601String().split('T')[0]);
+    }
+    if (departmentId != null && departmentId.isNotEmpty) {
+      query = query.eq('recorded_department_id', departmentId);
+    }
+    if (groupId != null && groupId != 'all' && groupId.isNotEmpty) {
+      query = query.eq('recorded_group_id', groupId);
     }
 
-    // 2. 조 필터 (전체가 아닌 경우만)
-    if (groupId != null && groupId != 'all') {
-      query = query.eq('group_id', groupId);
-    } else if (departmentId != null) {
-      // 특정 조가 지정되지 않았더라도 부서 내의 조들로 제한
-      final groups = await getGroupsInDepartment(departmentId);
-      final groupIds = groups.map((g) => g['id'] as String).toList();
-      if (groupIds.isNotEmpty) {
-        query = query.inFilter('group_id', groupIds);
-      }
-    }
-
-    // 3. 검색어 필터 (이름 또는 내용)
     if (searchTerm != null && searchTerm.trim().isNotEmpty) {
       final term = '%${searchTerm.trim()}%';
-
-      // 1단계: Phase 2 person 기준으로 이름 검색 후 관련 legacy directory ID 확보.
-      // 검색 자체는 여전히 prayer_entries.directory_member_id로 필터링해야 하므로
-      // person_id -> member_profiles.member_directory_id로 확장한다.
-      final phase2NameResponse = await _supabase
-          .from('member_profiles')
-          .select('person_id, member_directory_id, people!inner(church_id)')
-          .eq('people.church_id', churchId)
+      dynamic matchesQuery = _supabase
+          .from('person_department_directory_read')
+          .select('person_id, legacy_member_directory_id')
+          .eq('church_id', churchId)
           .ilike('full_name', term);
-
-      final phase2Matches = List<Map<String, dynamic>>.from(phase2NameResponse);
-      final matchingPersonIds = phase2Matches
-          .map((profile) => profile['person_id']?.toString())
-          .whereType<String>()
-          .toSet()
-          .toList();
-
-      final Set<String> matchingDirectoryIds = phase2Matches
-          .map((profile) => profile['member_directory_id']?.toString())
+      if (departmentId != null && departmentId.isNotEmpty) {
+        matchesQuery = matchesQuery.eq('department_id', departmentId);
+      }
+      if (groupId != null && groupId != 'all' && groupId.isNotEmpty) {
+        matchesQuery = matchesQuery.eq('group_id', groupId);
+      }
+      final matches = await matchesQuery;
+      final people =
+          matches.map((row) => row['person_id']).whereType<String>().toSet();
+      final directories = matches
+          .map((row) => row['legacy_member_directory_id'])
           .whereType<String>()
           .toSet();
-
-      if (matchingPersonIds.isNotEmpty) {
-        final relatedProfiles = await _supabase
-            .from('member_profiles')
-            .select('member_directory_id')
-            .inFilter('person_id', matchingPersonIds)
-            .not('member_directory_id', 'is', null);
-
-        matchingDirectoryIds.addAll(
-            List<Map<String, dynamic>>.from(relatedProfiles)
-                .map((profile) => profile['member_directory_id']?.toString())
-                .whereType<String>());
-      }
-
-      if (matchingDirectoryIds.isEmpty) {
-        final legacyNameSearchResponse = await _supabase
-            .from('member_directory')
-            .select('id')
-            .eq('church_id', churchId)
-            .ilike('full_name', term);
-
-        matchingDirectoryIds.addAll((legacyNameSearchResponse as List)
-            .map((m) => m['id']?.toString())
-            .whereType<String>());
-      }
-
-      if (matchingDirectoryIds.isNotEmpty) {
-        // 이름 매칭되는 사람이 있는 경우: (내용 검색 OR ID 목록 포함)
-        final idList = matchingDirectoryIds.join(',');
-        query =
-            query.or('content.ilike.$term,directory_member_id.in.($idList)');
-      } else {
-        // 이름 매칭되는 사람이 없는 경우: 내용만 검색
-        query = query.ilike('content', term);
-      }
+      final filters = <String>[
+        'content.ilike.${jsonEncode(term)}',
+        if (people.isNotEmpty)
+          'person_id.in.(${people.map(jsonEncode).join(',')})',
+        if (directories.isNotEmpty)
+          'directory_member_id.in.(${directories.map(jsonEncode).join(',')})',
+      ];
+      query = query.or(filters.join(','));
     }
 
     // updated_at 대신 week_date 기준으로 정렬 (주차별 정기적인 흐름 확인을 위해)
     final response = await query
         .order('week_date', referencedTable: 'weeks', ascending: false)
-        .order('family_name',
-            referencedTable: 'member_directory',
-            ascending: true,
-            nullsFirst: false)
-        .order('full_name',
-            referencedTable: 'member_directory', ascending: true)
         .order('id', ascending: true)
         .limit(50);
     return _enrichPrayerRowsWithPhase2MemberInfo(
@@ -3081,6 +3407,15 @@ class GraceNoteRepository {
 
   // 로그아웃
   Future<void> signOut() async {
+    // Supabase RLS requires the session to still be active while the current
+    // device's FCM registration is removed. Keep this before signOut so every
+    // auth flow using the repository has the same cleanup boundary.
+    try {
+      await _removePushToken();
+    } catch (e) {
+      // A failed best-effort cleanup must never leave the user signed in.
+      debugPrint('GraceNoteRepository: Push token cleanup failed: $e');
+    }
     await _supabase.auth.signOut();
   }
 

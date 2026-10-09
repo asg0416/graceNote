@@ -1,10 +1,16 @@
 'use client';
 
+import { displayBrandColor } from '@/lib/brandColors';
 import { useEffect, useState, useRef } from 'react';
 import { supabase } from '@/lib/supabase';
 import { Modal } from '@/components/Modal';
-import { assertPhase2MemberDirectorySync } from '@/lib/phase2WriteGuards';
+import { dialog } from '@/components/DialogProvider';
 import { upsertMemberPersonMembership } from '@/lib/memberWriteRpc';
+import {
+    mapCanonicalDirectoryRow,
+    PERSON_DEPARTMENT_DIRECTORY_DETAIL_SELECT,
+    routeIdentityForCanonicalRow,
+} from '@/lib/personDepartmentDirectoryDetail';
 import {
     Upload,
     Loader2,
@@ -32,8 +38,14 @@ interface MemberData {
     phone: string;
     role_in_group: 'leader' | 'member';
     group_name: string;
+    group_id?: string | null;
     spouse_name: string | null;
     children_info: string | null;
+    family_name?: string | null;
+    birth_date?: string | null;
+    wedding_anniversary?: string | null;
+    notes?: string | null;
+    avatar_url?: string | null;
     church_id: string;
     department_id: string;
     is_linked: boolean;
@@ -51,23 +63,14 @@ interface DBMatch {
     person_id: string | null;
     profile_id: string | null;
     department_id: string | null;
+    group_id: string | null;
     group_name: string | null;
     department_name?: string;
-}
-
-interface SmartBatchMatchRow {
-    id: string;
-    full_name: string;
-    phone: string | null;
-    spouse_name: string | null;
-    children_info: string | null;
-    person_id: string | null;
-    profile_id: string | null;
-    department_id: string | null;
-    group_name: string | null;
-    department?: {
-        name?: string | null;
-    } | null;
+    birth_date?: string | null;
+    wedding_anniversary?: string | null;
+    notes?: string | null;
+    avatar_url?: string | null;
+    family_name?: string | null;
 }
 
 interface GroupOption {
@@ -97,6 +100,7 @@ export default function SmartBatchModal({ onClose, onSuccess, churchId, departme
         initialDeptId && departments.some(department => department.id === initialDeptId) ? initialDeptId : ''
     ));
     const [loading, setLoading] = useState(false);
+    const uploadInFlight = useRef(false);
     const [error, setError] = useState<string | null>(null);
     const [dbMatches, setDbMatches] = useState<Record<string, DBMatch[]>>({});
     const [departmentGroups, setDepartmentGroups] = useState<GroupOption[]>([]);
@@ -162,6 +166,7 @@ export default function SmartBatchModal({ onClose, onSuccess, churchId, departme
             group_name: '',
             spouse_name: '',
             children_info: '',
+            group_id: null,
             church_id: churchId,
             department_id: selectedDeptId,
             is_linked: false
@@ -258,40 +263,40 @@ export default function SmartBatchModal({ onClose, onSuccess, churchId, departme
 
         try {
             const { data: matches, error: matchError } = await supabase
-                .from('member_directory')
-                .select(`
-                    id, 
-                    full_name, 
-                    phone,
-                    spouse_name,
-                    children_info,
-                    person_id, 
-                    profile_id, 
-                    department_id,
-                    group_name,
-                    is_active,
-                    department:departments!department_id(name)
-                `)
+                .from('person_department_directory_read')
+                .select(PERSON_DEPARTMENT_DIRECTORY_DETAIL_SELECT)
                 .in('full_name', names)
                 .eq('church_id', churchId)
-                .eq('is_active', true);
+                .in('membership_state', ['current', 'scheduled'])
+                .order('starts_at', { ascending: false });
 
             if (matchError) throw matchError;
 
             const matchMap: Record<string, DBMatch[]> = {};
-            (matches as SmartBatchMatchRow[] | null)?.forEach((m) => {
+            (matches || []).forEach((row) => {
+                const m = mapCanonicalDirectoryRow(row, {
+                    routeIdentity: routeIdentityForCanonicalRow(row),
+                });
                 if (!matchMap[m.full_name]) matchMap[m.full_name] = [];
                 matchMap[m.full_name].push({
-                    id: m.id,
+                    // This id is only a compatibility display field. Person
+                    // identity comes from the canonical person_id above.
+                    id: m.id || '',
                     full_name: m.full_name,
                     phone: m.phone,
                     spouse_name: m.spouse_name,
                     children_info: m.children_info,
+                    group_id: m.group_id,
                     person_id: m.person_id,
                     profile_id: m.profile_id,
                     department_id: m.department_id,
                     group_name: m.group_name,
-                    department_name: m.department?.name ?? undefined
+                    department_name: m.departments?.name ?? m.department_name ?? undefined,
+                    family_name: m.family_name,
+                    birth_date: m.birth_date,
+                    wedding_anniversary: m.wedding_anniversary,
+                    notes: m.notes,
+                    avatar_url: m.avatar_url,
                 });
             });
             setDbMatches(matchMap);
@@ -337,6 +342,7 @@ export default function SmartBatchModal({ onClose, onSuccess, churchId, departme
     const handleLinkSameNames = (name: string, personId?: string, profileId?: string | null) => {
         const batchLinkId = personId ? undefined : Math.random().toString(36).substring(7);
         const matchedPerson = personId ? dbMatches[name]?.find(match => match.person_id === personId) : null;
+        const canReuseDepartmentDetails = matchedPerson?.department_id === selectedDeptId;
 
         // When linking to DB person: use DB phone. When batch-linking: use the first non-empty phone among same-name rows.
         const firstExistingPhone = !personId
@@ -351,8 +357,23 @@ export default function SmartBatchModal({ onClose, onSuccess, churchId, departme
                 return {
                     ...row,
                     phone: resolvedPhone,
-                    spouse_name: matchedPerson?.spouse_name || row.spouse_name || null,
-                    children_info: matchedPerson?.children_info || row.children_info || null,
+                    // Department details stay with the target department;
+                    // only reuse a snapshot from that same department.
+                    spouse_name: canReuseDepartmentDetails
+                        ? (matchedPerson?.spouse_name || row.spouse_name || null)
+                        : (row.spouse_name || null),
+                    children_info: canReuseDepartmentDetails
+                        ? (matchedPerson?.children_info || row.children_info || null)
+                        : (row.children_info || null),
+                    family_name: canReuseDepartmentDetails
+                        ? (matchedPerson?.family_name || row.family_name || null)
+                        : (row.family_name || null),
+                    birth_date: matchedPerson?.birth_date || row.birth_date || null,
+                    wedding_anniversary: matchedPerson?.wedding_anniversary || row.wedding_anniversary || null,
+                    notes: canReuseDepartmentDetails
+                        ? (matchedPerson?.notes || row.notes || null)
+                        : (row.notes || null),
+                    avatar_url: matchedPerson?.avatar_url || row.avatar_url || null,
                     person_id: personId || row.person_id,
                     profile_id: personId ? (profileId ?? null) : row.profile_id,
                     is_linked: personId ? !!profileId : row.is_linked,
@@ -385,7 +406,7 @@ export default function SmartBatchModal({ onClose, onSuccess, churchId, departme
         if (!file) return;
 
         if (!selectedDeptId) {
-            alert('먼저 부서를 선택해 주세요.');
+            await dialog.alert('먼저 부서를 선택해 주세요.');
             return;
         }
 
@@ -400,9 +421,10 @@ export default function SmartBatchModal({ onClose, onSuccess, churchId, departme
             });
             const base64Data = await base64Promise;
 
+            const { data: { session } } = await supabase.auth.getSession();
             const response = await fetch('/api/vision', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token ?? ''}` },
                 body: JSON.stringify({
                     image: base64Data,
                     mimeType: file.type || (file.name.endsWith('.pdf') ? 'application/pdf' : 'image/png')
@@ -440,7 +462,7 @@ export default function SmartBatchModal({ onClose, onSuccess, churchId, departme
         if (!file) return;
 
         if (!selectedDeptId) {
-            alert('먼저 부서를 선택해 주세요.');
+            await dialog.alert('먼저 부서를 선택해 주세요.');
             return;
         }
 
@@ -453,9 +475,10 @@ export default function SmartBatchModal({ onClose, onSuccess, churchId, departme
             const worksheet = workbook.Sheets[workbook.SheetNames[0]];
             const csvText = utils.sheet_to_csv(worksheet);
 
+            const { data: { session } } = await supabase.auth.getSession();
             const response = await fetch('/api/vision', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token ?? ''}` },
                 body: JSON.stringify({
                     text: csvText
                 }),
@@ -492,7 +515,7 @@ export default function SmartBatchModal({ onClose, onSuccess, churchId, departme
         if (!file) return;
 
         if (!selectedDeptId) {
-            alert('먼저 부서를 선택해 주세요.');
+            await dialog.alert('먼저 부서를 선택해 주세요.');
             return;
         }
 
@@ -507,9 +530,10 @@ export default function SmartBatchModal({ onClose, onSuccess, churchId, departme
             // Convert worksheet to CSV text for AI reasoning
             const csvData = utils.sheet_to_csv(worksheet);
 
+            const { data: { session } } = await supabase.auth.getSession();
             const response = await fetch('/api/vision', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token ?? ''}` },
                 body: JSON.stringify({
                     text: csvData
                 }),
@@ -559,9 +583,9 @@ export default function SmartBatchModal({ onClose, onSuccess, churchId, departme
         parsedData.map((item, index) => getPreviewPersonKey(item, index))
     ).size;
 
-    const handleProcessText = () => {
+    const handleProcessText = async () => {
         if (!selectedDeptId) {
-            alert('먼저 부서를 선택해 주세요.');
+            await dialog.alert('먼저 부서를 선택해 주세요.');
             return;
         }
         if (!rawText.trim()) return;
@@ -573,6 +597,7 @@ export default function SmartBatchModal({ onClose, onSuccess, churchId, departme
     };
 
     const handleUploadToDB = async () => {
+        if (uploadInFlight.current) return;
         console.log('Initiating upload to DB...');
 
         if (!churchId || !selectedDeptId) {
@@ -644,6 +669,7 @@ export default function SmartBatchModal({ onClose, onSuccess, churchId, departme
             return;
         }
 
+        uploadInFlight.current = true;
         setStep('syncing');
         setLoading(true);
         setError(null);
@@ -673,11 +699,21 @@ export default function SmartBatchModal({ onClose, onSuccess, churchId, departme
                     full_name: item.full_name?.trim() || '',
                     phone: resolvedPhone,
                     group_name: item.group_name?.trim() || '미정',
+                    // Undefined means a typed group name must be resolved by
+                    // the canonical writer. Explicit null is reserved for
+                    // an intentionally unassigned new membership.
+                    group_id: item.group_id,
                     role_in_group: item.role_in_group || 'member',
                     spouse_name: isCoupleProfileMode ? (item.spouse_name?.trim() || null) : null,
                     children_info: isCoupleProfileMode ? (item.children_info?.trim() || null) : null,
+                    family_name: item.family_name?.trim() || null,
+                    birth_date: item.birth_date || null,
+                    wedding_anniversary: item.wedding_anniversary || null,
+                    notes: item.notes || null,
+                    avatar_url: item.avatar_url || null,
                     person_id: item.person_id || null,
                     profile_id: item.profile_id || null,
+                    batch_link_id: item.batch_link_id,
                     is_linked: !!item.profile_id
                 };
             }).filter(item => item.full_name);
@@ -722,16 +758,29 @@ export default function SmartBatchModal({ onClose, onSuccess, churchId, departme
             // 2. Bulk write through person-centered RPC.
             console.log('Sending bulk upsert to member write RPC...');
             const insertedMembers = [];
+            const resolvedBatchPeople = new Map<string, string>();
             for (const item of cleanParsedData) {
-                const savedMember = await upsertMemberPersonMembership(supabase, item);
+                const personId = item.person_id
+                    || (item.batch_link_id ? resolvedBatchPeople.get(item.batch_link_id) : undefined);
+                const savedMember = await upsertMemberPersonMembership(supabase, {
+                    ...item,
+                    person_id: personId || null,
+                    // A newly created person may receive the supplied full
+                    // snapshot. Later rows linked to that person preserve it.
+                    update_person_basics: !personId,
+                    update_department_details: !personId || Boolean(
+                        item.family_name || item.spouse_name || item.children_info || item.notes
+                    ),
+                });
                 insertedMembers.push(savedMember);
+                if (item.batch_link_id && savedMember.person_id) {
+                    resolvedBatchPeople.set(item.batch_link_id, savedMember.person_id);
+                }
             }
 
-            await assertPhase2MemberDirectorySync(
-                supabase,
-                (insertedMembers || []).map(member => member.id),
-                'AI 일괄 등록'
-            );
+            if (insertedMembers.some(member => !member.membership_id)) {
+                throw new Error('일괄 등록 결과에서 canonical 소속 ID를 확인하지 못했습니다.');
+            }
 
             console.log('Upload successful!');
             onSuccess();
@@ -741,6 +790,7 @@ export default function SmartBatchModal({ onClose, onSuccess, churchId, departme
             setError('데이터 저장 중 오류가 발생했습니다: ' + getErrorMessage(err));
             setStep('preview');
         } finally {
+            uploadInFlight.current = false;
             setLoading(false);
         }
     };
@@ -771,7 +821,7 @@ export default function SmartBatchModal({ onClose, onSuccess, churchId, departme
                                 <select
                                     value={selectedDeptId}
                                     onChange={(e) => setSelectedDeptId(e.target.value)}
-                                    className="w-full px-6 py-4 bg-slate-50 dark:bg-slate-900 border-2 border-slate-100 dark:border-slate-800/40 rounded-3xl font-black text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500 transition-all appearance-none cursor-pointer"
+                                    className="w-full px-6 py-4 bg-slate-50 dark:bg-slate-900 border-2 border-slate-100 dark:border-slate-800/40 rounded-3xl font-black text-slate-900 dark:text-white focus:outline-none focus:border-teal-500 transition-all appearance-none cursor-pointer"
                                 >
                                     <option value="" disabled>등록할 부서를 선택해 주세요</option>
                                     {departments.map(dept => (
@@ -786,22 +836,22 @@ export default function SmartBatchModal({ onClose, onSuccess, churchId, departme
                                 {selectedDeptId && (
                                     <div
                                         className="absolute left-4 top-1/2 -translate-y-1/2 w-2 h-2 rounded-full shadow-sm"
-                                        style={{ backgroundColor: departments.find(d => d.id === selectedDeptId)?.color_hex || '#6366f1' }}
+                                        style={{ backgroundColor: displayBrandColor(departments.find(d => d.id === selectedDeptId)?.color_hex || '#0d9488') }}
                                     />
                                 )}
                             </div>
                         </div>
 
                         {/* Homonym & Upsert Guidance */}
-                        <div className="p-5 bg-indigo-50/50 dark:bg-indigo-500/5 border border-indigo-100 dark:border-indigo-500/10 rounded-[24px] flex gap-4">
-                            <div className="w-10 h-10 bg-white dark:bg-slate-800 rounded-xl flex items-center justify-center text-indigo-600 dark:text-indigo-400 shrink-0 shadow-sm">
+                        <div className="p-5 bg-groo-50/50 dark:bg-groo-500/5 border border-groo-100 dark:border-groo-500/10 rounded-[24px] flex gap-4">
+                            <div className="w-10 h-10 bg-white dark:bg-slate-800 rounded-xl flex items-center justify-center text-groo-600 dark:text-groo-400 shrink-0 shadow-sm">
                                 <AlertCircle className="w-5 h-5" />
                             </div>
                             <div className="space-y-1">
                                 <p className="text-sm font-black text-slate-900 dark:text-white tracking-tight">중복 데이터 및 동명이인 안내</p>
                                 <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed font-medium">
-                                    • <span className="text-indigo-600 dark:text-indigo-400 font-bold">복수 조 활동</span>이 가능합니다. 동일인이 두 개 이상의 조에 소속될 경우 각 조에 이름을 등록해 주세요.<br />
-                                    • 동명이인을 구분해야 할 때만 <span className="text-indigo-600 dark:text-indigo-400 font-bold">&quot;홍길동(A)&quot;, &quot;홍길동(82)&quot;</span> 처럼 구분하여 입력해 주세요.
+                                    • <span className="text-groo-600 dark:text-groo-400 font-bold">복수 조 활동</span>이 가능합니다. 동일인이 두 개 이상의 조에 소속될 경우 각 조에 이름을 등록해 주세요.<br />
+                                    • 동명이인을 구분해야 할 때만 <span className="text-groo-600 dark:text-groo-400 font-bold">&quot;홍길동(A)&quot;, &quot;홍길동(82)&quot;</span> 처럼 구분하여 입력해 주세요.
                                 </p>
                             </div>
                         </div>
@@ -814,9 +864,9 @@ export default function SmartBatchModal({ onClose, onSuccess, churchId, departme
                                 {/* Upload Area */}
                                 <div
                                     onClick={() => fileInputRef.current?.click()}
-                                    className="h-72 border-2 border-dashed border-slate-200 dark:border-slate-800 rounded-2xl flex flex-col items-center justify-center gap-4 hover:border-indigo-500/50 hover:bg-slate-50 dark:hover:bg-slate-900/40 transition-all cursor-pointer group relative overflow-hidden bg-white dark:bg-[#0a0f1d]"
+                                    className="h-72 border-2 border-dashed border-slate-200 dark:border-slate-800 rounded-2xl flex flex-col items-center justify-center gap-4 hover:border-groo-500/50 hover:bg-slate-50 dark:hover:bg-slate-900/40 transition-all cursor-pointer group relative overflow-hidden bg-white dark:bg-[#0a0f1d]"
                                 >
-                                    <div className="w-20 h-20 bg-indigo-50 dark:bg-indigo-500/10 rounded-2xl flex items-center justify-center text-indigo-600 dark:text-indigo-400 group-hover:scale-110 transition-transform duration-500">
+                                    <div className="w-20 h-20 bg-groo-50 dark:bg-groo-500/10 rounded-2xl flex items-center justify-center text-groo-600 dark:text-groo-400 group-hover:scale-110 transition-transform duration-500">
                                         {loading ? <Loader2 className="w-10 h-10 animate-spin" /> : <Upload className="w-10 h-10" />}
                                     </div>
                                     <div className="text-center px-10">
@@ -864,7 +914,7 @@ export default function SmartBatchModal({ onClose, onSuccess, churchId, departme
 
                                 {/* Text Area */}
                                 <div className="flex flex-col gap-3">
-                                    <div className="flex-1 min-h-[200px] bg-slate-50/50 dark:bg-slate-900/50 border border-slate-100 dark:border-slate-800 rounded-2xl p-6 relative group focus-within:border-indigo-500/50 transition-all">
+                                    <div className="flex-1 min-h-[200px] bg-slate-50/50 dark:bg-slate-900/50 border border-slate-100 dark:border-slate-800 rounded-2xl p-6 relative group focus-within:border-teal-500/50 transition-all">
                                         <div className="absolute top-5 right-6 pointer-events-none opacity-20 group-focus-within:opacity-40 transition-opacity">
                                             <PencilLine className="w-6 h-6 text-slate-400" />
                                         </div>
@@ -875,10 +925,10 @@ export default function SmartBatchModal({ onClose, onSuccess, churchId, departme
                                             className="w-full h-full bg-transparent border-0 focus:ring-0 text-slate-900 dark:text-white font-bold text-sm leading-relaxed resize-none p-0"
                                         />
                                     </div>
-                                    <button
+                                    <button data-groo-variant="neutralSolid"
                                         onClick={handleProcessText}
                                         disabled={!selectedDeptId || !rawText.trim()}
-                                        className="w-full py-5 bg-indigo-600 dark:bg-indigo-500 text-white font-black rounded-2xl hover:bg-indigo-500 dark:hover:bg-indigo-400 transition-all shadow-xl shadow-indigo-600/20 active:scale-95 disabled:opacity-50 disabled:shadow-none flex items-center justify-center gap-3"
+                                        className="w-full py-5 bg-groo-600 dark:bg-groo-500 text-white font-black rounded-2xl hover:bg-groo-500 dark:hover:bg-groo-400 transition-all shadow-xl shadow-groo-600/20 active:scale-95 disabled:opacity-50 disabled:shadow-none flex items-center justify-center gap-3"
                                     >
                                         <Sparkles className="w-5 h-5" />
                                         텍스트 데이터 분석하기
@@ -889,13 +939,13 @@ export default function SmartBatchModal({ onClose, onSuccess, churchId, departme
                             {/* Rules / Notice Grid */}
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-8 pt-8 border-t border-slate-100 dark:border-slate-800/60">
                                 <div className="flex gap-4 p-5 bg-slate-50 dark:bg-slate-900/40 rounded-3xl border border-slate-100 dark:border-slate-800">
-                                    <div className="w-10 h-10 bg-white dark:bg-slate-800 rounded-xl flex items-center justify-center text-indigo-500 shrink-0">
+                                    <div className="w-10 h-10 bg-white dark:bg-slate-800 rounded-xl flex items-center justify-center text-groo-500 shrink-0">
                                         <AlertCircle className="w-5 h-5" />
                                     </div>
                                     <div className="space-y-1">
                                         <p className="text-xs font-black text-slate-900 dark:text-white uppercase tracking-tight">동명이인 식별 규칙</p>
                                         <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium leading-relaxed">
-                                            이름 뒤에 <span className="text-indigo-600 dark:text-indigo-400 font-bold">&quot;(A)&quot;, &quot;(1)&quot;</span> 처럼 고유한 값을 붙여주시면 안전하게 구분됩니다.
+                                            이름 뒤에 <span className="text-groo-600 dark:text-groo-400 font-bold">&quot;(A)&quot;, &quot;(1)&quot;</span> 처럼 고유한 값을 붙여주시면 안전하게 구분됩니다.
                                         </p>
                                     </div>
                                 </div>
@@ -928,7 +978,7 @@ export default function SmartBatchModal({ onClose, onSuccess, churchId, departme
                             <div className="flex items-center gap-4">
                                 <button
                                     onClick={handleAddRow}
-                                    className="flex items-center gap-2 px-4 py-2 bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 rounded-xl text-[11px] font-black uppercase tracking-widest hover:bg-indigo-100 transition-all"
+                                    className="flex items-center gap-2 px-4 py-2 bg-groo-50 dark:bg-groo-500/10 text-groo-600 dark:text-groo-400 rounded-xl text-[11px] font-black uppercase tracking-widest hover:bg-groo-100 transition-all"
                                 >
                                     <UserPlus className="w-3.5 h-3.5" />
                                     직접 추가
@@ -948,7 +998,7 @@ export default function SmartBatchModal({ onClose, onSuccess, churchId, departme
                                 <span className="text-[10px] font-black text-slate-500 uppercase tracking-tighter">노란색: 타 조 중복 (연동 필요)</span>
                             </div>
                             <div className="flex items-center gap-2">
-                                <div className="w-3 h-3 rounded-full bg-indigo-500 shadow-sm" />
+                                <div className="w-3 h-3 rounded-full bg-groo-500 shadow-sm" />
                                 <span className="text-[10px] font-black text-slate-500 uppercase tracking-tighter">보라색: DB 이름 중복 (확인 및 이름 수정 필수)</span>
                             </div>
                             <div className="flex items-center gap-2">
@@ -974,13 +1024,13 @@ export default function SmartBatchModal({ onClose, onSuccess, churchId, departme
                                             const rowBgColor =
                                                 status.type === 'red' ? 'bg-rose-50/50 dark:bg-rose-500/5' :
                                                     status.type === 'yellow' ? 'bg-amber-50/50 dark:bg-amber-500/5' :
-                                                        status.type === 'indigo' ? 'bg-indigo-50/50 dark:bg-indigo-500/5' :
+                                                        status.type === 'indigo' ? 'bg-teal-50/50 dark:bg-teal-500/5' :
                                                             status.type === 'green' ? 'bg-emerald-50/50 dark:bg-emerald-500/5' : '';
 
                                             const nameTextColor =
                                                 status.type === 'red' ? 'text-rose-600 dark:text-rose-400' :
                                                     status.type === 'yellow' ? 'text-amber-600 dark:text-amber-400' :
-                                                        status.type === 'indigo' ? 'text-indigo-600 dark:text-indigo-400' :
+                                                        status.type === 'indigo' ? 'text-teal-600 dark:text-teal-400' :
                                                             status.type === 'green' ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-900 dark:text-white';
 
                                             return (
@@ -993,20 +1043,20 @@ export default function SmartBatchModal({ onClose, onSuccess, churchId, departme
                                                                         type="text"
                                                                         value={item.full_name}
                                                                         onChange={(e) => handleUpdateRow(idx, { full_name: e.target.value })}
-                                                                        className={`bg-transparent border-b border-transparent focus:border-indigo-500 transition-all font-bold focus:outline-none w-full ${nameTextColor}`}
+                                                                        className={`bg-transparent border-b border-transparent focus:border-teal-500 transition-all font-bold focus:outline-none w-full ${nameTextColor}`}
                                                                         placeholder="이름 입력"
                                                                     />
                                                                     <input
                                                                         type="text"
                                                                         value={item.phone || ''}
                                                                         onChange={(e) => handleUpdateRow(idx, { phone: e.target.value })}
-                                                                        className="bg-indigo-50/50 dark:bg-indigo-500/5 border border-indigo-100/50 dark:border-indigo-500/20 px-2 py-0.5 rounded text-[10px] font-bold text-indigo-600 dark:text-indigo-400 focus:outline-none focus:border-indigo-500 w-32"
+                                                                        className="bg-groo-50/50 dark:bg-groo-500/5 border border-groo-100/50 dark:border-groo-500/20 px-2 py-0.5 rounded text-[10px] font-bold text-groo-600 dark:text-groo-400 focus:outline-none focus:border-teal-500 w-32"
                                                                         placeholder="010-0000-0000"
                                                                     />
                                                                     {status.type !== 'none' && (
                                                                         <span className={`px-1.5 py-0.5 text-[8px] font-black rounded uppercase tracking-tighter shrink-0 ${status.type === 'red' ? 'bg-rose-100 dark:bg-rose-500/20 text-rose-600 dark:text-rose-400' :
                                                                             status.type === 'yellow' ? 'bg-amber-100 dark:bg-amber-500/20 text-amber-600 dark:text-amber-400' :
-                                                                                status.type === 'indigo' ? 'bg-indigo-100 dark:bg-indigo-500/20 text-indigo-600 dark:text-indigo-400' :
+                                                                                status.type === 'indigo' ? 'bg-teal-100 dark:bg-teal-500/20 text-teal-600 dark:text-teal-400' :
                                                                                     'bg-emerald-100 dark:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400'
                                                                             }`}>
                                                                             {status.label}
@@ -1018,7 +1068,7 @@ export default function SmartBatchModal({ onClose, onSuccess, churchId, departme
                                                                     <div className="mt-1">
                                                                         <button
                                                                             onClick={() => handleLinkSameNames(item.full_name || '')}
-                                                                            className="text-[9px] font-black text-indigo-600 dark:text-indigo-400 hover:underline"
+                                                                            className="text-[9px] font-black text-groo-600 dark:text-groo-400 hover:underline"
                                                                         >
                                                                             [목록 내 모든 {item.full_name}을 동일인으로 연결하기]
                                                                         </button>
@@ -1046,7 +1096,7 @@ export default function SmartBatchModal({ onClose, onSuccess, churchId, departme
                                                                                 }}
                                                                                 className={`flex flex-col text-[9px] px-2 py-1 rounded-lg border transition-all text-left ${item.person_id === match.person_id
                                                                                     ? 'bg-emerald-50 border-emerald-200 text-emerald-700 dark:bg-emerald-500/10 dark:border-emerald-500/30 dark:text-emerald-400'
-                                                                                    : 'bg-white border-slate-200 text-slate-500 hover:border-indigo-300 hover:text-indigo-600 dark:bg-slate-800 dark:border-slate-700'
+                                                                                    : 'bg-white border-slate-200 text-slate-500 hover:border-groo-300 hover:text-groo-600 dark:bg-slate-800 dark:border-slate-700'
                                                                                     }`}
                                                                             >
                                                                                 <div className="flex items-center gap-1 font-black">
@@ -1075,7 +1125,7 @@ export default function SmartBatchModal({ onClose, onSuccess, churchId, departme
                                                                             type="text"
                                                                             value={item.spouse_name || ''}
                                                                             onChange={(e) => handleUpdateRow(idx, { spouse_name: e.target.value })}
-                                                                            className="w-full bg-slate-100/50 dark:bg-slate-800/50 border-0 rounded-lg px-2 py-1 text-[11px] font-medium focus:ring-1 focus:ring-indigo-500/30 focus:outline-none"
+                                                                            className="w-full bg-slate-100/50 dark:bg-slate-800/50 border-0 rounded-lg px-2 py-1 text-[11px] font-medium focus:ring-1 focus:ring-teal-500/30 focus:outline-none"
                                                                             placeholder="배우자 없음"
                                                                         />
                                                                     </div>
@@ -1085,7 +1135,7 @@ export default function SmartBatchModal({ onClose, onSuccess, churchId, departme
                                                                             type="text"
                                                                             value={item.children_info || ''}
                                                                             onChange={(e) => handleUpdateRow(idx, { children_info: e.target.value })}
-                                                                            className="w-full bg-slate-100/50 dark:bg-slate-800/50 border-0 rounded-lg px-2 py-1 text-[11px] font-medium focus:ring-1 focus:ring-indigo-500/30 focus:outline-none"
+                                                                            className="w-full bg-slate-100/50 dark:bg-slate-800/50 border-0 rounded-lg px-2 py-1 text-[11px] font-medium focus:ring-1 focus:ring-teal-500/30 focus:outline-none"
                                                                             placeholder="자녀 정보 없음"
                                                                         />
                                                                     </div>
@@ -1097,7 +1147,7 @@ export default function SmartBatchModal({ onClose, onSuccess, churchId, departme
                                                         <select
                                                             value={item.role_in_group}
                                                             onChange={(e) => handleUpdateRow(idx, { role_in_group: e.target.value as 'leader' | 'member' })}
-                                                            className={`px-2 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-tighter border-0 cursor-pointer focus:ring-1 focus:ring-indigo-500/30 ${item.role_in_group === 'leader'
+                                                            className={`px-2 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-tighter border-0 cursor-pointer focus:ring-1 focus:ring-teal-500/30 ${item.role_in_group === 'leader'
                                                                 ? 'bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-400'
                                                                 : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'}`}
                                                         >
@@ -1109,8 +1159,14 @@ export default function SmartBatchModal({ onClose, onSuccess, churchId, departme
                                                         <div className="flex flex-col gap-1.5 min-w-40">
                                                             <select
                                                                 value={departmentGroups.some(group => group.name === item.group_name) ? item.group_name || '' : ''}
-                                                                onChange={(e) => handleUpdateRow(idx, { group_name: e.target.value })}
-                                                                className="w-full bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 rounded-lg text-[10px] font-black border border-slate-200 dark:border-slate-700 px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-indigo-500/30"
+                                                                onChange={(e) => {
+                                                                    const selectedGroup = departmentGroups.find(group => group.name === e.target.value);
+                                                                    handleUpdateRow(idx, {
+                                                                        group_name: e.target.value,
+                                                                        group_id: selectedGroup?.id || null,
+                                                                    });
+                                                                }}
+                                                                className="w-full bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 rounded-lg text-[10px] font-black border border-slate-200 dark:border-slate-700 px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-teal-500/30"
                                                             >
                                                                 <option value="">기존 조 선택</option>
                                                                 {departmentGroups.map(group => (
@@ -1122,8 +1178,11 @@ export default function SmartBatchModal({ onClose, onSuccess, churchId, departme
                                                             <input
                                                                 type="text"
                                                                 value={item.group_name || ''}
-                                                                onChange={(e) => handleUpdateRow(idx, { group_name: e.target.value })}
-                                                                className="w-full bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 rounded-lg text-[11px] font-black uppercase tracking-widest border border-indigo-100 dark:border-indigo-500/20 px-3 py-1.5 focus:outline-none focus:ring-1 focus:ring-indigo-500/30"
+                                                                onChange={(e) => handleUpdateRow(idx, {
+                                                                    group_name: e.target.value,
+                                                                    group_id: undefined,
+                                                                })}
+                                                                className="w-full bg-groo-50 dark:bg-groo-500/10 text-groo-600 dark:text-groo-400 rounded-lg text-[11px] font-black uppercase tracking-widest border border-groo-100 dark:border-groo-500/20 px-3 py-1.5 focus:outline-none focus:ring-1 focus:ring-teal-500/30"
                                                                 placeholder="직접 입력 또는 미정"
                                                             />
                                                         </div>
@@ -1151,9 +1210,11 @@ export default function SmartBatchModal({ onClose, onSuccess, churchId, departme
                             >
                                 취소
                             </button>
-                            <button
+                            <button data-groo-variant="brandSolid"
+                                data-groo-loading={loading ? 'true' : undefined}
                                 onClick={handleUploadToDB}
-                                className="flex-2 py-4 bg-indigo-600 text-white font-black rounded-2xl hover:bg-indigo-500 transition-all shadow-xl shadow-indigo-600/20 active:scale-95 flex items-center justify-center gap-2"
+                                disabled={loading}
+                                className="flex-2 py-4 text-white font-black rounded-2xl transition-all shadow-xl shadow-orange-900/10 active:scale-95 disabled:cursor-wait disabled:opacity-60 flex items-center justify-center gap-2"
                             >
                                 <CheckCircle2 className="w-5 h-5" />
                                 최종 등록 및 저장
@@ -1164,8 +1225,8 @@ export default function SmartBatchModal({ onClose, onSuccess, churchId, departme
 
                 {step === 'syncing' && (
                     <div className="py-20 flex flex-col items-center justify-center gap-6 text-center">
-                        <div className="w-20 h-20 bg-indigo-50 dark:bg-indigo-500/10 rounded-full flex items-center justify-center">
-                            <Loader2 className="w-10 h-10 text-indigo-600 dark:text-indigo-500 animate-spin" />
+                        <div className="w-20 h-20 bg-groo-50 dark:bg-groo-500/10 rounded-full flex items-center justify-center">
+                            <Loader2 className="w-10 h-10 text-groo-600 dark:text-groo-500 animate-spin" />
                         </div>
                         <div>
                             <h3 className="text-xl font-black text-slate-900 dark:text-white tracking-tight">명부 동기화 중...</h3>

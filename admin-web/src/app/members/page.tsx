@@ -1,5 +1,7 @@
 'use client';
 
+import { displayBrandColor } from '@/lib/brandColors';
+import { updateGroupDetails } from '@/lib/groupWrite';
 import { useEffect, useState, useMemo, useRef, Fragment, Suspense } from 'react';
 import { createPortal } from 'react-dom';
 import { useRouter, useSearchParams, usePathname } from 'next/navigation';
@@ -34,18 +36,31 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Modal } from '@/components/Modal';
+import { dialog } from '@/components/DialogProvider';
 import { SeasonBadge } from '@/components/SeasonBadge';
 import SmartBatchModal from '@/components/SmartBatchModal';
 import RichTextEditor from '@/components/RichTextEditor';
 import { MemberModal, MemberProfile } from '@/components/MemberModal';
 import { Tooltip } from '@/components/Tooltip';
-import { assertPhase2MemberDirectorySync } from '@/lib/phase2WriteGuards';
+import { assertMemberWritePersisted } from '@/lib/memberWriteVerification';
 import { buildCurrentSeasonPhase2ListCheck } from '@/lib/phase2ListDiagnostics';
 import {
-    setMemberDirectoryActiveStatus,
+    getCanonicalMemberDetailHref,
+    mapCanonicalDirectoryRow,
+    PERSON_DEPARTMENT_DIRECTORY_DETAIL_SELECT,
+    routeIdentityForCanonicalRow,
+    selectCanonicalRosterRows,
+    type CanonicalDirectoryRow,
+} from '@/lib/personDepartmentDirectoryDetail';
+import {
+    movePersonMembershipToGroup,
     setPersonDepartmentActiveStatus,
-    upsertMemberPersonMembership,
 } from '@/lib/memberWriteRpc';
+import {
+    filterManagedDepartments,
+    isCurrentAdminScope,
+    type AdminScopeRow,
+} from '@/lib/adminScopes';
 
 interface Church {
     id: string;
@@ -54,6 +69,7 @@ interface Church {
 
 interface Department {
     id: string;
+    church_id: string;
     name: string;
     color_hex: string;
     profile_mode?: 'individual' | 'couple';
@@ -71,6 +87,16 @@ type RosterMember = MemberProfile & {
     phase2_affiliations?: RosterAffiliation[];
 };
 
+type MoveUndoItem = {
+    original: MemberProfile;
+    movedMembershipId: string;
+    movedDepartmentId: string | null;
+};
+
+type LastAction =
+    | { type: 'move'; data: MoveUndoItem[] }
+    | { type: 'archive'; data: MemberProfile[] };
+
 interface RosterAffiliation {
     id: string;
     departmentName: string | null;
@@ -85,9 +111,8 @@ interface RawMembershipAffiliation {
     id: string;
     person_id: string;
     role: string | null;
-    legacy_group_member_id: string | null;
     departments: { name: string | null; color_hex: string | null } | null;
-    groups: { name: string | null; color_hex: string | null } | null;
+    groups: { id: string | null; name: string | null; color_hex: string | null } | null;
 }
 
 interface Phase2ListCheck {
@@ -113,6 +138,8 @@ const getKoreaDateText = () => {
     });
     return formatter.format(new Date());
 };
+
+const UNASSIGNED_MOVE_TARGET = '__unassigned__';
 
 type CurrentSeasonPlanAssignmentRow = {
     id: string;
@@ -190,7 +217,7 @@ export default function MembersPage() {
     return (
         <Suspense fallback={
             <div className="p-32 flex flex-col items-center justify-center gap-6 text-center">
-                <Loader2 className="w-12 h-12 text-indigo-600 dark:text-indigo-500 animate-spin" />
+                <Loader2 className="w-12 h-12 text-groo-600 dark:text-groo-500 animate-spin" />
                 <p className="text-slate-400 dark:text-slate-500 font-black uppercase tracking-[0.2em] text-xs">페이지 로딩 중...</p>
             </div>
         }>
@@ -204,8 +231,9 @@ function MembersPageInner() {
     const [members, setMembers] = useState<RosterMember[]>([]);
     const [churches, setChurches] = useState<Church[]>([]);
     const [departments, setDepartments] = useState<Department[]>([]);
+    const [adminScopes, setAdminScopes] = useState<AdminScopeRow[]>([]);
+    const [permissionMessage, setPermissionMessage] = useState<string | null>(null);
     const [isMaster, setIsMaster] = useState(false);
-    const [assignedDeptId, setAssignedDeptId] = useState<string | null>(null);
 
     const [currentChurchId, setCurrentChurchId] = useState<string | null>(null);
     const [currentChurchName, setCurrentChurchName] = useState('');
@@ -223,12 +251,13 @@ function MembersPageInner() {
     const [isMoveModalOpen, setIsMoveModalOpen] = useState(false);
     const [targetDeptIdForMove, setTargetDeptIdForMove] = useState<string>('');
     const [targetGroupIdForMove, setTargetGroupIdForMove] = useState<string>('');
+    const [moveTargetGroups, setMoveTargetGroups] = useState<Group[]>([]);
     const [isAddModalOpen, setIsAddModalOpen] = useState(false);
 
     const [isGroupedView, setIsGroupedView] = useState(false);
 
     const [selectedMemberIds, setSelectedMemberIds] = useState<string[]>([]);
-    const [lastAction, setLastAction] = useState<{ type: 'move' | 'archive', data: MemberProfile[] } | null>(null);
+    const [lastAction, setLastAction] = useState<LastAction | null>(null);
     const [showUndo, setShowUndo] = useState(false);
     const [sortBy, setSortBy] = useState<'name' | 'group' | 'role' | 'family'>('name');
     const [filterStatus, setFilterStatus] = useState<'all' | 'linked' | 'not_linked'>('all');
@@ -253,6 +282,12 @@ function MembersPageInner() {
     const router = useRouter();
     const searchParams = useSearchParams();
     const pathname = usePathname();
+    const canViewAllDepartments = isMaster || adminScopes.some(scope => (
+        scope.scope_role === 'church_admin'
+        && scope.department_id === null
+        && isCurrentAdminScope(scope)
+    ));
+    const hasDepartmentScope = canViewAllDepartments || departments.length > 0;
 
     // URL 파라미터 업데이트 헬퍼
     const updateQueryParams = (params: Record<string, string | null>) => {
@@ -278,7 +313,7 @@ function MembersPageInner() {
 
             const { data: profile } = await supabase
                 .from('profiles')
-                .select('church_id, department_id, is_master, role, admin_status')
+                .select('church_id, is_master, role, admin_status')
                 .eq('id', session.user.id)
                 .single();
 
@@ -291,9 +326,8 @@ function MembersPageInner() {
             }
 
             if (profile) {
-                setIsMaster(profile.is_master);
+                setIsMaster(Boolean(profile.is_master));
 
-                const urlChurchId = searchParams.get('churchId');
                 const urlDeptId = searchParams.get('deptId') || 'all';
                 const urlGroupId = searchParams.get('groupId') || 'all';
                 const urlSort = (searchParams.get('sort') as 'name' | 'group' | 'role' | 'family') || 'name';
@@ -303,23 +337,49 @@ function MembersPageInner() {
                 setSearchTerm(urlSearch);
 
                 if (profile.is_master) {
+                    setAdminScopes([]);
                     await fetchChurches();
                 } else if (profile.church_id) {
                     const cId = profile.church_id;
-                    const dId = profile.department_id || urlDeptId;
-
                     setIsMaster(false);
-                    setAssignedDeptId(profile.department_id);
                     setCurrentChurchId(cId);
+                    const { data: scopeRows, error: scopeError } = await supabase
+                        .from('account_admin_scopes')
+                        .select('id, account_id, church_id, department_id, scope_role, status, starts_at, ends_at, granted_at, revoked_at')
+                        .eq('account_id', session.user.id)
+                        .eq('church_id', cId)
+                        .eq('status', 'active');
+                    if (scopeError) {
+                        setPermissionMessage('관리자 담당 범위를 확인하지 못했습니다. 새로고침 후 다시 시도해 주세요.');
+                        setLoading(false);
+                        return;
+                    }
+
+                    const activeScopes = ((scopeRows || []) as AdminScopeRow[]).filter(scope => isCurrentAdminScope(scope));
+                    setAdminScopes(activeScopes);
+                    const availableDepartments = await fetchDepartments(cId, activeScopes);
+                    const hasChurchScope = activeScopes.some(scope => (
+                        scope.scope_role === 'church_admin'
+                        && scope.department_id === null
+                        && scope.church_id === cId
+                    ));
+                    const canViewAll = hasChurchScope;
+                    const dId = canViewAll
+                        ? (urlDeptId === 'all' || availableDepartments.some(department => department.id === urlDeptId) ? urlDeptId : 'all')
+                        : (availableDepartments.some(department => department.id === urlDeptId) ? urlDeptId : availableDepartments[0]?.id || '');
+
                     setSelectedDeptId(dId);
-                    setSelectedGroupId(urlGroupId);
+                    setSelectedGroupId(dId ? urlGroupId : 'all');
+                    setPermissionMessage(!canViewAll && availableDepartments.length === 0
+                        ? '활성화된 담당 부서 권한이 없습니다. 교회 전체 관리자에게 업무 범위 지정을 요청해 주세요.'
+                        : null);
 
                     await fetchChurchInfo(cId);
-                    await Promise.all([
-                        fetchDepartments(cId, profile.department_id),
-                        dId !== 'all' ? fetchGroups(dId) : Promise.resolve(),
-                        fetchMembers(cId, dId)
-                    ]);
+                    if (dId && dId !== 'all') await fetchGroups(dId);
+                    await fetchMembers(cId, dId);
+                } else {
+                    setPermissionMessage('승인된 관리자 계정에 교회 정보가 없습니다. 교회 전체 관리자에게 확인해 주세요.');
+                    setLoading(false);
                 }
             } else {
                 setLoading(false);
@@ -377,6 +437,38 @@ function MembersPageInner() {
         fetchCurrentListSeason();
     }, [currentChurchId, selectedDeptId]);
 
+    useEffect(() => {
+        let cancelled = false;
+
+        const fetchMoveGroups = async () => {
+            if (!isMoveModalOpen || !currentChurchId || !targetDeptIdForMove) {
+                setMoveTargetGroups([]);
+                return;
+            }
+
+            const { data, error } = await supabase
+                .from('groups')
+                .select('id, name, department_id, color_hex')
+                .eq('church_id', currentChurchId)
+                .eq('department_id', targetDeptIdForMove)
+                .eq('is_active', true)
+                .order('name');
+
+            if (cancelled) return;
+            if (error) {
+                console.error('Fetch move target groups error:', error);
+                setMoveTargetGroups([]);
+                return;
+            }
+            setMoveTargetGroups((data as Group[]) || []);
+        };
+
+        fetchMoveGroups();
+        return () => {
+            cancelled = true;
+        };
+    }, [currentChurchId, isMoveModalOpen, targetDeptIdForMove]);
+
     const fetchChurches = async () => {
         try {
             const { data, error } = await supabase
@@ -399,7 +491,7 @@ function MembersPageInner() {
                 setSelectedGroupId(urlGroupId);
 
                 await fetchChurchInfo(initialChurch.id);
-                await fetchDepartments(initialChurch.id, null);
+                await fetchDepartments(initialChurch.id);
                 if (urlDeptId !== 'all') await fetchGroups(urlDeptId);
                 await fetchMembers(initialChurch.id, urlDeptId);
             } else {
@@ -420,22 +512,25 @@ function MembersPageInner() {
         }
     };
 
-    const fetchDepartments = async (churchId: string, assignedDeptId: string | null = null) => {
+    const fetchDepartments = async (churchId: string, scopes?: AdminScopeRow[] | null): Promise<Department[]> => {
         try {
-            let query = supabase
+            const { data, error } = await supabase
                 .from('departments')
-                .select('id, name, color_hex, profile_mode')
+                .select('id, church_id, name, color_hex, profile_mode')
                 .eq('church_id', churchId)
-                .eq('is_active', true);
-
-            if (assignedDeptId) {
-                query = query.eq('id', assignedDeptId);
-            }
-
-            const { data } = await query.order('name');
-            setDepartments(data || []);
+                .eq('is_active', true)
+                .order('name');
+            if (error) throw error;
+            const rows = (data || []) as Department[];
+            const availableDepartments = scopes === undefined || scopes === null
+                ? rows
+                : filterManagedDepartments(rows, scopes);
+            setDepartments(availableDepartments);
+            return availableDepartments;
         } catch (err) {
             console.error(err);
+            setDepartments([]);
+            return [];
         }
     };
 
@@ -457,23 +552,6 @@ function MembersPageInner() {
         }
     };
 
-    const fetchPhase2PersonMap = async (directoryIds: string[]) => {
-        if (directoryIds.length === 0) return new Map<string, string>();
-
-        const { data, error } = await supabase
-            .from('member_profiles')
-            .select('person_id, member_directory_id')
-            .in('member_directory_id', directoryIds);
-
-        if (error) throw error;
-
-        return new Map(
-            (data || [])
-                .filter(profile => profile.member_directory_id && profile.person_id)
-                .map(profile => [profile.member_directory_id as string, profile.person_id as string])
-        );
-    };
-
     const fetchPhase2AffiliationsMap = async (churchId: string, personIds: string[], deptId: string = 'all') => {
         const uniquePersonIds = Array.from(new Set(personIds.filter(Boolean)));
         if (uniquePersonIds.length === 0) return new Map<string, RosterAffiliation[]>();
@@ -484,9 +562,8 @@ function MembersPageInner() {
                 id,
                 person_id,
                 role,
-                legacy_group_member_id,
-                departments!department_id (name, color_hex),
-                groups!group_id (name, color_hex)
+                departments!memberships_department_id_fkey (name, color_hex),
+                groups!memberships_group_id_fkey (id, name, color_hex)
             `)
             .eq('church_id', churchId)
             .eq('status', 'active')
@@ -509,7 +586,7 @@ function MembersPageInner() {
                 groupName: membership.groups?.name || null,
                 groupColor: membership.groups?.color_hex || null,
                 role: membership.role,
-                source: membership.legacy_group_member_id ? 'group_member' : 'directory_only'
+                source: membership.groups?.id ? 'group_member' : 'directory_only'
             });
             affiliationsByPerson.set(membership.person_id, affiliations);
         });
@@ -523,13 +600,11 @@ function MembersPageInner() {
         // but often better to keep them unless the data truly changes.
         // For now, keep them.
         try {
-            // member_directory를 중심으로 가져오고, 연동된 프로필 정보가 있다면 가져옴
+            // The view exposes canonical person, membership, and department
+            // fields while retaining the historical route id as an alias.
             let query = supabase
-                .from('member_directory')
-                .select(`
-                    *,
-                    departments!department_id (name, color_hex)
-                `)
+                .from('person_department_directory_read')
+                .select(PERSON_DEPARTMENT_DIRECTORY_DETAIL_SELECT)
                 .eq('church_id', churchId);
 
             if (deptId !== 'all') {
@@ -550,18 +625,22 @@ function MembersPageInner() {
             const { data, error } = await query.order('full_name');
 
             if (error) throw error;
-            const fetchedMembers = (data || []) as MemberProfile[];
-            const phase2PersonMap = await fetchPhase2PersonMap(fetchedMembers.map(member => member.id));
+            const canonicalRows = selectCanonicalRosterRows((data || []) as CanonicalDirectoryRow[]);
+            const fetchedMembers = canonicalRows
+                .map(row => mapCanonicalDirectoryRow(row, {
+                    routeIdentity: routeIdentityForCanonicalRow(row),
+                }) as MemberProfile)
+                .filter(member => Boolean(member.id));
             const phase2AffiliationsMap = await fetchPhase2AffiliationsMap(
                 churchId,
-                Array.from(new Set(fetchedMembers.map(member => phase2PersonMap.get(member.id)).filter(Boolean))) as string[],
+                Array.from(new Set(fetchedMembers.map(member => member.person_id).filter(isNonEmptyString))),
                 deptId
             );
             const enrichedMembers: RosterMember[] = applyCanonicalFamilyInfo(fetchedMembers.map(member => ({
                 ...member,
-                phase2_person_id: phase2PersonMap.get(member.id) || null,
-                phase2_affiliations: phase2PersonMap.get(member.id)
-                    ? phase2AffiliationsMap.get(phase2PersonMap.get(member.id) as string) || []
+                phase2_person_id: member.person_id || null,
+                phase2_affiliations: member.person_id
+                    ? phase2AffiliationsMap.get(member.person_id) || []
                     : []
             })));
 
@@ -621,7 +700,7 @@ function MembersPageInner() {
                     issueCount: activeLegacyMembers.length,
                     message: activeLegacyMembers.length === 0
                         ? 'Phase 2 비교 대상이 없습니다.'
-                        : 'Phase 2 member_profiles 연결이 없는 active 명부가 있습니다.'
+                        : '사람 연결이 없는 활성 명부가 있습니다.'
                 });
                 return;
             }
@@ -760,6 +839,8 @@ function MembersPageInner() {
     };
 
     const handleDeptChange = async (deptId: string) => {
+        if (deptId === 'all' && !canViewAllDepartments) return;
+        if (deptId !== 'all' && !departments.some(department => department.id === deptId)) return;
         setCollapsedGroups([]);
         setSelectedDeptId(deptId);
         setSelectedGroupId('all');
@@ -779,46 +860,74 @@ function MembersPageInner() {
     };
 
     const handleBulkMove = async () => {
+        const targetGroupId = targetGroupIdForMove === UNASSIGNED_MOVE_TARGET
+            ? null
+            : targetGroupIdForMove;
         if (!targetGroupIdForMove) {
-            alert('이동할 조를 선택해 주세요.');
+            await dialog.alert('이동할 조 또는 미편성을 선택해 주세요.');
             return;
         }
 
-        const selectedGroup = groups.find(g => g.id === targetGroupIdForMove);
-        if (!selectedGroup) return;
+        const selectedGroup = targetGroupId
+            ? moveTargetGroups.find(g => g.id === targetGroupId)
+            : null;
+        if (targetGroupId && !selectedGroup) return;
 
-        // Save for undo
+        // Keep the canonical source snapshot for undo. The move RPC returns a
+        // new membership id; the historical source row is never written again.
         const previousStates = members
             .filter(m => selectedMemberIds.includes(m.id))
             .map(m => ({ ...m }));
 
         setLoading(true);
         try {
-            const movedMembers = [];
+            const effectiveWeekDate = currentListSeason?.effective_week_date || getKoreaDateText();
+            const movedItems: MoveUndoItem[] = [];
+            const failures: Array<{ member: MemberProfile; message: string }> = [];
             for (const member of previousStates) {
-                const savedMember = await upsertMemberPersonMembership(supabase, {
-                    ...member,
-                    group_name: selectedGroup.name,
-                    department_id: targetDeptIdForMove,
-                });
-                movedMembers.push(savedMember);
+                try {
+                    const membershipId = member.membership_id?.trim();
+                    if (!membershipId) {
+                        throw new Error('canonical membership_id가 없습니다. 목록을 새로고침해 주세요.');
+                    }
+                    const moved = await movePersonMembershipToGroup(supabase, {
+                        membershipId,
+                        targetGroupId,
+                        targetDepartmentId: selectedGroup?.department_id,
+                        effectiveWeekDate,
+                    });
+                    movedItems.push({
+                        original: member,
+                        movedMembershipId: moved.membership_id,
+                        movedDepartmentId: moved.department_id,
+                    });
+                } catch (error) {
+                    failures.push({
+                        member,
+                        message: error instanceof Error ? error.message : '알 수 없는 오류',
+                    });
+                }
             }
-            await assertPhase2MemberDirectorySync(
-                supabase,
-                (movedMembers || []).map(member => member.id),
-                '성도 이동'
-            );
-            setIsMoveModalOpen(false);
-            setLastAction({ type: 'move', data: previousStates as MemberProfile[] });
-            setShowUndo(true);
-            setSelectedMemberIds([]);
-            if (currentChurchId) fetchMembers(currentChurchId, selectedDeptId);
 
-            // Auto hide undo after 10s
-            setTimeout(() => setShowUndo(false), 10000);
-        } catch (err) {
-            console.error(err);
-            alert('이동 중 오류가 발생했습니다.');
+            if (movedItems.length > 0) {
+                setIsMoveModalOpen(false);
+                setLastAction({ type: 'move', data: movedItems });
+                setShowUndo(true);
+                setSelectedMemberIds([]);
+                if (currentChurchId) await fetchMembers(currentChurchId, selectedDeptId);
+
+                // Auto hide undo after 10s
+                setTimeout(() => setShowUndo(false), 10000);
+            }
+
+            if (failures.length > 0) {
+                const failureSummary = failures
+                    .map(({ member, message }) => `${member.full_name}: ${message}`)
+                    .join('\n');
+                await dialog.alert(`성도 이동 결과: ${movedItems.length}명 성공, ${failures.length}명 실패\n${failureSummary}`);
+            } else if (movedItems.length === 0) {
+                await dialog.alert('이동할 성도의 canonical 소속 정보를 확인할 수 없습니다.');
+            }
         } finally {
             setLoading(false);
         }
@@ -829,22 +938,42 @@ function MembersPageInner() {
         setLoading(true);
         try {
             if (lastAction.type === 'move') {
-                // Restore move: individually or in batches if same
-                // For simplicity, we can do multiple updates or a smarter mapping if needed
-                // But since it's just a few members usually, we can loop or use a custom RPC if it grows
+                const effectiveWeekDate = currentListSeason?.effective_week_date || getKoreaDateText();
+                const remaining: MoveUndoItem[] = [];
+                const failures: Array<{ item: MoveUndoItem; message: string }> = [];
                 for (const item of lastAction.data) {
-                    const data = await upsertMemberPersonMembership(supabase, {
-                        ...item,
-                        id: item.id,
-                        group_name: item.group_name,
-                        department_id: item.department_id,
-                    });
-                    await assertPhase2MemberDirectorySync(
-                        supabase,
-                        [data.id],
-                        '성도 이동 되돌리기'
-                    );
+                    try {
+                        await movePersonMembershipToGroup(supabase, {
+                            membershipId: item.movedMembershipId,
+                            targetGroupId: item.original.group_id ?? null,
+                            targetDepartmentId: item.original.department_id,
+                            effectiveWeekDate,
+                        });
+                    } catch (error) {
+                        remaining.push(item);
+                        failures.push({
+                            item,
+                            message: error instanceof Error ? error.message : '알 수 없는 오류',
+                        });
+                    }
                 }
+
+                if (remaining.length > 0) {
+                    setLastAction({ type: 'move', data: remaining });
+                } else {
+                    setLastAction(null);
+                    setShowUndo(false);
+                }
+                if (currentChurchId) await fetchMembers(currentChurchId, selectedDeptId);
+
+                if (failures.length > 0) {
+                    const failureSummary = failures
+                        .map(({ item, message }) => `${item.original.full_name}: ${message}`)
+                        .join('\n');
+                    await dialog.alert(`성도 이동 되돌리기 결과: ${lastAction.data.length - failures.length}명 성공, ${failures.length}명 실패\n${failureSummary}`);
+                    return;
+                }
+                await dialog.alert('작업이 취소되었습니다.');
             } else if (lastAction.type === 'archive') {
                 // Restore archived members.
                 const restoredIds = [];
@@ -856,20 +985,20 @@ function MembersPageInner() {
                     const affectedIds = await setMemberDepartmentActive(item, true);
                     restoredIds.push(...affectedIds);
                 }
-                await assertPhase2MemberDirectorySync(
+                await assertMemberWritePersisted(
                     supabase,
                     restoredIds,
                     '성도 부서 소속 비활성화 되돌리기'
                 );
-            }
 
-            setLastAction(null);
-            setShowUndo(false);
-            if (currentChurchId) fetchMembers(currentChurchId, selectedDeptId);
-            alert('작업이 취소되었습니다.');
+                setLastAction(null);
+                setShowUndo(false);
+                if (currentChurchId) await fetchMembers(currentChurchId, selectedDeptId);
+                await dialog.alert('작업이 취소되었습니다.');
+            }
         } catch (err) {
             console.error(err);
-            alert('되돌리기 중 오류가 발생했습니다.');
+            await dialog.alert('되돌리기 중 오류가 발생했습니다.');
         } finally {
             setLoading(false);
         }
@@ -1001,83 +1130,53 @@ function MembersPageInner() {
     };
 
     const setMemberDepartmentActive = async (member: RosterMember, isActive: boolean) => {
-        if (member.phase2_person_id && member.church_id && member.department_id) {
-            return setPersonDepartmentActiveStatus(supabase, {
-                personId: member.phase2_person_id,
-                churchId: member.church_id,
-                departmentId: member.department_id,
-                isActive,
-            });
+        const personId = member.person_id || member.phase2_person_id;
+        if (!personId || !member.church_id || !member.department_id) {
+            throw new Error('성도의 소속 정보를 확인할 수 없습니다. 화면을 새로고침해 주세요.');
         }
-
-        const savedMember = await setMemberDirectoryActiveStatus(supabase, member.id, isActive);
-        return [savedMember.id];
+        return setPersonDepartmentActiveStatus(supabase, {
+            personId,
+            churchId: member.church_id,
+            departmentId: member.department_id,
+            isActive,
+        });
     };
 
     const handleDeleteMember = async (id: string) => {
         const targetMember = members.find(member => member.id === id);
         if (!targetMember) return;
-        if (!confirm('이 사람의 현재 부서 소속 전체를 비활성화하시겠습니까? 여러 조 소속이 있으면 함께 비활성화되고, 출석/기도 기록은 보존됩니다.')) return;
+        if (!(await dialog.confirm('이 사람의 현재 부서 소속 전체를 비활성화하시겠습니까? 여러 조 소속이 있으면 함께 비활성화되고, 출석/기도 기록은 보존됩니다.', { destructive: true }))) return;
         try {
             const affectedIds = await setMemberDepartmentActive(targetMember, false);
-            await assertPhase2MemberDirectorySync(
+            await assertMemberWritePersisted(
                 supabase,
                 affectedIds,
                 '성도 부서 소속 비활성화'
             );
             if (currentChurchId) fetchMembers(currentChurchId, selectedDeptId);
         } catch (err) {
-            alert('비활성화 중 오류가 발생했습니다.');
+            await dialog.alert('비활성화 중 오류가 발생했습니다.');
         }
     };
 
     const handleRenameGroup = async (groupId: string, currentName: string) => {
-        const newName = prompt('변경할 조 이름을 입력하세요:', currentName);
+        const newName = await dialog.prompt('변경할 조 이름을 입력하세요.', {
+            defaultValue: currentName,
+            title: '조 이름 변경',
+            inputLabel: '조 이름',
+            required: true,
+        });
         if (!newName || newName === currentName) return;
 
         try {
-            const { error } = await supabase
-                .from('groups')
-                .update({ name: newName })
-                .eq('id', groupId);
-
-            if (error) throw error;
-
-            const renamedGroup = groups.find(group => group.id === groupId);
-            let syncQuery = supabase
-                .from('member_directory')
-                .select('*')
-                .eq('church_id', currentChurchId)
-                .eq('group_name', currentName.trim());
-
-            if (renamedGroup?.department_id) {
-                syncQuery = syncQuery.eq('department_id', renamedGroup.department_id);
+            await updateGroupDetails(supabase, groupId, { name: newName });
+            if (currentChurchId) {
+                await fetchGroups(selectedDeptId);
+                await fetchMembers(currentChurchId, selectedDeptId);
             }
-
-            const { data: membersToRename, error: syncError } = await syncQuery;
-            if (syncError) throw syncError;
-
-            const renamedMembers = [];
-            for (const member of membersToRename || []) {
-                const savedMember = await upsertMemberPersonMembership(supabase, {
-                    ...member,
-                    group_name: newName.trim(),
-                });
-                renamedMembers.push(savedMember);
-            }
-
-            await assertPhase2MemberDirectorySync(
-                supabase,
-                (renamedMembers || []).map(member => member.id),
-                '조 이름 변경'
-            );
-
-            // Update local member data to reflect change immediately if current view uses this group
-            setMembers(prev => prev.map(m => m.group_name === currentName ? { ...m, group_name: newName } : m));
-            if (currentChurchId) await fetchGroups(selectedDeptId);
         } catch (err) {
             console.error(err);
-            alert('이름 변경 중 오류가 발생했습니다.');
+            await dialog.alert('이름 변경 중 오류가 발생했습니다.');
         }
     };
 
@@ -1085,7 +1184,7 @@ function MembersPageInner() {
     if (loading) {
         return (
             <div className="p-32 flex flex-col items-center justify-center gap-6 text-center">
-                <Loader2 className="w-12 h-12 text-indigo-600 dark:text-indigo-500 animate-spin" />
+                <Loader2 className="w-12 h-12 text-groo-600 dark:text-groo-500 animate-spin" />
                 <p className="text-slate-400 dark:text-slate-500 font-black uppercase tracking-[0.2em] text-xs">페이지 로딩 중...</p>
             </div>
         );
@@ -1105,6 +1204,7 @@ function MembersPageInner() {
 
     return (
         <div className="space-y-8 sm:space-y-10 max-w-7xl mx-auto">
+            {permissionMessage && <div role="status" className="flex items-start gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-semibold leading-6 text-slate-600"><ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" />{permissionMessage}</div>}
             <header className="space-y-8">
                 <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
                     <div className="space-y-2.5">
@@ -1129,19 +1229,19 @@ function MembersPageInner() {
                         <Tooltip content="이미지나 CSV 파일을 분석하여 여러 성도를 한 번에 등록합니다.">
                             <button
                                 onClick={() => setIsBatchModalOpen(true)}
-                                disabled={!currentChurchId}
-                                className="flex items-center gap-2 px-4 h-[44px] bg-white dark:bg-slate-900 text-indigo-600 dark:text-white border border-indigo-100 dark:border-slate-800 rounded-xl font-bold text-[11px] sm:text-xs hover:bg-slate-50 dark:hover:bg-slate-800 transition-all shadow-sm active:scale-95 disabled:opacity-50 whitespace-nowrap"
+                                disabled={!currentChurchId || !hasDepartmentScope}
+                                className="flex items-center gap-2 px-4 h-[44px] bg-white dark:bg-slate-900 text-groo-600 dark:text-white border border-groo-100 dark:border-slate-800 rounded-xl font-bold text-[11px] sm:text-xs hover:bg-slate-50 dark:hover:bg-slate-800 transition-all shadow-sm active:scale-95 disabled:opacity-50 whitespace-nowrap"
                             >
-                                <Sparkles className="w-4 h-4 text-indigo-500" />
+                                <Sparkles className="w-4 h-4 text-groo-500" />
                                 <span className="hidden xs:inline">스마트 등록 (AI)</span>
                                 <span className="xs:hidden">AI 등록</span>
                             </button>
                         </Tooltip>
                         <Tooltip content="새로운 성도 정보를 한 명씩 직접 입력하여 등록합니다.">
-                            <button
+                            <button data-groo-variant="brandSolid"
                                 onClick={() => setIsAddModalOpen(true)}
-                                disabled={!currentChurchId}
-                                className="flex items-center gap-2 px-4 h-[44px] bg-indigo-600 text-white rounded-xl font-bold text-[11px] sm:text-xs hover:bg-indigo-500 transition-all shadow-md shadow-indigo-600/10 active:scale-95 disabled:opacity-50 whitespace-nowrap"
+                                disabled={!currentChurchId || !hasDepartmentScope}
+                                className="flex items-center gap-2 px-4 h-[44px] text-white rounded-xl font-bold text-[11px] sm:text-xs transition-all shadow-md shadow-orange-900/10 active:scale-95 disabled:opacity-50 whitespace-nowrap"
                             >
                                 <UserPlus className="w-4 h-4" />
                                 <span>개별 성도 추가</span>
@@ -1157,12 +1257,12 @@ function MembersPageInner() {
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                 {/* Church Selection */}
                                 <div className="relative group/select">
-                                    <div className="absolute left-4 top-1/2 -translate-y-1/2 w-8 h-8 bg-indigo-50 dark:bg-indigo-500/10 rounded-lg flex items-center justify-center">
-                                        <Church className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                                    <div className="absolute left-4 top-1/2 -translate-y-1/2 w-8 h-8 bg-groo-50 dark:bg-groo-500/10 rounded-lg flex items-center justify-center">
+                                        <Church className="w-4 h-4 text-groo-600 dark:text-groo-400" />
                                     </div>
                                     <button
                                         onClick={() => setIsChurchSelectOpen(!isChurchSelectOpen)}
-                                        className="w-full h-[56px] pl-14 pr-10 bg-slate-50/50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 rounded-2xl font-black text-xs text-slate-900 dark:text-white text-left transition-all hover:border-indigo-500/30 shadow-none flex items-center"
+                                        className="w-full h-[56px] pl-14 pr-10 bg-slate-50/50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 rounded-2xl font-black text-xs text-slate-900 dark:text-white text-left transition-all hover:border-groo-500/30 shadow-none flex items-center"
                                     >
                                         {currentChurchName}
                                     </button>
@@ -1178,7 +1278,7 @@ function MembersPageInner() {
                                                         onClick={() => { handleChurchChange(c.id, c.name); setIsChurchSelectOpen(false); }}
                                                         className={cn(
                                                             "w-full flex items-center gap-3 px-4 py-3 rounded-xl text-left font-bold text-xs transition-colors",
-                                                            currentChurchId === c.id ? "bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600" : "hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400"
+                                                            currentChurchId === c.id ? "bg-groo-50 dark:bg-groo-500/10 text-groo-600" : "hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400"
                                                         )}
                                                     >
                                                         {c.name}
@@ -1192,19 +1292,19 @@ function MembersPageInner() {
 
                                 {/* Department Selection */}
                                 <div className="relative group/select">
-                                    <div className="absolute left-4 top-1/2 -translate-y-1/2 w-8 h-8 bg-indigo-50 dark:bg-indigo-500/10 rounded-lg flex items-center justify-center">
-                                        <Layers className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                                    <div className="absolute left-4 top-1/2 -translate-y-1/2 w-8 h-8 bg-groo-50 dark:bg-groo-500/10 rounded-lg flex items-center justify-center">
+                                        <Layers className="w-4 h-4 text-groo-600 dark:text-groo-400" />
                                     </div>
                                     <select
-                                        className="w-full h-[56px] pl-14 pr-10 bg-slate-50/50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 rounded-2xl font-black text-xs text-slate-900 dark:text-white appearance-none transition-all focus:ring-2 focus:ring-indigo-500/20 outline-none hover:border-indigo-500/30 shadow-none"
+                                        className="w-full h-[56px] pl-14 pr-10 bg-slate-50/50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 rounded-2xl font-black text-xs text-slate-900 dark:text-white appearance-none transition-all focus:ring-2 focus:ring-teal-500/20 outline-none hover:border-groo-500/30 shadow-none"
                                         value={selectedDeptId}
                                         onChange={(e) => handleDeptChange(e.target.value)}
                                     >
-                                        <option value="all">전체 부서 보기</option>
+                                        {canViewAllDepartments && <option value="all">전체 부서 보기</option>}
                                         {departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
                                     </select>
                                     <div className="absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none">
-                                        <ChevronDown className="w-4 h-4 text-slate-400 group-hover/select:text-indigo-500 transition-colors" />
+                                        <ChevronDown className="w-4 h-4 text-slate-400 group-hover/select:text-groo-500 transition-colors" />
                                     </div>
                                     <div className="absolute -top-2 left-4 px-1.5 bg-white dark:bg-[#111827] text-[8px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest">Department</div>
                                 </div>
@@ -1220,7 +1320,7 @@ function MembersPageInner() {
                     {/* Search Field */}
                     <div className="flex-1 relative group">
                         <div className="absolute left-5 top-1/2 -translate-y-1/2">
-                            <Search className="w-4 h-4 text-slate-400 group-focus-within:text-indigo-500 transition-colors" />
+                            <Search className="w-4 h-4 text-slate-400 group-focus-within:text-[var(--groo-seed-fg-brand-contrast)] transition-colors" />
                         </div>
                         <input
                             type="text"
@@ -1230,7 +1330,7 @@ function MembersPageInner() {
                                 setSearchTerm(e.target.value);
                                 updateQueryParams({ q: e.target.value });
                             }}
-                            className="w-full pl-12 pr-12 py-3 sm:py-3.5 bg-slate-50/50 dark:bg-slate-900/40 border border-slate-100 dark:border-slate-800 rounded-[18px] sm:rounded-[24px] text-slate-900 dark:text-white font-bold placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/10 transition-all text-sm"
+                            className="w-full pl-12 pr-12 py-3 sm:py-3.5 bg-slate-50/50 dark:bg-slate-900/40 border border-slate-100 dark:border-slate-800 rounded-[18px] sm:rounded-[24px] text-slate-900 dark:text-white font-bold placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[var(--groo-seed-stroke-brand-weak)] transition-all text-sm"
                         />
                         {searchTerm && (
                             <button
@@ -1251,12 +1351,12 @@ function MembersPageInner() {
                             className={cn(
                                 "flex items-center gap-2 h-[48px] px-5 rounded-[18px] sm:rounded-[24px] font-black text-xs transition-all border shrink-0",
                                 isGroupedView
-                                    ? "bg-indigo-50 dark:bg-indigo-500/10 border-indigo-200 dark:border-indigo-500/30 text-indigo-600 dark:text-indigo-400 shadow-sm"
+                                    ? "bg-[var(--groo-seed-bg-brand-weak)] dark:bg-[var(--groo-seed-bg-brand-weak)] border-[var(--groo-seed-stroke-brand-weak)] text-[var(--groo-seed-fg-brand-contrast)] shadow-sm"
                                     : "bg-slate-50/50 dark:bg-slate-900/40 border-slate-100 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:bg-white dark:hover:bg-slate-800"
                             )}
                             title={""}
                         >
-                            {isGroupedView ? <LayoutGrid className="w-4 h-4 text-indigo-500" /> : <Layout className="w-4 h-4" />}
+                            {isGroupedView ? <LayoutGrid className="w-4 h-4 text-[var(--groo-seed-fg-brand-contrast)]" /> : <Layout className="w-4 h-4" />}
                             <span>{isGroupedView ? groupedModeLabel : '목록 모드'}</span>
                         </button>
                     </Tooltip>
@@ -1268,7 +1368,7 @@ function MembersPageInner() {
                             className="w-full flex items-center justify-between px-4 py-3 sm:py-3.5 bg-slate-50/50 dark:bg-slate-900/40 border border-slate-100 dark:border-slate-800 rounded-[18px] sm:rounded-[24px] text-slate-900 dark:text-white font-black text-[10px] sm:text-xs transition-all hover:bg-white dark:hover:bg-slate-800 cursor-pointer"
                         >
                             <div className="flex items-center gap-2">
-                                <ArrowUpDown className="w-3.5 h-3.5 text-indigo-500" />
+                                <ArrowUpDown className="w-3.5 h-3.5 text-groo-500" />
                                 <span>{sortBy === 'name' ? '이름순' : sortBy === 'group' ? '조별순' : sortBy === 'role' ? '역할순' : '부부/가족순'}</span>
                             </div>
                             <ChevronDown className={cn("w-3.5 h-3.5 text-slate-400 transition-transform", isSortOpen && "rotate-180")} />
@@ -1292,7 +1392,7 @@ function MembersPageInner() {
                                             }}
                                             className={cn(
                                                 "w-full px-4 py-2.5 rounded-xl text-left font-bold text-xs transition-colors",
-                                                sortBy === item.id ? "bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600" : "hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400"
+                                                sortBy === item.id ? "bg-[var(--groo-seed-bg-brand-weak)] text-[var(--groo-seed-fg-brand-contrast)]" : "hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400"
                                             )}
                                         >
                                             {item.label}
@@ -1310,7 +1410,7 @@ function MembersPageInner() {
                             className="w-full flex items-center justify-between px-4 py-3 sm:py-3.5 bg-slate-50/50 dark:bg-slate-900/40 border border-slate-100 dark:border-slate-800 rounded-[18px] sm:rounded-[24px] text-slate-900 dark:text-white font-black text-[10px] sm:text-xs transition-all hover:bg-white dark:hover:bg-slate-800 cursor-pointer"
                         >
                             <div className="flex items-center gap-2">
-                                <Filter className="w-3.5 h-3.5 text-indigo-500" />
+                                <Filter className="w-3.5 h-3.5 text-groo-500" />
                                 <span>{filterStatus === 'all' ? '전체 상태' : filterStatus === 'linked' ? '앱 연동됨' : '미가입'}</span>
                             </div>
                             <ChevronDown className={cn("w-3.5 h-3.5 text-slate-400 transition-transform", isFilterOpen && "rotate-180")} />
@@ -1332,7 +1432,7 @@ function MembersPageInner() {
                                                     onClick={() => setFilterStatus(item.id as 'all' | 'linked' | 'not_linked')}
                                                     className={cn(
                                                         "px-3 py-1.5 rounded-lg text-[10px] font-bold transition-colors",
-                                                        filterStatus === item.id ? "bg-indigo-600 text-white" : "bg-slate-50 dark:bg-slate-900 text-slate-500 hover:bg-slate-100"
+                                                        filterStatus === item.id ? "bg-[var(--groo-seed-bg-brand-weak)] text-[var(--groo-seed-fg-brand-contrast)] ring-1 ring-[var(--groo-seed-stroke-brand-weak)]" : "bg-slate-50 dark:bg-slate-900 text-slate-500 hover:bg-slate-100"
                                                     )}
                                                 >
                                                     {item.label}
@@ -1354,7 +1454,7 @@ function MembersPageInner() {
                                                     onClick={() => setFilterRole(item.id as 'all' | 'leader' | 'member')}
                                                     className={cn(
                                                         "px-3 py-1.5 rounded-lg text-[10px] font-bold transition-colors",
-                                                        filterRole === item.id ? "bg-indigo-600 text-white" : "bg-slate-50 dark:bg-slate-900 text-slate-500 hover:bg-slate-100"
+                                                        filterRole === item.id ? "bg-[var(--groo-seed-bg-brand-weak)] text-[var(--groo-seed-fg-brand-contrast)] ring-1 ring-[var(--groo-seed-stroke-brand-weak)]" : "bg-slate-50 dark:bg-slate-900 text-slate-500 hover:bg-slate-100"
                                                     )}
                                                 >
                                                     {item.label}
@@ -1376,7 +1476,7 @@ function MembersPageInner() {
                                                     onClick={() => setFilterActive(item.id as 'all' | 'active' | 'inactive')}
                                                     className={cn(
                                                         "px-3 py-1.5 rounded-lg text-[10px] font-bold transition-colors",
-                                                        filterActive === item.id ? "bg-indigo-600 text-white" : "bg-slate-50 dark:bg-slate-900 text-slate-500 hover:bg-slate-100"
+                                                        filterActive === item.id ? "bg-[var(--groo-seed-bg-brand-weak)] text-[var(--groo-seed-fg-brand-contrast)] ring-1 ring-[var(--groo-seed-stroke-brand-weak)]" : "bg-slate-50 dark:bg-slate-900 text-slate-500 hover:bg-slate-100"
                                                     )}
                                                 >
                                                     {item.label}
@@ -1499,14 +1599,14 @@ function MembersPageInner() {
                                 [&::-webkit-scrollbar-thumb]:bg-slate-200
                                 [&::-webkit-scrollbar-thumb]:dark:bg-slate-800/80
                                 [&::-webkit-scrollbar-thumb]:rounded-full
-                                hover:[&::-webkit-scrollbar-thumb]:bg-indigo-500/40
+                                hover:[&::-webkit-scrollbar-thumb]:bg-groo-500/40
                                 transition-all"
                             >
                                 <button
                                     onClick={() => handleGroupChange('all')}
                                     className={cn("px-5 py-2 sm:py-2.5 rounded-[15px] sm:rounded-[24px] text-[10px] sm:text-[11px] font-black uppercase tracking-widest transition-all whitespace-nowrap flex-shrink-0 cursor-pointer",
                                         selectedGroupId === 'all'
-                                            ? "bg-indigo-600 text-white shadow-lg shadow-indigo-600/20"
+                                            ? "bg-[var(--groo-seed-bg-brand-weak)] text-[var(--groo-seed-fg-brand-contrast)] ring-1 ring-[var(--groo-seed-stroke-brand-weak)]"
                                             : "text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
                                     )}
                                 >
@@ -1519,7 +1619,7 @@ function MembersPageInner() {
                                             onClick={() => handleGroupChange(group.id)}
                                             className={cn("px-5 py-2 sm:py-2.5 rounded-[15px] sm:rounded-[24px] text-[10px] sm:text-[11px] font-black uppercase tracking-widest transition-all whitespace-nowrap border border-transparent flex-shrink-0 cursor-pointer",
                                                 selectedGroupId === group.id
-                                                    ? "bg-white dark:bg-slate-800 text-indigo-600 dark:text-white border-slate-200 dark:border-slate-700 shadow-sm"
+                                                    ? "bg-[var(--groo-seed-bg-brand-weak)] text-[var(--groo-seed-fg-brand-contrast)] border-[var(--groo-seed-stroke-brand-weak)] shadow-sm"
                                                     : "text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/50"
                                             )}
                                         >
@@ -1527,7 +1627,7 @@ function MembersPageInner() {
                                         </button>
                                         <button
                                             onClick={(e) => { e.stopPropagation(); handleRenameGroup(group.id, group.name); }}
-                                            className="absolute -top-1 -right-1 w-5 h-5 bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-all hover:text-indigo-600 shadow-lg"
+                                            className="absolute -top-1 -right-1 w-5 h-5 bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-all hover:text-groo-600 shadow-lg"
                                         >
                                             <Edit3 className="w-2.5 h-2.5" />
                                         </button>
@@ -1542,13 +1642,13 @@ function MembersPageInner() {
             }
             {/* Members List Table */}
             <div className="relative z-0 bg-white dark:bg-[#111827]/60 backdrop-blur-xl rounded-2xl sm:rounded-3xl border border-slate-200 dark:border-slate-800/80 shadow-xl">
-                <div className="overflow-visible">
+                <div className="max-w-full overflow-x-auto overscroll-x-contain">
                     <table className="w-full text-left border-collapse">
                         <thead>
                             <tr className="bg-slate-50 dark:bg-slate-900/40 border-b border-slate-200 dark:border-slate-800/60">
                                 <th className="pl-6 sm:pl-8 py-4 w-10">
-                                    <button onClick={toggleAllMembers} className="text-slate-400 hover:text-indigo-600 transition-colors">
-                                        {selectedMemberIds.length === visibleMembers.length ? <CheckSquare className="w-5 h-5 text-indigo-600" /> : <Square className="w-5 h-5" />}
+                                    <button onClick={toggleAllMembers} className="text-slate-400 hover:text-groo-600 transition-colors">
+                                        {selectedMemberIds.length === visibleMembers.length ? <CheckSquare className="w-5 h-5 text-groo-600" /> : <Square className="w-5 h-5" />}
                                     </button>
                                 </th>
                                 <th className="px-4 sm:px-6 py-4 text-[9px] sm:text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-[0.2em]">성도 이름</th>
@@ -1567,7 +1667,7 @@ function MembersPageInner() {
                                                 <button
                                                     type="button"
                                                     onClick={() => toggleGroupCollapse(groupName)}
-                                                    className="flex items-center gap-3 text-[11px] font-black text-slate-600 dark:text-slate-300 uppercase tracking-widest hover:text-indigo-600 transition-all group/gh cursor-pointer"
+                                                    className="flex items-center gap-3 text-[11px] font-black text-slate-600 dark:text-slate-300 uppercase tracking-widest hover:text-groo-600 transition-all group/gh cursor-pointer"
                                                 >
                                                     <div className="w-6 h-6 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center shadow-sm group-hover/gh:scale-110 transition-transform">
                                                         <ChevronDown className={cn("w-3.5 h-3.5 transition-transform duration-300", collapsedGroups.includes(groupName) && "-rotate-90")} />
@@ -1628,7 +1728,7 @@ function MembersPageInner() {
                     <div className="fixed bottom-10 left-1/2 -translate-x-1/2 z-[100] animate-in slide-in-from-bottom-10 duration-500">
                         <div className="bg-slate-900 dark:bg-white text-white dark:text-slate-900 px-8 py-5 rounded-2xl shadow-2xl flex items-center gap-8 backdrop-blur-xl bg-opacity-95 dark:bg-opacity-95 border border-white/10 dark:border-slate-200">
                             <div className="flex items-center gap-3 pr-8 border-r border-white/10 dark:border-slate-200">
-                                <div className="w-8 h-8 rounded-full bg-indigo-600 flex items-center justify-center font-black text-sm text-white">
+                                <div className="w-8 h-8 rounded-full bg-groo-600 flex items-center justify-center font-black text-sm text-white">
                                     {selectedMemberIds.length}
                                 </div>
                                 <p className="font-black text-sm tracking-tight">명 선택됨</p>
@@ -1636,17 +1736,22 @@ function MembersPageInner() {
                             <div className="flex items-center gap-4">
                                 <button
                                     onClick={() => {
-                                        setTargetDeptIdForMove(selectedDeptId === 'all' ? departments[0]?.id : selectedDeptId);
+                                        setTargetDeptIdForMove(
+                                            selectedDeptId !== 'all'
+                                                ? selectedDeptId
+                                                : (departments[0]?.id || '')
+                                        );
+                                        setTargetGroupIdForMove('');
                                         setIsMoveModalOpen(true);
                                     }}
                                     className="flex items-center gap-2 px-5 py-2.5 bg-white/10 dark:bg-slate-100 hover:bg-white/20 dark:hover:bg-slate-200 rounded-2xl font-black text-xs transition-all active:scale-95 group"
                                 >
-                                    <UserCog className="w-4 h-4 text-indigo-400 dark:text-indigo-600 group-hover:scale-110 transition-transform" />
+                                    <UserCog className="w-4 h-4 text-groo-400 dark:text-groo-600 group-hover:scale-110 transition-transform" />
                                     조 변경
                                 </button>
                                 <button
                                     onClick={async () => {
-                                        if (!confirm('선택한 성도의 현재 부서 소속을 일괄 비활성화하시겠습니까? 같은 사람이 여러 조에 있으면 해당 부서 소속 전체가 함께 비활성화됩니다.')) return;
+                                        if (!(await dialog.confirm('선택한 성도의 현재 부서 소속을 일괄 비활성화하시겠습니까? 같은 사람이 여러 조에 있으면 해당 부서 소속 전체가 함께 비활성화됩니다.', { destructive: true }))) return;
                                         const archivedMembers = members.filter(m => selectedMemberIds.includes(m.id));
                                         try {
                                             const archivedIds = [];
@@ -1658,7 +1763,7 @@ function MembersPageInner() {
                                                 const affectedIds = await setMemberDepartmentActive(member, false);
                                                 archivedIds.push(...affectedIds);
                                             }
-                                            await assertPhase2MemberDirectorySync(
+                                            await assertMemberWritePersisted(
                                                 supabase,
                                                 archivedIds,
                                                 '성도 부서 소속 일괄 비활성화'
@@ -1669,7 +1774,7 @@ function MembersPageInner() {
                                             if (currentChurchId) fetchMembers(currentChurchId, selectedDeptId);
                                             setTimeout(() => setShowUndo(false), 10000);
                                         } catch (err) {
-                                            alert('비활성화 오류');
+                                            await dialog.alert('비활성화 오류');
                                         }
                                     }}
                                     className="flex items-center gap-2 px-5 py-2.5 bg-rose-500/20 dark:bg-rose-50 hover:bg-rose-500/30 dark:hover:bg-rose-100 text-rose-500 rounded-2xl font-black text-xs transition-all active:scale-95 group"
@@ -1693,11 +1798,13 @@ function MembersPageInner() {
             {
                 showUndo && lastAction && (
                     <div className="fixed bottom-32 left-1/2 -translate-x-1/2 z-[100] animate-in slide-in-from-bottom-5 duration-500">
-                        <div className="bg-indigo-600 text-white px-6 py-4 rounded-[24px] shadow-2xl flex items-center gap-4">
-                            <p className="text-sm font-bold">비활성화되었습니다.</p>
+                        <div className="bg-groo-600 text-white px-6 py-4 rounded-[24px] shadow-2xl flex items-center gap-4">
+                            <p className="text-sm font-bold">
+                                {lastAction.type === 'move' ? '이동되었습니다.' : '비활성화되었습니다.'}
+                            </p>
                             <button
                                 onClick={handleUndo}
-                                className="bg-white text-indigo-600 px-4 py-1.5 rounded-xl text-xs font-black uppercase tracking-widest hover:bg-indigo-50 transition-all active:scale-95"
+                                className="bg-white text-groo-600 px-4 py-1.5 rounded-xl text-xs font-black uppercase tracking-widest hover:bg-groo-50 transition-all active:scale-95"
                             >
                                 실행 취소
                             </button>
@@ -1723,8 +1830,9 @@ function MembersPageInner() {
                         }}
                         member={isEditModalOpen && editingMember ? editingMember : undefined}
                         churchId={currentChurchId!}
-                        departmentId={selectedDeptId !== 'all' ? selectedDeptId : (assignedDeptId || undefined)}
+                        departmentId={selectedDeptId && selectedDeptId !== 'all' ? selectedDeptId : undefined}
                         departments={departments}
+                        effectiveWeekDate={currentListSeason?.effective_week_date || getKoreaDateText()}
                     />
                 )
             }
@@ -1740,29 +1848,61 @@ function MembersPageInner() {
                         maxWidth="md"
                     >
                         <div className="space-y-6">
-                            <div className="space-y-2 text-center py-4 bg-indigo-50/50 dark:bg-indigo-500/5 rounded-3xl border border-indigo-100/50 dark:border-indigo-500/10">
-                                <p className="text-[11px] font-black text-indigo-600 dark:text-indigo-400 uppercase tracking-widest mb-1">이동할 조 선택</p>
+                            {isMaster && departments.length > 1 && (
+                                <div className="space-y-2">
+                                    <label className="text-[11px] font-black text-slate-400 uppercase tracking-widest">이동할 부서</label>
+                                    <select
+                                        value={targetDeptIdForMove}
+                                        onChange={event => {
+                                            setTargetDeptIdForMove(event.target.value);
+                                            setTargetGroupIdForMove('');
+                                        }}
+                                        className="w-full px-4 py-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl font-bold"
+                                    >
+                                        <option value="">부서 선택</option>
+                                        {departments.map(department => (
+                                            <option key={department.id} value={department.id}>{department.name}</option>
+                                        ))}
+                                    </select>
+                                </div>
+                            )}
+                            <div className="space-y-2 text-center py-4 bg-groo-50/50 dark:bg-groo-500/5 rounded-3xl border border-groo-100/50 dark:border-groo-500/10">
+                                <p className="text-[11px] font-black text-groo-600 dark:text-groo-400 uppercase tracking-widest mb-1">이동할 조 선택</p>
                                 <div className="flex flex-wrap justify-center gap-2 px-4">
-                                    {groups.map(g => (
+                                    <button
+                                        onClick={() => setTargetGroupIdForMove(UNASSIGNED_MOVE_TARGET)}
+                                        className={cn(
+                                            "px-4 py-2 rounded-xl text-[10px] font-black transition-all",
+                                            targetGroupIdForMove === UNASSIGNED_MOVE_TARGET
+                                                ? "bg-groo-600 text-white shadow-lg shadow-groo-600/20"
+                                                : "bg-white dark:bg-slate-800 text-slate-400 hover:text-slate-600"
+                                        )}
+                                    >
+                                        미편성
+                                    </button>
+                                    {moveTargetGroups.map(g => (
                                         <button
                                             key={g.id}
                                             onClick={() => setTargetGroupIdForMove(g.id)}
                                             className={cn(
                                                 "px-4 py-2 rounded-xl text-[10px] font-black transition-all",
                                                 targetGroupIdForMove === g.id
-                                                    ? "bg-indigo-600 text-white shadow-lg shadow-indigo-600/20"
+                                                    ? "bg-groo-600 text-white shadow-lg shadow-groo-600/20"
                                                     : "bg-white dark:bg-slate-800 text-slate-400 hover:text-slate-600"
                                             )}
                                         >
                                             {g.name}
                                         </button>
                                     ))}
+                                    {targetDeptIdForMove && moveTargetGroups.length === 0 && targetGroupIdForMove !== UNASSIGNED_MOVE_TARGET && (
+                                        <p className="text-xs font-bold text-slate-400 py-2">이동할 수 있는 조가 없습니다.</p>
+                                    )}
                                 </div>
                             </div>
 
-                            <button
+                            <button data-groo-variant="brandSolid"
                                 onClick={handleBulkMove}
-                                className="w-full py-4 bg-indigo-600 text-white font-black rounded-3xl hover:bg-indigo-500 transition-all shadow-xl shadow-indigo-600/20 active:scale-95"
+                                className="w-full py-4 font-black rounded-3xl transition-all shadow-sm active:scale-[0.96]"
                             >
                                 {selectedMemberIds.length}명 이동 완료
                             </button>
@@ -1796,9 +1936,9 @@ const getGroupColor = (groupName: string, customHex?: string) => {
     if (customHex) {
         return {
             style: {
-                backgroundColor: `${customHex}15`,
-                color: customHex,
-                borderColor: `${customHex}30`
+                backgroundColor: displayBrandColor(`${customHex}15`),
+                color: displayBrandColor(customHex),
+                borderColor: displayBrandColor(`${customHex}30`)
             }
         };
     }
@@ -1808,14 +1948,14 @@ const getGroupColor = (groupName: string, customHex?: string) => {
     }
 
     const colors = [
-        'bg-indigo-50 text-indigo-600 border-indigo-100 dark:bg-indigo-500/10 dark:text-indigo-400 dark:border-indigo-500/20',
+        'bg-teal-50 text-teal-600 border-teal-100 dark:bg-teal-500/10 dark:text-teal-400 dark:border-teal-500/20',
         'bg-emerald-50 text-emerald-600 border-emerald-100 dark:bg-emerald-500/10 dark:text-emerald-400 dark:border-emerald-500/20',
         'bg-amber-50 text-amber-600 border-amber-100 dark:bg-amber-500/10 dark:text-amber-400 dark:border-amber-500/20',
         'bg-rose-50 text-rose-600 border-rose-100 dark:bg-rose-500/10 dark:text-rose-400 dark:border-rose-500/20',
         'bg-sky-50 text-sky-600 border-sky-100 dark:bg-sky-500/10 dark:text-sky-400 dark:border-sky-500/20',
-        'bg-violet-50 text-violet-600 border-violet-100 dark:bg-violet-500/10 dark:text-violet-400 dark:border-violet-500/20',
+        'bg-sky-50 text-sky-600 border-sky-100 dark:bg-sky-500/10 dark:text-sky-400 dark:border-sky-500/20',
         'bg-teal-50 text-teal-600 border-teal-100 dark:bg-teal-500/10 dark:text-teal-400 dark:border-teal-500/20',
-        'bg-fuchsia-50 text-fuchsia-600 border-fuchsia-100 dark:bg-fuchsia-500/10 dark:text-fuchsia-400 dark:border-fuchsia-500/20',
+        'bg-stone-50 text-stone-600 border-stone-100 dark:bg-stone-500/10 dark:text-stone-400 dark:border-stone-500/20',
     ];
 
     let hash = 0;
@@ -1838,6 +1978,7 @@ interface MemberRowProps {
 const MemberRow = ({ member: m, groupedGroups, isSelected, onToggle, onEdit, onDelete }: MemberRowProps) => {
     const groupInfo = groupedGroups.find((g) => g.name === m.group_name);
     const groupColor = getGroupColor(m.group_name || '', groupInfo?.color_hex);
+    const detailHref = getCanonicalMemberDetailHref(m);
     const phase2Affiliations = m.phase2_affiliations || [];
     const [hoverCard, setHoverCard] = useState<{
         placement: 'top' | 'bottom';
@@ -1914,25 +2055,31 @@ const MemberRow = ({ member: m, groupedGroups, isSelected, onToggle, onEdit, onD
     }, []);
 
     return (
-        <tr className={cn("hover:bg-slate-50/80 dark:hover:bg-indigo-500/[0.02] transition-colors group", isSelected && "bg-indigo-50/50 dark:bg-indigo-500/[0.05]")}>
-            <td className="pl-6 sm:pl-8 py-4 sm:py-5 border-l-[4px] border-l-transparent dark:border-l-slate-800" style={{ borderLeftColor: groupInfo?.color_hex }}>
-                <button type="button" onClick={onToggle} className="text-slate-400 hover:text-indigo-600 transition-colors">
-                    {isSelected ? <CheckSquare className="w-5 h-5 text-indigo-600" /> : <Square className="w-5 h-5" />}
+        <tr className={cn("hover:bg-slate-50/80 dark:hover:bg-groo-500/[0.02] transition-colors group", isSelected && "bg-groo-50/50 dark:bg-groo-500/[0.05]")}>
+            <td className="pl-6 sm:pl-8 py-4 sm:py-5 border-l-[4px] border-l-transparent dark:border-l-slate-800" style={{ borderLeftColor: displayBrandColor(groupInfo?.color_hex) }}>
+                <button type="button" onClick={onToggle} className="text-slate-400 hover:text-groo-600 transition-colors">
+                    {isSelected ? <CheckSquare className="w-5 h-5 text-groo-600" /> : <Square className="w-5 h-5" />}
                 </button>
             </td>
             <td className="px-4 sm:px-6 py-4 sm:py-5">
                 <div className="flex items-center gap-3 sm:gap-4">
-                    <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl sm:rounded-2xl bg-slate-100 dark:bg-slate-800/40 flex items-center justify-center text-slate-400 font-black group-hover:scale-105 group-hover:bg-indigo-600 group-hover:text-white transition-all duration-300 text-sm sm:text-base">
+                    <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl sm:rounded-2xl bg-slate-100 dark:bg-slate-800/40 flex items-center justify-center text-slate-400 font-black group-hover:scale-105 group-hover:bg-groo-600 group-hover:text-white transition-all duration-300 text-sm sm:text-base">
                         {m.full_name?.[0]}
                     </div>
                     <div>
                         <div className="flex items-center gap-2">
-                            <Link
-                                href={`/members/${m.id}`}
-                                className="font-black text-slate-900 dark:text-white text-base sm:text-lg tracking-tight leading-none hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors"
-                            >
-                                {m.full_name}
-                            </Link>
+                            {detailHref ? (
+                                <Link
+                                    href={detailHref}
+                                    className="font-black text-slate-900 dark:text-white text-base sm:text-lg tracking-tight leading-none hover:text-groo-600 dark:hover:text-groo-400 transition-colors"
+                                >
+                                    {m.full_name}
+                                </Link>
+                            ) : (
+                                <span className="font-black text-slate-900 dark:text-white text-base sm:text-lg tracking-tight leading-none">
+                                    {m.full_name}
+                                </span>
+                            )}
                             {isLeader && (
                                 <span className="px-2 py-0.5 rounded-lg bg-amber-50 text-amber-600 dark:bg-amber-500/10 dark:text-amber-300 text-[9px] font-black border border-amber-100 dark:border-amber-500/20">
                                     조장
@@ -1952,7 +2099,7 @@ const MemberRow = ({ member: m, groupedGroups, isSelected, onToggle, onEdit, onD
                 <div className="space-y-1">
                     {m.spouse_name && (
                         <p className="flex items-center gap-2 text-xs sm:text-sm text-slate-600 dark:text-slate-300 font-bold leading-tight">
-                            <span className="text-[8px] sm:text-[9px] font-black text-indigo-500 uppercase tracking-widest bg-indigo-50 dark:bg-indigo-500/10 px-1.5 py-0.5 rounded">배우자</span>
+                            <span className="text-[8px] sm:text-[9px] font-black text-groo-500 uppercase tracking-widest bg-groo-50 dark:bg-groo-500/10 px-1.5 py-0.5 rounded">배우자</span>
                             {m.spouse_name}
                         </p>
                     )}
@@ -1970,7 +2117,7 @@ const MemberRow = ({ member: m, groupedGroups, isSelected, onToggle, onEdit, onD
                     {primaryAffiliation ? (
                         <div className="max-w-[260px]">
                             <div className="flex items-center gap-1.5 min-w-0">
-                                <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: primaryAffiliation.departmentColor || '#e2e8f0' }} />
+                                <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: displayBrandColor(primaryAffiliation.departmentColor || '#e2e8f0') }} />
                                 <span className="text-[11px] sm:text-xs font-black text-slate-700 dark:text-slate-200 truncate">
                                     {primaryAffiliation.departmentName || '부서 미정'}
                                 </span>
@@ -2017,7 +2164,7 @@ const MemberRow = ({ member: m, groupedGroups, isSelected, onToggle, onEdit, onD
                                             >
                                                 <span
                                                     className="mt-1 h-2 w-2 shrink-0 rounded-full"
-                                                    style={{ backgroundColor: affiliation.groupColor || affiliation.departmentColor || '#94a3b8' }}
+                                                    style={{ backgroundColor: displayBrandColor(affiliation.groupColor || affiliation.departmentColor || '#94a3b8') }}
                                                 />
                                                 <span className="min-w-0">
                                                     <span className="block truncate text-slate-900 dark:text-white">{affiliation.departmentName || '부서 미정'}</span>
@@ -2035,7 +2182,7 @@ const MemberRow = ({ member: m, groupedGroups, isSelected, onToggle, onEdit, onD
                     ) : (
                         <>
                             <div className="flex items-center gap-1.5">
-                                <div className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: m.departments?.color_hex || '#e2e8f0' }} />
+                                <div className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: displayBrandColor(m.departments?.color_hex || '#e2e8f0') }} />
                                 <span className="text-[11px] sm:text-xs font-black text-slate-700 dark:text-slate-200 uppercase tracking-tight">{m.departments?.name}</span>
                             </div>
                             <div
@@ -2069,7 +2216,7 @@ const MemberRow = ({ member: m, groupedGroups, isSelected, onToggle, onEdit, onD
                     <button
                         type="button"
                         onClick={onEdit}
-                        className="p-2 sm:p-2.5 bg-slate-50 dark:bg-slate-800/40 text-slate-400 hover:text-indigo-600 dark:hover:text-white hover:bg-white dark:hover:bg-slate-700 rounded-xl transition-all active:scale-95"
+                        className="p-2 sm:p-2.5 bg-slate-50 dark:bg-slate-800/40 text-slate-400 hover:text-groo-600 dark:hover:text-white hover:bg-white dark:hover:bg-slate-700 rounded-xl transition-all active:scale-95"
                     >
                         <Edit3 className="w-4 h-4" />
                     </button>

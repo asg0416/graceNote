@@ -35,7 +35,7 @@ class EffectiveWeekPickerField extends StatelessWidget {
               const Icon(
                 LucideIcons.calendarDays,
                 size: 18,
-                color: AppTheme.primaryViolet,
+                color: AppTheme.brandInk,
               ),
               const SizedBox(width: 10),
               Expanded(

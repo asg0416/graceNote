@@ -1,0 +1,32 @@
+Package: @tybys/wasm-util@0.10.1
+Registry package: https://registry.npmjs.org/%40tybys%2Fwasm-util/0.10.1
+Tarball integrity (package-lock.json): sha512-9tTaPJLSiejZKx+Bmog4uSubteqTvFrVrURwkmHixBo0G4seD0zUxp98E1DzUBJxLQ3NPwXrGKDiVjwx/DpPsg==
+Exact-version source commit: https://github.com/toyobayashi/wasm-util/tree/70f23296562c19ba3a00b9294532c1ebf7090b05
+Source package manifest: https://raw.githubusercontent.com/toyobayashi/wasm-util/70f23296562c19ba3a00b9294532c1ebf7090b05/package.json
+Exact-version source README SHA-256: e7288a5d4a20e664a27134523f05ddb98c78cfe51b8283362c3b490cb9d12018
+Package manifest declares author `toyobayashi` and license `MIT`. Neither the
+published package nor the exact-version source tree contains a standalone
+LICENSE file. The following standard MIT text is supplied with the package's
+declared attribution; it was not present in the package archive.
+
+MIT License
+
+Copyright (c) toyobayashi
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

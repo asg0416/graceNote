@@ -94,9 +94,7 @@ export const buildRegroupingSeasonAssignmentsPayload = (members: Array<Record<st
                         : null,
                 source_member_directory_id: typeof member.source_member_directory_id === 'string' && isUuid(member.source_member_directory_id)
                     ? member.source_member_directory_id
-                    : typeof member.id === 'string' && isUuid(member.id)
-                        ? member.id
-                        : null,
+                    : null,
                 starts_week_date: getDateText(member.starts_week_date),
                 ends_week_date: getDateText(member.ends_week_date),
             };
@@ -188,7 +186,13 @@ export const mapRegroupingSeasonDraftToBoard = ({
         .sort((left, right) => Number(left.sort_order || 0) - Number(right.sort_order || 0))
         .map(assignment => {
             const person = getNestedRecord(assignment.people);
-            const directory = getNestedRecord(assignment.member_directory);
+            // New callers attach the canonical view row explicitly. The
+            // legacy nested shape remains readable for old saved fixtures,
+            // but no page query needs to embed member_directory anymore.
+            const canonicalMember = getNestedRecord(assignment.canonical_member);
+            const directory = Object.keys(canonicalMember).length > 0
+                ? canonicalMember
+                : getNestedRecord(assignment.member_directory);
             const sourceMembership = getNestedRecord(assignment.source_membership);
             const sourceMembershipGroup = getNestedRecord(sourceMembership.group);
             const previousSourceGroup = getNestedRecord(assignment.previous_source_group);
@@ -218,8 +222,8 @@ export const mapRegroupingSeasonDraftToBoard = ({
             return {
                 id: `season-${String(assignment.id || '')}`,
                 season_assignment_id: String(assignment.id || ''),
-                full_name: getText(directory.full_name, person.display_name, '이름 없음'),
-                phone: getText(directory.phone, person.normalized_phone),
+                full_name: getText(directory.full_name, directory.display_name, person.display_name, '이름 없음'),
+                phone: getText(directory.phone, directory.normalized_phone, person.normalized_phone),
                 group_id: typeof assignment.plan_group_id === 'string' ? assignment.plan_group_id : null,
                 role_in_group: typeof assignment.role_in_group === 'string' ? assignment.role_in_group : 'member',
                 family_name: getText(directory.family_name) || null,

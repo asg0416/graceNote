@@ -6,7 +6,6 @@ void main() {
     final attendance = AttendanceModel(
       weekId: 'week-1',
       groupId: 'group-1',
-      groupMemberId: 'group-member-1',
       directoryMemberId: 'directory-member-1',
       status: 'present',
       personId: 'person-1',
@@ -17,6 +16,7 @@ void main() {
 
     expect(attendance.toJson(), containsPair('person_id', 'person-1'));
     expect(attendance.toJson(), containsPair('membership_id', 'membership-1'));
+    expect(attendance.toJson(), isNot(contains('group_member_id')));
     expect(
       attendance.toJson(),
       containsPair('recorded_group_id', 'recorded-group-1'),

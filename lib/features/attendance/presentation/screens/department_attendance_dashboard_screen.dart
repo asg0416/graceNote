@@ -8,6 +8,7 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:intl/intl.dart';
 import 'package:grace_note/core/widgets/shadcn_spinner.dart';
 import 'package:grace_note/core/widgets/season_context_chip.dart';
+import 'package:grace_note/core/widgets/attendance_summary_surface.dart';
 import 'package:lucide_icons/lucide_icons.dart' as lucide;
 
 class DepartmentAttendanceDashboardScreen extends ConsumerStatefulWidget {
@@ -132,7 +133,7 @@ class _DepartmentAttendanceDashboardScreenState
                 child: LinearProgressIndicator(
                     backgroundColor: Colors.transparent,
                     valueColor:
-                        AlwaysStoppedAnimation<Color>(AppTheme.primaryViolet))),
+                        AlwaysStoppedAnimation<Color>(AppTheme.chartAccent))),
           Expanded(
             // [FIX] 최초 로딩 시에만 스피너, 그 외에는 항상 전체 UI 표시하여 이전 달 접근 가능
             child: (history.isEmpty &&
@@ -154,7 +155,7 @@ class _DepartmentAttendanceDashboardScreenState
                               '${widget.departmentId}:$_viewYear:$_viewMonth')
                           .future);
                     },
-                    color: AppTheme.primaryViolet,
+                    color: AppTheme.chartAccent,
                     child: SingleChildScrollView(
                       physics: const AlwaysScrollableScrollPhysics(
                           parent: BouncingScrollPhysics()),
@@ -200,6 +201,10 @@ class _DepartmentAttendanceDashboardScreenState
   Widget _buildSummaryHeader(String weekId,
       {Set<String> noMeetingDates = const {},
       List<NoMeetingDayModel> noMeetingList = const []}) {
+    final departmentDisplayName = widget.departmentName.trim();
+    final summaryTitle = departmentDisplayName.isEmpty
+        ? '부서 출석 요약'
+        : '$departmentDisplayName 출석 요약';
     final weeklyDataAsync = ref.watch(
         departmentWeeklyAttendanceProvider('${widget.departmentId}:$weekId'));
 
@@ -227,89 +232,13 @@ class _DepartmentAttendanceDashboardScreenState
         : null;
 
     if (isNoMeeting) {
-      return Container(
-        margin: const EdgeInsets.fromLTRB(20, 20, 20, 10),
-        decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [Color(0xFFF97316), Color(0xFFEA580C)],
-          ),
-          borderRadius: BorderRadius.circular(24),
-          border:
-              Border.all(color: AppTheme.border.withOpacity(0.5), width: 1.0),
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(24),
-          child: Stack(
-            children: [
-              Positioned(
-                right: -20,
-                top: -20,
-                child: Container(
-                    width: 100,
-                    height: 100,
-                    decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: Colors.white.withOpacity(0.1))),
-              ),
-              Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        const Icon(lucide.LucideIcons.barChart3,
-                            color: Colors.white, size: 20),
-                        const SizedBox(width: 8),
-                        Text('${widget.departmentName} 출석 요약',
-                            style: const TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.w900,
-                                color: Colors.white,
-                                fontFamily: 'Pretendard',
-                                letterSpacing: -0.5)),
-                      ],
-                    ),
-                    const SizedBox(height: 24),
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(
-                          vertical: 16, horizontal: 16),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.15),
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(
-                            color: Colors.white.withOpacity(0.2), width: 1),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text('이번 주는 모임이 없습니다',
-                              style: TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 18,
-                                  fontFamily: 'Pretendard',
-                                  letterSpacing: -0.5)),
-                          if (noMeetingReason != null &&
-                              noMeetingReason.isNotEmpty) ...[
-                            const SizedBox(height: 4),
-                            Text(noMeetingReason,
-                                style: const TextStyle(
-                                    color: Colors.white70,
-                                    fontSize: 13,
-                                    fontFamily: 'Pretendard')),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
+      return AttendanceSummarySurface(
+        title: summaryTitle,
+        icon: lucide.LucideIcons.barChart3,
+        isNoMeeting: true,
+        child: AttendanceSummaryNotice(
+          title: '이번 주는 모임이 없습니다',
+          message: noMeetingReason,
         ),
       );
     }
@@ -332,125 +261,34 @@ class _DepartmentAttendanceDashboardScreenState
         final totalCount = summary.totalCount;
         final rate = summary.ratePercent;
 
-        return Container(
-          margin: const EdgeInsets.fromLTRB(20, 20, 20, 10),
-          decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [Color(0xFF8B5CF6), Color(0xFF6366F1)],
-            ),
-            borderRadius: BorderRadius.circular(24),
-            border:
-                Border.all(color: AppTheme.border.withOpacity(0.5), width: 1.0),
-          ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(24),
-            child: Stack(
-              children: [
-                Positioned(
-                  right: -20,
-                  top: -20,
-                  child: Container(
-                      width: 100,
-                      height: 100,
-                      decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: Colors.white.withOpacity(0.1))),
+        return AttendanceSummarySurface(
+          title: summaryTitle,
+          icon: lucide.LucideIcons.barChart3,
+          child: isAllSubmitted
+              ? AttendanceSummaryMetrics(
+                  items: [
+                    AttendanceSummaryMetricData(
+                      label: '출석 인원',
+                      value: '${totalPresent}명',
+                      icon: lucide.LucideIcons.calendarCheck2,
+                    ),
+                    AttendanceSummaryMetricData(
+                      label: '전체 구성원',
+                      value: '${totalCount}명',
+                      icon: lucide.LucideIcons.users,
+                    ),
+                    AttendanceSummaryMetricData(
+                      label: '출석률',
+                      value: '$rate%',
+                      icon: lucide.LucideIcons.trendingUp,
+                    ),
+                  ],
+                )
+              : AttendanceSummaryProgress(
+                  title: '아직 모든 조의 출석이 입력되지 않았습니다.',
+                  label: '출석 입력 현황:',
+                  value: '${submittedGroups.length} / $totalGroups 조 완료',
                 ),
-                Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          const Icon(lucide.LucideIcons.barChart3,
-                              color: Colors.white, size: 20),
-                          const SizedBox(width: 8),
-                          Text('${widget.departmentName} 출석 요약',
-                              style: const TextStyle(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.w900,
-                                  color: Colors.white,
-                                  fontFamily: 'Pretendard',
-                                  letterSpacing: -0.5)),
-                        ],
-                      ),
-                      const SizedBox(height: 24),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            vertical: 16, horizontal: 8),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withOpacity(0.15),
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(
-                              color: Colors.white.withOpacity(0.2), width: 1),
-                        ),
-                        child: isAllSubmitted
-                            ? Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceAround,
-                                children: [
-                                  _buildSummaryItem('출석 인원', '${totalPresent}명',
-                                      lucide.LucideIcons.calendarCheck2),
-                                  Container(
-                                      width: 1,
-                                      height: 30,
-                                      color: Colors.white.withOpacity(0.2)),
-                                  _buildSummaryItem('전체 구성원', '${totalCount}명',
-                                      lucide.LucideIcons.users),
-                                  Container(
-                                      width: 1,
-                                      height: 30,
-                                      color: Colors.white.withOpacity(0.2)),
-                                  _buildSummaryItem('출석률', '$rate%',
-                                      lucide.LucideIcons.trendingUp),
-                                ],
-                              )
-                            : Column(
-                                children: [
-                                  const Text('아직 모든 조의 출석이 입력되지 않았습니다.',
-                                      style: TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w600)),
-                                  const SizedBox(height: 12),
-                                  Row(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    children: [
-                                      Text('출석 입력 현황:',
-                                          style: TextStyle(
-                                              color:
-                                                  Colors.white.withOpacity(0.8),
-                                              fontSize: 13)),
-                                      const SizedBox(width: 8),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                            horizontal: 10, vertical: 4),
-                                        decoration: BoxDecoration(
-                                          color: Colors.white.withOpacity(0.2),
-                                          borderRadius:
-                                              BorderRadius.circular(12),
-                                        ),
-                                        child: Text(
-                                            '${submittedGroups.length} / $totalGroups 조 완료',
-                                            style: const TextStyle(
-                                                color: Colors.white,
-                                                fontWeight: FontWeight.w900,
-                                                fontSize: 14)),
-                                      ),
-                                    ],
-                                  ),
-                                ],
-                              ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
         );
       },
       orElse: () => _buildSummaryHeaderSkeleton(),
@@ -458,219 +296,47 @@ class _DepartmentAttendanceDashboardScreenState
   }
 
   Widget _buildSummaryHeaderSkeleton() {
-    return Container(
-      margin: const EdgeInsets.fromLTRB(20, 20, 20, 10),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFF8B5CF6), Color(0xFF6366F1)],
-        ),
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: AppTheme.border.withOpacity(0.5), width: 1.0),
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(24),
-        child: Stack(
-          children: [
-            Positioned(
-              right: -20,
-              top: -20,
-              child: Container(
-                  width: 100,
-                  height: 100,
-                  decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: Colors.white.withOpacity(0.1))),
-            ),
-            Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Container(
-                          width: 20,
-                          height: 20,
-                          decoration: BoxDecoration(
-                              color: Colors.white.withOpacity(0.3),
-                              borderRadius: BorderRadius.circular(4))),
-                      const SizedBox(width: 8),
-                      Container(
-                          width: 140,
-                          height: 18,
-                          decoration: BoxDecoration(
-                              color: Colors.white.withOpacity(0.3),
-                              borderRadius: BorderRadius.circular(6))),
-                    ],
-                  ),
-                  const SizedBox(height: 24),
-                  Container(
-                    width: double.infinity,
-                    padding:
-                        const EdgeInsets.symmetric(vertical: 16, horizontal: 8),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.15),
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(
-                          color: Colors.white.withOpacity(0.2), width: 1),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceAround,
-                      children: [
-                        _buildSkeletonSummaryItem(),
-                        Container(
-                            width: 1,
-                            height: 30,
-                            color: Colors.white.withOpacity(0.2)),
-                        _buildSkeletonSummaryItem(),
-                        Container(
-                            width: 1,
-                            height: 30,
-                            color: Colors.white.withOpacity(0.2)),
-                        _buildSkeletonSummaryItem(),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+    final departmentDisplayName = widget.departmentName.trim();
+    final summaryTitle = departmentDisplayName.isEmpty
+        ? '부서 출석 요약'
+        : '$departmentDisplayName 출석 요약';
 
-  Widget _buildSkeletonSummaryItem() {
-    return Column(
-      children: [
-        Container(
-            width: 24,
-            height: 24,
-            decoration: BoxDecoration(
-                color: Colors.white.withOpacity(0.3), shape: BoxShape.circle)),
-        const SizedBox(height: 8),
-        Container(
-            width: 36,
-            height: 14,
-            decoration: BoxDecoration(
-                color: Colors.white.withOpacity(0.3),
-                borderRadius: BorderRadius.circular(4))),
-        const SizedBox(height: 4),
-        Container(
-            width: 48,
-            height: 18,
-            decoration: BoxDecoration(
-                color: Colors.white.withOpacity(0.3),
-                borderRadius: BorderRadius.circular(4))),
-      ],
+    return AttendanceSummarySurface(
+      title: summaryTitle,
+      icon: lucide.LucideIcons.barChart3,
+      isLoading: true,
+      child: const AttendanceSummarySkeleton(),
     );
   }
 
   Widget _buildEmptySummaryHeader() {
-    return Container(
-      margin: const EdgeInsets.fromLTRB(20, 20, 20, 10),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFF8B5CF6), Color(0xFF6366F1)],
-        ),
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: AppTheme.border.withOpacity(0.5), width: 1.0),
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(24),
-        child: Stack(
-          children: [
-            Positioned(
-              right: -20,
-              top: -20,
-              child: Container(
-                  width: 100,
-                  height: 100,
-                  decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: Colors.white.withOpacity(0.1))),
-            ),
-            Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      const Icon(lucide.LucideIcons.barChart3,
-                          color: Colors.white, size: 20),
-                      const SizedBox(width: 8),
-                      Text('${widget.departmentName} 출석 요약',
-                          style: const TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w900,
-                              color: Colors.white,
-                              fontFamily: 'Pretendard',
-                              letterSpacing: -0.5)),
-                    ],
-                  ),
-                  const SizedBox(height: 24),
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(vertical: 16, horizontal: 8),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.15),
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(
-                          color: Colors.white.withOpacity(0.2), width: 1),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceAround,
-                      children: [
-                        _buildSummaryItem(
-                            '출석 인원', '-', lucide.LucideIcons.calendarCheck2),
-                        Container(
-                            width: 1,
-                            height: 30,
-                            color: Colors.white.withOpacity(0.2)),
-                        _buildSummaryItem(
-                            '전체 구성원', '-', lucide.LucideIcons.users),
-                        Container(
-                            width: 1,
-                            height: 30,
-                            color: Colors.white.withOpacity(0.2)),
-                        _buildSummaryItem(
-                            '출석률', '-', lucide.LucideIcons.trendingUp),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+    final departmentDisplayName = widget.departmentName.trim();
+    final summaryTitle = departmentDisplayName.isEmpty
+        ? '부서 출석 요약'
+        : '$departmentDisplayName 출석 요약';
 
-  Widget _buildSummaryItem(String label, String value, IconData icon) {
-    return Column(
-      children: [
-        Icon(icon, color: Colors.white.withOpacity(0.8), size: 16),
-        const SizedBox(height: 8),
-        Text(value,
-            style: const TextStyle(
-                color: Colors.white,
-                fontWeight: FontWeight.w900,
-                fontSize: 16,
-                fontFamily: 'Pretendard')),
-        const SizedBox(height: 4),
-        Text(label,
-            style: TextStyle(
-                color: Colors.white.withOpacity(0.6),
-                fontSize: 11,
-                fontWeight: FontWeight.w500,
-                fontFamily: 'Pretendard')),
-      ],
+    return AttendanceSummarySurface(
+      title: summaryTitle,
+      icon: lucide.LucideIcons.barChart3,
+      child: AttendanceSummaryMetrics(
+        items: [
+          AttendanceSummaryMetricData(
+            label: '출석 인원',
+            value: '-',
+            icon: lucide.LucideIcons.calendarCheck2,
+          ),
+          AttendanceSummaryMetricData(
+            label: '전체 구성원',
+            value: '-',
+            icon: lucide.LucideIcons.users,
+          ),
+          AttendanceSummaryMetricData(
+            label: '출석률',
+            value: '-',
+            icon: lucide.LucideIcons.trendingUp,
+          ),
+        ],
+      ),
     );
   }
 
@@ -711,12 +377,12 @@ class _DepartmentAttendanceDashboardScreenState
                     padding: const EdgeInsets.symmetric(horizontal: 20),
                     decoration: BoxDecoration(
                       color: isSelected
-                          ? AppTheme.primaryViolet
+                          ? AppTheme.chartAccent
                           : const Color(0xFFF1F5F9),
                       borderRadius: BorderRadius.circular(10),
                       border: Border.all(
                           color: isSelected
-                              ? AppTheme.primaryViolet
+                              ? AppTheme.chartAccent
                               : AppTheme.border),
                     ),
                     child: Center(
@@ -756,11 +422,11 @@ class _DepartmentAttendanceDashboardScreenState
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text('$_viewYear년 $_viewMonth월 추이',
+                Text('$_viewYear년 $_viewMonth월 출석 (명)',
                     style: const TextStyle(
-                        fontWeight: FontWeight.w800,
-                        fontSize: 14,
-                        color: AppTheme.textMain)),
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13,
+                        color: AppTheme.textSub)),
                 Row(
                   children: [
                     IconButton(
@@ -822,7 +488,7 @@ class _DepartmentAttendanceDashboardScreenState
                         return BarTooltipItem(
                           rod.toY.toInt().toString(),
                           const TextStyle(
-                            color: AppTheme.primaryViolet,
+                            color: AppTheme.chartAccent,
                             fontWeight: FontWeight.w900,
                             fontSize: 12,
                           ),
@@ -841,8 +507,8 @@ class _DepartmentAttendanceDashboardScreenState
                         BarChartRodData(
                           toY: (e.value['present_count'] as int).toDouble(),
                           color: isSelected
-                              ? AppTheme.primaryViolet
-                              : AppTheme.primaryViolet.withOpacity(0.4),
+                              ? AppTheme.chartAccent
+                              : AppTheme.chartAccent.withOpacity(0.4),
                           width: 14,
                           borderRadius: const BorderRadius.vertical(
                               top: Radius.circular(6)),
@@ -1053,7 +719,7 @@ class _GroupAttendanceAccordionState extends State<_GroupAttendanceAccordion> {
         borderRadius: BorderRadius.circular(20),
         border: Border.all(
             color: _isExpanded
-                ? AppTheme.primaryViolet.withOpacity(0.3)
+                ? AppTheme.brandSolid.withOpacity(0.3)
                 : AppTheme.divider,
             width: _isExpanded ? 1.5 : 1.0),
       ),
@@ -1081,11 +747,11 @@ class _GroupAttendanceAccordionState extends State<_GroupAttendanceAccordion> {
                     padding:
                         const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                     decoration: BoxDecoration(
-                        color: AppTheme.accentViolet,
+                        color: AppTheme.completionSurface,
                         borderRadius: BorderRadius.circular(8)),
                     child: const Text('모임 없음',
                         style: TextStyle(
-                            color: AppTheme.primaryViolet,
+                            color: AppTheme.brandSolid,
                             fontWeight: FontWeight.w900,
                             fontSize: 12)),
                   )
@@ -1146,13 +812,12 @@ class _GroupAttendanceAccordionState extends State<_GroupAttendanceAccordion> {
                                 horizontal: 12, vertical: 7),
                             decoration: BoxDecoration(
                                 color: isPresent
-                                    ? AppTheme.accentViolet
+                                    ? AppTheme.completionSurface
                                     : Colors.white,
                                 borderRadius: BorderRadius.circular(10),
                                 border: Border.all(
                                     color: isPresent
-                                        ? AppTheme.primaryViolet
-                                            .withOpacity(0.3)
+                                        ? AppTheme.brandSolid.withOpacity(0.3)
                                         : AppTheme.border)),
                             child: Text(m['full_name'],
                                 style: TextStyle(
@@ -1161,7 +826,7 @@ class _GroupAttendanceAccordionState extends State<_GroupAttendanceAccordion> {
                                         ? FontWeight.w800
                                         : FontWeight.w600,
                                     color: isPresent
-                                        ? AppTheme.primaryViolet
+                                        ? AppTheme.brandSolid
                                         : AppTheme.textSub)),
                           );
                         }).toList(),

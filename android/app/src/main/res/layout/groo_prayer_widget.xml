@@ -1,0 +1,275 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:padding="6dp">
+
+    <LinearLayout
+        android:id="@+id/widget_container"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/groo_widget_background"
+        android:orientation="vertical"
+        android:padding="14dp">
+
+        <TextView
+            android:id="@+id/widget_title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textColor="#172033"
+            android:textSize="18sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/widget_group"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="3dp"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textColor="#1E625C"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/widget_week"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:visibility="gone"
+            android:textColor="#475569"
+            android:textSize="13sp" />
+
+        <TextView
+            android:id="@+id/widget_status"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="5dp"
+            android:textColor="#64748B"
+            android:textSize="13sp"
+            android:visibility="gone" />
+
+        <FrameLayout
+            android:id="@+id/widget_content_area"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_marginTop="5dp"
+            android:layout_weight="1">
+
+            <ListView
+                android:id="@+id/widget_prayer_list"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:cacheColorHint="#00FFFFFF"
+                android:clipToPadding="false"
+                android:divider="#DCE8E6"
+                android:dividerHeight="6dp"
+                android:paddingBottom="2dp"
+                android:scrollbars="vertical"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/widget_prayer_list_empty"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:text="공개된 기도제목이 없어요."
+                android:textColor="#64748B"
+                android:textSize="13sp"
+                android:visibility="gone" />
+
+            <LinearLayout
+                android:id="@+id/widget_single_content"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/widget_empty_spacer"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:importantForAccessibility="no" />
+
+                <LinearLayout
+                    android:id="@+id/widget_prayer_row_0"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    style="@style/GrooWidgetPrayerRow">
+                    <LinearLayout style="@style/GrooWidgetPrayerTextColumn">
+                        <TextView android:id="@+id/widget_prayer_name_0" style="@style/GrooWidgetPrayerName" />
+                        <TextView android:id="@+id/widget_prayer_content_0" style="@style/GrooWidgetPrayerContent" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/widget_prayer_row_1"
+                    style="@style/GrooWidgetPrayerRow">
+                    <LinearLayout style="@style/GrooWidgetPrayerTextColumn">
+                        <TextView android:id="@+id/widget_prayer_name_1" style="@style/GrooWidgetPrayerName" />
+                        <TextView android:id="@+id/widget_prayer_content_1" style="@style/GrooWidgetPrayerContent" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/widget_prayer_row_2"
+                    style="@style/GrooWidgetPrayerRow">
+                    <LinearLayout style="@style/GrooWidgetPrayerTextColumn">
+                        <TextView android:id="@+id/widget_prayer_name_2" style="@style/GrooWidgetPrayerName" />
+                        <TextView android:id="@+id/widget_prayer_content_2" style="@style/GrooWidgetPrayerContent" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/widget_navigation"
+                    android:layout_width="match_parent"
+                    android:layout_height="36dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+                    <TextView
+                        android:id="@+id/widget_previous"
+                        android:layout_width="44dp"
+                        android:layout_height="match_parent"
+                        android:contentDescription="이전 조원"
+                        android:gravity="center"
+                        android:text="‹"
+                        android:textColor="#16877A"
+                        android:textSize="26sp" />
+                    <TextView
+                        android:id="@+id/widget_position"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:gravity="center"
+                        android:textColor="#475569"
+                        android:textSize="12sp" />
+                    <TextView
+                        android:id="@+id/widget_next"
+                        android:layout_width="44dp"
+                        android:layout_height="match_parent"
+                        android:contentDescription="다음 조원"
+                        android:gravity="center"
+                        android:text="›"
+                        android:textColor="#16877A"
+                        android:textSize="26sp" />
+                </LinearLayout>
+            </LinearLayout>
+        </FrameLayout>
+
+        <TextView
+            android:id="@+id/widget_more"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:gravity="end"
+            android:text="나머지 기도제목은 앱에서 보기"
+            android:textColor="#D2470D"
+            android:textSize="10sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/widget_tracker_label"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="7dp"
+            android:text="이번 주 기도"
+            android:textColor="#172033"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
+        <LinearLayout
+            android:id="@+id/widget_days"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:gravity="center"
+            android:orientation="horizontal">
+
+            <LinearLayout style="@style/GrooWidgetDayCell">
+                <TextView android:id="@+id/widget_weekday_0" style="@style/GrooWidgetDayWeekday" />
+                <TextView android:id="@+id/widget_day_0" style="@style/GrooWidgetDayValue" />
+            </LinearLayout>
+            <LinearLayout style="@style/GrooWidgetDayCell">
+                <TextView android:id="@+id/widget_weekday_1" style="@style/GrooWidgetDayWeekday" />
+                <TextView android:id="@+id/widget_day_1" style="@style/GrooWidgetDayValue" />
+            </LinearLayout>
+            <LinearLayout style="@style/GrooWidgetDayCell">
+                <TextView android:id="@+id/widget_weekday_2" style="@style/GrooWidgetDayWeekday" />
+                <TextView android:id="@+id/widget_day_2" style="@style/GrooWidgetDayValue" />
+            </LinearLayout>
+            <LinearLayout style="@style/GrooWidgetDayCell">
+                <TextView android:id="@+id/widget_weekday_3" style="@style/GrooWidgetDayWeekday" />
+                <TextView android:id="@+id/widget_day_3" style="@style/GrooWidgetDayValue" />
+            </LinearLayout>
+            <LinearLayout style="@style/GrooWidgetDayCell">
+                <TextView android:id="@+id/widget_weekday_4" style="@style/GrooWidgetDayWeekday" />
+                <TextView android:id="@+id/widget_day_4" style="@style/GrooWidgetDayValue" />
+            </LinearLayout>
+            <LinearLayout style="@style/GrooWidgetDayCell">
+                <TextView android:id="@+id/widget_weekday_5" style="@style/GrooWidgetDayWeekday" />
+                <TextView android:id="@+id/widget_day_5" style="@style/GrooWidgetDayValue" />
+            </LinearLayout>
+            <LinearLayout style="@style/GrooWidgetDayCell">
+                <TextView android:id="@+id/widget_weekday_6" style="@style/GrooWidgetDayWeekday" />
+                <TextView android:id="@+id/widget_day_6" style="@style/GrooWidgetDayValue" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/widget_empty_actions"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="5dp"
+            android:orientation="horizontal"
+            android:visibility="gone">
+            <TextView
+                android:id="@+id/widget_latest_action"
+                android:layout_width="0dp"
+                android:layout_height="42dp"
+                android:layout_marginEnd="5dp"
+                android:layout_weight="1"
+                android:background="@drawable/groo_widget_latest_action"
+                android:gravity="center"
+                android:text="최근 기도제목 보기"
+                android:textColor="#16877A"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+            <TextView
+                android:id="@+id/widget_record_action"
+                android:layout_width="0dp"
+                android:layout_height="42dp"
+                android:layout_marginStart="5dp"
+                android:layout_weight="1"
+                android:background="@drawable/groo_widget_record_action"
+                android:gravity="center"
+                android:text="기도제목 기록하기"
+                android:textColor="#FFFFFF"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+            <TextView
+                android:id="@+id/widget_pray_action"
+                android:layout_width="0dp"
+                android:layout_height="42dp"
+                android:layout_weight="1"
+                android:background="@drawable/groo_widget_record_action"
+                android:gravity="center"
+                android:text="오늘 기도하기"
+                android:textColor="#FFFFFF"
+                android:textSize="13sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+            <TextView
+                android:id="@+id/widget_pray_cancel_action"
+                android:layout_width="0dp"
+                android:layout_height="42dp"
+                android:layout_weight="1"
+                android:background="@drawable/groo_widget_latest_action"
+                android:gravity="center"
+                android:text="기도 체크 취소"
+                android:textColor="#16877A"
+                android:textSize="12sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

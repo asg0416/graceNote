@@ -2,6 +2,7 @@
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
+import { displayBrandColor } from '@/lib/brandColors';
 import React, { useState } from 'react';
 import {
     DndContext,
@@ -16,13 +17,14 @@ import {
     DragEndEvent,
     defaultDropAnimationSideEffects,
 } from '@dnd-kit/core';
-import { Check, Plus, X } from 'lucide-react';
+import { Check, Plus } from 'lucide-react';
 import {
     sortableKeyboardCoordinates,
 } from '@dnd-kit/sortable';
 import { KanbanColumn } from './KanbanColumn';
 import { MemberBadge } from '../MemberBadge';
 import { cn } from '@/lib/utils';
+import { Modal } from '@/components/Modal';
 
 const isSameKanbanGroup = (left: any, right: any) => {
     if (!left || !right) return false;
@@ -256,17 +258,17 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
 
     const [isAddingNew, setIsAddingNew] = useState(false);
     const [newGroupName, setNewGroupName] = useState('');
-    const [selectedColor, setSelectedColor] = useState('#4f46e5');
+    const [selectedColor, setSelectedColor] = useState('#0d9488');
     const [newGroupIsNewMemberGroup, setNewGroupIsNewMemberGroup] = useState(false);
     const [newGroupClimbingThreshold, setNewGroupClimbingThreshold] = useState<number | ''>('');
 
     const colorPresets = [
-        '#4f46e5', // Indigo
+        '#0d9488', // Indigo
         '#0ea5e9', // Sky
         '#10b981', // Emerald
         '#f59e0b', // Amber
         '#ef4444', // Red
-        '#8b5cf6', // Violet
+        '#0284c7', // Violet
         '#ec4899', // Pink
         '#64748b', // Slate
     ];
@@ -286,7 +288,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
     const resetNewGroupModal = () => {
         setIsAddingNew(false);
         setNewGroupName('');
-        setSelectedColor('#4f46e5');
+        setSelectedColor('#0d9488');
         setNewGroupIsNewMemberGroup(false);
         setNewGroupClimbingThreshold('');
     };
@@ -360,7 +362,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                         key={`${group.id}-${readOnly ? 'readonly' : 'editable'}`}
                         id={group.id}
                         title={group.name}
-                        color={group.color_hex || '#4f46e5'}
+                        color={group.color_hex || '#0d9488'}
                         isNewMemberGroup={Boolean(group.is_new_member_group)}
                         climbingThreshold={group.climbing_threshold}
                         startsWeekDate={group.starts_week_date}
@@ -402,39 +404,30 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                 ) : !isAddingNew ? (
                     <button
                         onClick={() => setIsAddingNew(true)}
-                        className="w-96 shrink-0 h-24 border-2 border-dashed border-slate-300 dark:border-slate-800 rounded-2xl flex items-center justify-center group cursor-pointer hover:border-indigo-500/50 hover:bg-white dark:hover:bg-slate-900 transition-all active:scale-[0.98] shadow-sm"
+                        className="w-96 shrink-0 h-24 border-2 border-dashed border-slate-300 dark:border-slate-800 rounded-2xl flex items-center justify-center group cursor-pointer hover:border-groo-500/50 hover:bg-white dark:hover:bg-slate-900 transition-all active:scale-[0.98] shadow-sm"
                     >
-                        <div className="flex items-center gap-3 text-slate-400 group-hover:text-indigo-500 transition-colors">
+                        <div className="flex items-center gap-3 text-slate-400 group-hover:text-groo-500 transition-colors">
                             <Plus className="w-5 h-5" />
                             <span className="font-black text-xs uppercase tracking-widest">신규 조 추가</span>
                         </div>
                     </button>
                 ) : (
-                    <div className="w-96 shrink-0 h-24 rounded-2xl flex items-center justify-center border border-indigo-100 bg-indigo-50/60 dark:border-indigo-500/20 dark:bg-indigo-500/10 text-indigo-500 shadow-sm">
+                    <div className="w-96 shrink-0 h-24 rounded-2xl flex items-center justify-center border border-groo-100 bg-groo-50/60 dark:border-groo-500/20 dark:bg-groo-500/10 text-groo-500 shadow-sm">
                         <span className="font-black text-xs uppercase tracking-widest">신규 조 정보 입력 중</span>
                     </div>
                 )}
             </div>
 
             {isAddingNew && !readOnly && (
-                <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/40 px-4 backdrop-blur-sm">
-                    <div className="w-full max-w-lg rounded-[32px] border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-slate-950">
-                        <div className="mb-5 flex items-start justify-between gap-4">
-                            <div>
-                                <p className="text-[10px] font-black uppercase tracking-[0.24em] text-indigo-500">New Group</p>
-                                <h3 className="mt-1 text-2xl font-black text-slate-950 dark:text-white">신규 조 생성</h3>
-                                <p className="mt-1 text-xs font-bold text-slate-400">조 이름, 색상, 새가족 조 설정을 한 번에 입력합니다.</p>
-                            </div>
-                            <button
-                                type="button"
-                                onClick={resetNewGroupModal}
-                                className="rounded-2xl p-2 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-900 dark:hover:text-white"
-                            >
-                                <X className="h-5 w-5" />
-                            </button>
-                        </div>
-
-                        <div className="space-y-5">
+                <Modal
+                    isOpen={isAddingNew}
+                    onClose={resetNewGroupModal}
+                    title="신규 조 생성"
+                    subtitle="New Group"
+                    maxWidth="lg"
+                    contentClassName="p-0"
+                >
+                    <div className="space-y-5 p-6">
                             <label className="block space-y-2">
                                 <span className="text-[11px] font-black uppercase tracking-widest text-slate-400">조 이름</span>
                                 <input
@@ -451,7 +444,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                                             resetNewGroupModal();
                                         }
                                     }}
-                                    className="h-12 w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 text-sm font-black text-slate-900 outline-none transition focus:border-indigo-300 focus:bg-white focus:ring-4 focus:ring-indigo-500/10 dark:border-slate-800 dark:bg-slate-900 dark:text-white"
+                                    className="h-12 w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 text-sm font-black text-slate-900 outline-none transition focus:border-teal-300 focus:bg-white focus:ring-4 focus:ring-teal-500/10 dark:border-slate-800 dark:bg-slate-900 dark:text-white"
                                 />
                             </label>
 
@@ -465,9 +458,9 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                                             onClick={() => setSelectedColor(color)}
                                             className={cn(
                                                 "h-9 w-9 rounded-full transition hover:scale-105",
-                                                selectedColor === color && "ring-4 ring-indigo-500/20 ring-offset-2 ring-offset-white dark:ring-offset-slate-950"
+                                                selectedColor === color && "ring-4 ring-groo-500/20 ring-offset-2 ring-offset-white dark:ring-offset-slate-950"
                                             )}
-                                            style={{ backgroundColor: color }}
+                                            style={{ backgroundColor: displayBrandColor(color) }}
                                         />
                                     ))}
                                 </div>
@@ -483,7 +476,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                                         type="checkbox"
                                         checked={newGroupIsNewMemberGroup}
                                         onChange={(event) => setNewGroupIsNewMemberGroup(event.target.checked)}
-                                        className="h-5 w-5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                                        className="h-5 w-5 rounded border-slate-300 text-groo-600 focus:ring-teal-500"
                                     />
                                 </label>
                                 {newGroupIsNewMemberGroup && (
@@ -494,7 +487,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                                             min={1}
                                             value={newGroupClimbingThreshold}
                                             onChange={(event) => setNewGroupClimbingThreshold(event.target.value === '' ? '' : Number(event.target.value))}
-                                            className="h-11 w-full rounded-2xl border border-slate-200 bg-white px-4 text-sm font-black text-slate-900 outline-none focus:ring-4 focus:ring-indigo-500/10 dark:border-slate-800 dark:bg-slate-950 dark:text-white"
+                                            className="h-11 w-full rounded-2xl border border-slate-200 bg-white px-4 text-sm font-black text-slate-900 outline-none focus:ring-4 focus:ring-teal-500/10 dark:border-slate-800 dark:bg-slate-950 dark:text-white"
                                         />
                                     </label>
                                 )}
@@ -509,18 +502,17 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                             >
                                 취소
                             </button>
-                            <button
+                            <button data-groo-variant="neutralSolid"
                                 type="button"
                                 onClick={handleSubmitNewGroup}
                                 disabled={!newGroupName.trim()}
-                                className="inline-flex h-11 items-center gap-2 rounded-2xl bg-indigo-600 px-5 text-sm font-black text-white shadow-lg shadow-indigo-600/20 transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:shadow-none"
+                                className="inline-flex h-11 items-center gap-2 rounded-2xl bg-groo-600 px-5 text-sm font-black text-white shadow-lg shadow-groo-600/20 transition hover:bg-groo-700 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:shadow-none"
                             >
                                 <Check className="h-4 w-4" />
                                 생성
                             </button>
                         </div>
-                    </div>
-                </div>
+                </Modal>
             )}
 
             <DragOverlay dropAnimation={{
@@ -551,7 +543,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                                     <MemberBadge
                                         member={m}
                                         isSelected={selectedMemberIds.includes(m.id)}
-                                        className="border-indigo-500 bg-white dark:bg-slate-900 shadow-2xl"
+                                        className="border-groo-500 bg-white dark:bg-slate-900 shadow-2xl"
                                     />
                                 </div>
                             );
@@ -559,7 +551,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
 
                         {/* Multi-select Badge */}
                         {movingMembers.length > 1 && (
-                            <div className="absolute -top-3 -right-3 z-[40] bg-indigo-600 text-white text-[10px] font-black px-2.5 py-1 rounded-full shadow-xl ring-4 ring-white dark:ring-slate-950 animate-in zoom-in-50 duration-300">
+                            <div className="absolute -top-3 -right-3 z-[40] bg-groo-600 text-white text-[10px] font-black px-2.5 py-1 rounded-full shadow-xl ring-4 ring-white dark:ring-slate-950 animate-in zoom-in-50 duration-300">
                                 {movingMembers.length}
                             </div>
                         )}

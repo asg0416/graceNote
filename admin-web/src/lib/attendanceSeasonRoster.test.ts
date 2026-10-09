@@ -112,3 +112,32 @@ test('season plan roster excludes groups outside the selected week', () => {
   assert.deepEqual(roster, []);
 });
 
+test('season plan roster keeps a canonical-only membership identity', () => {
+  const roster = buildSeasonPlanAttendanceRoster({
+    weekDate: '2026-04-12',
+    planGroups,
+    assignments: [{
+      id: 'assignment-canonical-only',
+      planGroupId: 'plan-group-april',
+      personId: 'person-canonical-only',
+      sourceMemberDirectoryId: null,
+      role: 'member',
+      startsWeekDate: '2026-04-05',
+      endsWeekDate: '2026-04-26',
+    }],
+    directoryMembers: [{
+      id: 'membership-canonical-only',
+      full_name: '정본전용성도',
+      person_id: 'person-canonical-only',
+      group_id: 'group-april',
+      group_name: '4월생성테스트',
+      starts_at: '2026-04-05',
+      ends_at: null,
+      is_active: true,
+    }],
+  });
+
+  assert.equal(roster.length, 1);
+  assert.equal(roster[0]?.id, 'membership-canonical-only');
+  assert.equal(roster[0]?.person_id, 'person-canonical-only');
+});

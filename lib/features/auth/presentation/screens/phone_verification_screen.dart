@@ -11,6 +11,7 @@ import 'package:grace_note/core/constants/app_constants.dart';
 import 'package:grace_note/core/providers/data_providers.dart';
 import 'package:grace_note/features/auth/presentation/screens/login_screen.dart';
 import 'package:grace_note/core/widgets/shadcn_spinner.dart';
+import 'package:grace_note/core/widgets/app_dialog.dart';
 
 class PhoneVerificationScreen extends ConsumerStatefulWidget {
   const PhoneVerificationScreen({super.key});
@@ -342,6 +343,8 @@ class _PhoneVerificationScreenState
           }
         }
       }
+    } on AccountExistsException catch (e) {
+      if (mounted) _showAccountExistsDialog(e);
     } catch (e) {
       if (mounted) {
         SnackBarUtil.showSnackBar(context,
@@ -398,7 +401,7 @@ class _PhoneVerificationScreenState
     required String groupName,
     required String role,
   }) {
-    return showDialog<bool>(
+    return showAppShadDialog<bool>(
       context: context,
       barrierDismissible: false,
       builder: (context) => ShadDialog(
@@ -451,7 +454,7 @@ class _PhoneVerificationScreenState
     required String churchName,
     required List<Map<String, dynamic>> matches,
   }) {
-    return showDialog<bool>(
+    return showAppShadDialog<bool>(
       context: context,
       barrierDismissible: false,
       builder: (context) => ShadDialog(
@@ -571,7 +574,7 @@ class _PhoneVerificationScreenState
   }
 
   void _showContactAdminDialog() {
-    showDialog(
+    showAppShadDialog(
       context: context,
       builder: (context) => ShadDialog(
         title: const Text('관리자 문의 필요',
@@ -636,7 +639,7 @@ class _PhoneVerificationScreenState
   }
 
   void _showAccountExistsDialog(AccountExistsException e) {
-    showDialog(
+    showAppShadDialog(
       context: context,
       builder: (context) => ShadDialog(
         title: Row(

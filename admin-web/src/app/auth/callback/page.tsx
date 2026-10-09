@@ -86,7 +86,7 @@ export default function AuthCallbackPage() {
     return (
         <div className="min-h-screen flex flex-col items-center justify-center p-6 bg-slate-50 dark:bg-[#0a0f1d] gap-6 text-center">
             <div className="w-16 h-16 bg-white dark:bg-slate-800 rounded-3xl flex items-center justify-center shadow-xl">
-                <Loader2 className="w-8 h-8 text-indigo-600 dark:text-indigo-400 animate-spin" />
+                <Loader2 className="w-8 h-8 text-groo-600 dark:text-groo-400 animate-spin" />
             </div>
             <div className="space-y-2">
                 <h1 className="text-xl font-black text-slate-900 dark:text-white tracking-tight">인증 처리 중...</h1>

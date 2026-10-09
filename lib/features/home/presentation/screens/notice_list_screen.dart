@@ -222,7 +222,7 @@ class _NoticeAccordionCardState extends State<NoticeAccordionCard> with SingleTi
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
                           decoration: BoxDecoration(
-                            color: const Color(0xFF6366F1), // Indigo-500
+                            color: AppTheme.informationAccent,
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Row(

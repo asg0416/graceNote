@@ -1,6 +1,5 @@
-// @ts-nocheck
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2"
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.89.0"
 
 const corsHeaders = {
     'Access-Control-Allow-Origin': '*',
@@ -12,17 +11,15 @@ interface RequestBody {
     purpose?: 'admin_upgrade';
 }
 
-interface DuplicateCheckResult {
-    p_exists: boolean;
-    p_masked_email?: string;
-    p_full_name?: string;
-}
-
 serve(async (req) => {
     if (req.method === 'OPTIONS') {
         return new Response('ok', { headers: corsHeaders })
     }
 
+    if (Deno.env.get('SUPABASE_URL') === 'https://eftdfxmdiefdduksdpwg.supabase.co') {
+        return new Response(JSON.stringify({ error: 'development_delivery_disabled' }), { status: 503, headers: corsHeaders });
+    }
+    if (req.method !== 'POST') return new Response(null, { status: 405, headers: corsHeaders });
     try {
         const supabase = createClient(
             Deno.env.get('SUPABASE_URL') ?? '',
@@ -30,8 +27,7 @@ serve(async (req) => {
         )
 
         const body: RequestBody = await req.json();
-        const { phone, purpose } = body;
-        const allowExistingPhone = purpose === 'admin_upgrade';
+        const { phone } = body;
 
         if (!phone) {
             throw new Error('전화번호가 필요합니다.');
@@ -39,12 +35,11 @@ serve(async (req) => {
 
         const cleanPhone = (phone as string).replace(/-/g, '').trim();
 
-        if (cleanPhone.length < 10) {
+        if (!/^01[0-9]{8,9}$/.test(cleanPhone)) {
             throw new Error('유효하지 않은 전화번호입니다.');
         }
 
-        // 2. Check for Duplicates in Profiles via RPC (Secure)
-        // [MODIFIED] Pass current user id to exclude from self-duplicate check
+        // Bind every verification code to the authenticated requester.
         const authHeader = req.headers.get('Authorization');
         let userId = null;
         if (authHeader) {
@@ -53,57 +48,15 @@ serve(async (req) => {
             userId = user?.id;
         }
 
-        const { data: duplicateCheck, error: rpcError } = await supabase
-            .rpc('check_phone_exists', {
-                p_phone: cleanPhone,
-                p_user_id: userId
-            });
-
-        if (rpcError) throw rpcError;
-
-        // RPC returns an array
-        const result = Array.isArray(duplicateCheck) ? (duplicateCheck[0] as DuplicateCheckResult) : null;
-
-        if (result && result.p_exists) {
-            // [SELF-CONFLICT CHECK]
-            // If the phone is taken, check if it belongs to the *current requester*.
-            // If yes, it's a self-verification (e.g., verifying phone after Admin Web signup or re-verifying).
-            let isSelf = false;
-
-            if (userId) {
-                // Fetch the owner of this phone number from profiles
-                const { data: ownerProfile } = await supabase
-                    .from('profiles')
-                    .select('id')
-                    .eq('phone', cleanPhone)
-                    .maybeSingle();
-
-                if (ownerProfile && ownerProfile.id === userId) {
-                    isSelf = true;
-                    console.log(`[GraceNote] Self-verification detected for user ${userId}. Allowing SMS.`);
-                }
-            }
-
-            // Only block if it is NOT self
-            if (!isSelf && !allowExistingPhone) {
-                return new Response(
-                    JSON.stringify({
-                        error: 'account_exists',
-                        message: `이미 가입된 전화번호입니다.`,
-                        masked_email: result.p_masked_email,
-                        full_name: result.p_full_name
-                    }),
-                    {
-                        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-                        status: 400
-                    }
-                )
-            }
+        if (!userId) {
+            return new Response(JSON.stringify({ error: 'authentication_required' }), { status: 401, headers: corsHeaders });
         }
 
+        // Do not disclose account existence before proving ownership of this phone.
+
         // 3. Generate Code
-        let code = Math.floor(100000 + Math.random() * 900000).toString();
-        if (cleanPhone === '01000000000') code = '123456';
+        const random = crypto.getRandomValues(new Uint32Array(1))[0];
+        const code = (100000 + (random % 900000)).toString();
 
         // 4. Store Verification Code
         const expiresAt = new Date(Date.now() + 3 * 60 * 1000).toISOString();
@@ -112,6 +65,8 @@ serve(async (req) => {
             .from('phone_verifications')
             .upsert({
                 phone: cleanPhone,
+                user_id: userId,
+                failed_attempts: 0,
                 code: code,
                 expires_at: expiresAt,
                 is_verified: false,
@@ -122,10 +77,7 @@ serve(async (req) => {
 
         // 5. Send Actual SMS (Skip for test number)
         let smsSent = false;
-        if (cleanPhone === '01000000000') {
-            console.log(`[SMS TEST] To: ${cleanPhone}, Code: ${code}`);
-            smsSent = true;
-        } else {
+        {
             try {
                 const apiKey = Deno.env.get('SMS_API_KEY');
                 const apiSecret = Deno.env.get('SMS_API_SECRET');
@@ -167,7 +119,7 @@ serve(async (req) => {
                             message: {
                                 to: cleanPhone,
                                 from: fromNumber,
-                                text: `[GraceNote] 인증번호 [${code}]를 입력해주세요.`,
+                                text: `[그루] 인증번호 [${code}]를 입력해주세요.`,
                                 type: 'SMS'
                             }
                         })
@@ -179,15 +131,11 @@ serve(async (req) => {
                     }
                     smsSent = true;
                 } else {
-                    console.warn('[SMS WARNING] SMS API configuration is missing. Logging instead.');
-                    console.log(`[SMS LOG] To: ${cleanPhone}, Code: ${code}`);
-                    // We don't throw here to allow app to proceed in 'test/setup' mode
-                    // But maybe we should return success: false if it's not a test number?
-                    // User approved implementation plan which says "Implement actual logic".
+                    throw new Error('문자 발송 설정이 준비되지 않았습니다. 관리자에게 문의해 주세요.');
                 }
             } catch (smsError: any) {
-                console.error('[SMS ERROR]', smsError);
-                throw new Error(`인증 문자 발송 도중 오류가 발생했습니다: ${smsError.message}`);
+                console.error('[SMS ERROR] Provider request failed');
+                throw new Error('인증 문자 발송에 실패했습니다. 잠시 후 다시 시도해 주세요.');
             }
         }
 

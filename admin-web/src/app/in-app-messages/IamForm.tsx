@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
+import { iamMediaObjectPath } from '@/lib/iamMedia';
 import RichTextEditor from '@/components/RichTextEditor';
 import DOMPurify from 'dompurify';
 import SurveyBuilder, { type SurveyQuestion } from './SurveyBuilder';
@@ -19,7 +20,7 @@ function cn(...inputs: ClassValue[]) { return twMerge(clsx(inputs)); }
 // ── 상수 ────────────────────────────────────────────────────────────
 
 const TYPE_OPTIONS = [
-    { value: 'announcement', label: '공지',      Icon: Bell,       color: '#8B5CF6' },
+    { value: 'announcement', label: '공지',      Icon: Bell,       color: '#0284c7' },
     { value: 'update',       label: '업데이트',  Icon: RefreshCw,  color: '#0EA5E9' },
     { value: 'survey',       label: '만족도 조사', Icon: Star,      color: '#F59E0B' },
 ] as const;
@@ -85,8 +86,8 @@ function HtmlToggleEditor({ content, onChange, placeholder }: {
                 className={cn(
                     "absolute top-2 right-2 z-20 flex items-center gap-1.5 px-2 py-1 rounded-lg text-[10px] font-black transition-all",
                     htmlMode
-                        ? "bg-violet-600 text-white"
-                        : "bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-violet-600"
+                        ? "bg-groo-600 text-white"
+                        : "bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-groo-600"
                 )}
             >
                 <Code size={11} />
@@ -97,7 +98,7 @@ function HtmlToggleEditor({ content, onChange, placeholder }: {
                     value={content}
                     onChange={e => onChange(e.target.value)}
                     placeholder={placeholder ?? ''}
-                    className="w-full min-h-[140px] px-4 py-3 pt-10 bg-slate-900 text-emerald-400 font-mono text-xs border border-slate-700 rounded-2xl focus:outline-none focus:ring-2 focus:ring-violet-500/30 resize-y"
+                    className="w-full min-h-[140px] px-4 py-3 pt-10 bg-slate-900 text-emerald-400 font-mono text-xs border border-slate-700 rounded-2xl focus:outline-none focus:ring-2 focus:ring-sky-500/30 resize-y"
                 />
             ) : (
                 <div className="pt-1">
@@ -167,7 +168,7 @@ function ImageUploader({ value, onChange, label = '이미지 첨부 (선택)' }:
                     type="button"
                     onClick={() => inputRef.current?.click()}
                     disabled={uploading}
-                    className="w-full h-28 border-2 border-dashed border-slate-200 dark:border-slate-700 rounded-xl flex flex-col items-center justify-center gap-2 text-slate-400 hover:border-violet-400 hover:text-violet-500 transition-all disabled:opacity-50"
+                    className="w-full h-28 border-2 border-dashed border-slate-200 dark:border-slate-700 rounded-xl flex flex-col items-center justify-center gap-2 text-slate-400 hover:border-groo-400 hover:text-groo-500 transition-all disabled:opacity-50"
                 >
                     {uploading
                         ? <Loader2 size={20} className="animate-spin" />
@@ -233,8 +234,8 @@ function SlideEditor({ slides, onChange, active, onActiveChange }: {
                             className={cn(
                                 "px-3 py-1.5 rounded-xl text-xs font-black transition-all",
                                 active === i
-                                    ? "bg-violet-600 text-white"
-                                    : "bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-violet-600"
+                                    ? "bg-groo-600 text-white"
+                                    : "bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-groo-600"
                             )}
                         >
                             슬라이드 {i + 1}
@@ -254,7 +255,7 @@ function SlideEditor({ slides, onChange, active, onActiveChange }: {
                     <button
                         type="button"
                         onClick={add}
-                        className="flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-black bg-slate-50 dark:bg-slate-800 text-slate-400 hover:text-violet-600 hover:bg-violet-50 dark:hover:bg-violet-500/10 transition-all border border-dashed border-slate-200 dark:border-slate-700"
+                        className="flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-black bg-slate-50 dark:bg-slate-800 text-slate-400 hover:text-groo-600 hover:bg-groo-50 dark:hover:bg-groo-500/10 transition-all border border-dashed border-slate-200 dark:border-slate-700"
                     >
                         <Plus size={12} />
                         슬라이드 추가
@@ -276,7 +277,7 @@ function SlideEditor({ slides, onChange, active, onActiveChange }: {
                         onChange={e => update(active, 'title', e.target.value)}
                         placeholder={`슬라이드 ${active + 1} 제목`}
                         maxLength={80}
-                        className="w-full px-3 py-2 bg-white dark:bg-slate-900/40 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-bold text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500/30 focus:border-violet-400 transition-all"
+                        className="w-full px-3 py-2 bg-white dark:bg-slate-900/40 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-bold text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500/30 focus:border-sky-400 transition-all"
                     />
                 </div>
                 <div>
@@ -424,8 +425,8 @@ function AppPreview({ form, previewSlide, onPreviewSlideChange }: {
                                     width: i === previewSlide ? 12 : 4,
                                     height: 4,
                                     backgroundColor: i === previewSlide
-                                        ? '#8B5CF6'
-                                        : 'rgba(139,92,246,0.25)',
+                                        ? 'var(--groo-seed-bg-brand-solid)'
+                                        : 'color-mix(in srgb, var(--groo-seed-bg-brand-solid) 25%, transparent)',
                                 }}
                             />
                         ))}
@@ -444,7 +445,7 @@ function AppPreview({ form, previewSlide, onPreviewSlideChange }: {
                             <div className="flex items-center gap-1.5">
                                 <div className="flex-1 h-1 bg-slate-100 rounded-full overflow-hidden">
                                     <div
-                                        className="h-full bg-violet-500 rounded-full transition-all duration-300"
+                                        className="h-full bg-sky-500 rounded-full transition-all duration-300"
                                         style={{ width: `${((idx + 1) / total) * 100}%` }}
                                     />
                                 </div>
@@ -485,10 +486,10 @@ function AppPreview({ form, previewSlide, onPreviewSlideChange }: {
                                 >
                                     이전
                                 </button>
-                                <button
+                                <button data-groo-variant="neutralSolid"
                                     type="button"
                                     onClick={() => !isLast && setPreviewQIdx(i => Math.min(total - 1, i + 1))}
-                                    className="flex-1 py-1 bg-violet-600 text-white text-[7.5px] font-black text-center rounded-lg transition-opacity"
+                                    className="flex-1 py-1 bg-groo-600 text-white text-[7.5px] font-black text-center rounded-lg transition-opacity"
                                 >
                                     {isLast ? '제출하기' : '다음'}
                                 </button>
@@ -504,7 +505,7 @@ function AppPreview({ form, previewSlide, onPreviewSlideChange }: {
 
                 {/* CTA */}
                 {form.cta_label && (
-                    <div className="mt-2 w-full bg-violet-600 text-white text-[9px] font-black text-center py-2 rounded-lg flex items-center justify-center gap-1">
+                    <div className="mt-2 w-full bg-groo-600 text-white text-[9px] font-black text-center py-2 rounded-lg flex items-center justify-center gap-1">
                         {form.cta_label}
                         <ExternalLink size={8} />
                     </div>
@@ -688,11 +689,8 @@ export default function IamForm({ messageId }: IamFormProps) {
 
                     // 추출 로직: 기존에 등록된 미디어 파일들의 경로를 보관
                     const paths: string[] = [];
-                    const extractPath = (url: string | null | undefined) => {
-                        if (!url) return null;
-                        const match = url.match(/\/iam-images\/(.+)$/);
-                        return match ? match[1] : null;
-                    };
+                    const extractPath = (url: string | null | undefined) =>
+                    iamMediaObjectPath(url, process.env.NEXT_PUBLIC_SUPABASE_URL!);
                     const p1 = extractPath(msg.image_url);
                     if (p1) paths.push(p1);
                     if (Array.isArray(msg.slides)) {
@@ -805,11 +803,8 @@ export default function IamForm({ messageId }: IamFormProps) {
 
                 // 삭제된 기존 파일 처리
                 const newPaths: string[] = [];
-                const extractPath = (url: string | null | undefined) => {
-                    if (!url) return null;
-                    const match = url.match(/\/iam-images\/(.+)$/);
-                    return match ? match[1] : null;
-                };
+                const extractPath = (url: string | null | undefined) =>
+                    iamMediaObjectPath(url, process.env.NEXT_PUBLIC_SUPABASE_URL!);
                 
                 const p1 = extractPath(payload.image_url);
                 if (p1) newPaths.push(p1);
@@ -860,7 +855,7 @@ export default function IamForm({ messageId }: IamFormProps) {
     if (loading) {
         return (
             <div className="h-[80vh] flex flex-col items-center justify-center gap-4">
-                <Loader2 className="w-10 h-10 text-violet-600 animate-spin" />
+                <Loader2 className="w-10 h-10 text-groo-600 animate-spin" />
                 <p className="text-slate-400 font-bold text-xs uppercase tracking-widest">메시지 불러오는 중...</p>
             </div>
         );
@@ -875,9 +870,9 @@ export default function IamForm({ messageId }: IamFormProps) {
                     <ArrowLeft className="w-5 h-5" />
                 </button>
                 <div>
-                    <div className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-violet-50 dark:bg-violet-500/10 border border-violet-100 dark:border-violet-500/20 rounded-full mb-1">
-                        <MonitorSmartphone className="w-3 h-3 text-violet-600 dark:text-violet-400" />
-                        <span className="text-[10px] font-black text-violet-600 dark:text-violet-400 uppercase tracking-widest">
+                    <div className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-groo-50 dark:bg-groo-500/10 border border-groo-100 dark:border-groo-500/20 rounded-full mb-1">
+                        <MonitorSmartphone className="w-3 h-3 text-groo-600 dark:text-groo-400" />
+                        <span className="text-[10px] font-black text-groo-600 dark:text-groo-400 uppercase tracking-widest">
                             {isEdit ? '메시지 수정' : '새 메시지'}
                         </span>
                     </div>
@@ -898,7 +893,7 @@ export default function IamForm({ messageId }: IamFormProps) {
                             <input
                                 type="text" value={form.title} onChange={e => set('title', e.target.value)}
                                 placeholder="메시지 제목을 입력하세요" maxLength={100}
-                                className="w-full px-4 py-3 bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-bold text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500/30 focus:border-violet-400 transition-all"
+                                className="w-full px-4 py-3 bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-bold text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500/30 focus:border-sky-400 transition-all"
                             />
                         </div>
 
@@ -916,11 +911,11 @@ export default function IamForm({ messageId }: IamFormProps) {
                                         className={cn(
                                             "flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-black transition-all border",
                                             form.use_slides
-                                                ? "bg-violet-50 dark:bg-violet-500/10 text-violet-700 dark:text-violet-300 border-violet-300 dark:border-violet-500/30"
-                                                : "bg-slate-50 dark:bg-slate-800 text-slate-500 border-slate-200 dark:border-slate-700 hover:border-violet-300"
+                                                ? "bg-groo-50 dark:bg-groo-500/10 text-groo-700 dark:text-groo-300 border-groo-300 dark:border-groo-500/30"
+                                                : "bg-slate-50 dark:bg-slate-800 text-slate-500 border-slate-200 dark:border-slate-700 hover:border-groo-300"
                                         )}
                                     >
-                                        <div className={cn("w-7 h-4 rounded-full relative transition-colors", form.use_slides ? "bg-violet-600" : "bg-slate-300")}>
+                                        <div className={cn("w-7 h-4 rounded-full relative transition-colors", form.use_slides ? "bg-groo-600" : "bg-slate-300")}>
                                             <div className={cn("absolute top-0.5 w-3 h-3 bg-white rounded-full transition-all shadow", form.use_slides ? "left-3.5" : "left-0.5")} />
                                         </div>
                                         슬라이드 모드
@@ -963,7 +958,7 @@ export default function IamForm({ messageId }: IamFormProps) {
                                         {form.slides.some(s => s.image_url) && (
                                             <label className="flex items-center gap-3 cursor-pointer select-none">
                                                 <div
-                                                    className={`relative w-9 h-5 rounded-full transition-colors flex-shrink-0 ${form.image_only ? 'bg-violet-500' : 'bg-slate-200 dark:bg-slate-700'}`}
+                                                    className={`relative w-9 h-5 rounded-full transition-colors flex-shrink-0 ${form.image_only ? 'bg-groo-500' : 'bg-slate-200 dark:bg-slate-700'}`}
                                                     onClick={() => set('image_only', !form.image_only)}
                                                 >
                                                     <div className={`absolute top-0.5 left-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform ${form.image_only ? 'translate-x-4' : ''}`} />
@@ -982,7 +977,7 @@ export default function IamForm({ messageId }: IamFormProps) {
                                         {form.image_url && (
                                             <label className="flex items-center gap-3 cursor-pointer select-none">
                                                 <div
-                                                    className={`relative w-9 h-5 rounded-full transition-colors flex-shrink-0 ${form.image_only ? 'bg-violet-500' : 'bg-slate-200 dark:bg-slate-700'}`}
+                                                    className={`relative w-9 h-5 rounded-full transition-colors flex-shrink-0 ${form.image_only ? 'bg-groo-500' : 'bg-slate-200 dark:bg-slate-700'}`}
                                                     onClick={() => set('image_only', !form.image_only)}
                                                 >
                                                     <div className={`absolute top-0.5 left-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform ${form.image_only ? 'translate-x-4' : ''}`} />
@@ -1049,7 +1044,7 @@ export default function IamForm({ messageId }: IamFormProps) {
                                             className={cn(
                                                 "flex flex-col items-start px-4 py-3 rounded-xl border text-sm font-black transition-all text-left",
                                                 form.display_type === value
-                                                    ? "border-violet-500 bg-violet-50 dark:bg-violet-500/10 text-violet-700 dark:text-violet-300"
+                                                    ? "border-groo-500 bg-groo-50 dark:bg-groo-500/10 text-groo-700 dark:text-groo-300"
                                                     : "border-slate-200 dark:border-slate-700 text-slate-500 hover:border-slate-300"
                                             )}
                                         >
@@ -1074,7 +1069,7 @@ export default function IamForm({ messageId }: IamFormProps) {
                                             className={cn(
                                                 "py-2.5 rounded-xl border text-xs font-black transition-all",
                                                 form.target_scope === 'global'
-                                                    ? "border-violet-500 bg-violet-50 dark:bg-violet-500/10 text-violet-700 dark:text-violet-300"
+                                                    ? "border-groo-500 bg-groo-50 dark:bg-groo-500/10 text-groo-700 dark:text-groo-300"
                                                     : "border-slate-200 dark:border-slate-700 text-slate-400 hover:border-slate-300"
                                             )}
                                         >
@@ -1087,7 +1082,7 @@ export default function IamForm({ messageId }: IamFormProps) {
                                         className={cn(
                                             "py-2.5 rounded-xl border text-xs font-black transition-all",
                                             form.target_scope === 'church'
-                                                ? "border-violet-500 bg-violet-50 dark:bg-violet-500/10 text-violet-700 dark:text-violet-300"
+                                                ? "border-groo-500 bg-groo-50 dark:bg-groo-500/10 text-groo-700 dark:text-groo-300"
                                                 : "border-slate-200 dark:border-slate-700 text-slate-400 hover:border-slate-300"
                                         )}
                                     >
@@ -1100,7 +1095,7 @@ export default function IamForm({ messageId }: IamFormProps) {
                                         className={cn(
                                             "py-2.5 rounded-xl border text-xs font-black transition-all",
                                             form.target_scope === 'department'
-                                                ? "border-violet-500 bg-violet-50 dark:bg-violet-500/10 text-violet-700 dark:text-violet-300"
+                                                ? "border-groo-500 bg-groo-50 dark:bg-groo-500/10 text-groo-700 dark:text-groo-300"
                                                 : "border-slate-200 dark:border-slate-700 text-slate-400 hover:border-slate-300",
                                             "disabled:opacity-40"
                                         )}
@@ -1113,7 +1108,7 @@ export default function IamForm({ messageId }: IamFormProps) {
                                     <select
                                         value={form.target_church_id}
                                         onChange={e => { set('target_church_id', e.target.value); set('department_id', ''); }}
-                                        className="mt-2 w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-violet-500/30"
+                                        className="mt-2 w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-sky-500/30"
                                     >
                                         <option value="">교회 선택...</option>
                                         {churches.map(c => (
@@ -1125,7 +1120,7 @@ export default function IamForm({ messageId }: IamFormProps) {
                                     <select
                                         value={form.department_id}
                                         onChange={e => set('department_id', e.target.value)}
-                                        className="mt-2 w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-violet-500/30"
+                                        className="mt-2 w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-sky-500/30"
                                     >
                                         <option value="">부서 선택...</option>
                                         {departments.map(d => (
@@ -1144,7 +1139,7 @@ export default function IamForm({ messageId }: IamFormProps) {
                                             className={cn(
                                                 "py-2.5 rounded-xl border text-xs font-black transition-all",
                                                 form.target_role === value
-                                                    ? "border-violet-500 bg-violet-50 dark:bg-violet-500/10 text-violet-700 dark:text-violet-300"
+                                                    ? "border-groo-500 bg-groo-50 dark:bg-groo-500/10 text-groo-700 dark:text-groo-300"
                                                     : "border-slate-200 dark:border-slate-700 text-slate-400 hover:border-slate-300"
                                             )}
                                         >
@@ -1163,13 +1158,13 @@ export default function IamForm({ messageId }: IamFormProps) {
                                     <p className="text-xs font-bold text-slate-400 mb-1.5">버튼 텍스트</p>
                                     <input type="text" value={form.cta_label} onChange={e => set('cta_label', e.target.value)}
                                         placeholder="예: 자세히 보기" maxLength={30}
-                                        className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-bold text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500/30 focus:border-violet-400 transition-all" />
+                                        className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-bold text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500/30 focus:border-sky-400 transition-all" />
                                 </div>
                                 <div>
                                     <p className="text-xs font-bold text-slate-400 mb-1.5">연결 URL <span className="text-[10px] font-normal">(https:// 필수)</span></p>
                                     <input type="text" value={form.cta_url} onChange={e => set('cta_url', e.target.value)}
                                         placeholder="https://example.com"
-                                        className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-bold text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500/30 focus:border-violet-400 transition-all" />
+                                        className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-bold text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500/30 focus:border-sky-400 transition-all" />
                                 </div>
                             </div>
                         </div>
@@ -1181,12 +1176,12 @@ export default function IamForm({ messageId }: IamFormProps) {
                                 <div>
                                     <p className="text-xs font-bold text-slate-400 mb-1.5">시작일시 *</p>
                                     <input type="datetime-local" value={form.starts_at} onChange={e => set('starts_at', e.target.value)}
-                                        className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-violet-500/30 focus:border-violet-400 transition-all" />
+                                        className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-sky-500/30 focus:border-sky-400 transition-all" />
                                 </div>
                                 <div>
                                     <p className="text-xs font-bold text-slate-400 mb-1.5">만료일시 <span className="text-[10px] font-normal">(미입력 시 무기한)</span></p>
                                     <input type="datetime-local" value={form.expires_at} onChange={e => set('expires_at', e.target.value)}
-                                        className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-violet-500/30 focus:border-violet-400 transition-all" />
+                                        className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-sky-500/30 focus:border-sky-400 transition-all" />
                                 </div>
                             </div>
                             <div className="grid grid-cols-2 gap-4">
@@ -1194,7 +1189,7 @@ export default function IamForm({ messageId }: IamFormProps) {
                                     <p className="text-xs font-bold text-slate-400 mb-1.5">우선순위 <span className="text-[10px] font-normal">(높을수록 먼저 표시)</span></p>
                                     <input type="number" value={form.priority} onChange={e => set('priority', parseInt(e.target.value) || 0)}
                                         min={0} max={100}
-                                        className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-violet-500/30 focus:border-violet-400 transition-all" />
+                                        className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-sky-500/30 focus:border-sky-400 transition-all" />
                                 </div>
                                 <div className="flex flex-col justify-end pb-0.5">
                                     <button type="button" onClick={() => set('is_active', !form.is_active)}
@@ -1220,8 +1215,8 @@ export default function IamForm({ messageId }: IamFormProps) {
                         )}
 
                         {/* 저장 버튼 */}
-                        <button type="submit" disabled={saving}
-                            className="w-full flex items-center justify-center gap-2 px-6 py-4 bg-violet-600 text-white rounded-2xl font-black text-sm hover:bg-violet-700 active:scale-95 transition-all shadow-xl shadow-violet-500/20 disabled:opacity-60 disabled:cursor-not-allowed">
+                        <button data-groo-variant="neutralSolid" type="submit" disabled={saving}
+                            className="w-full flex items-center justify-center gap-2 px-6 py-4 bg-groo-600 text-white rounded-2xl font-black text-sm hover:bg-groo-700 active:scale-95 transition-all shadow-xl shadow-groo-500/20 disabled:opacity-60 disabled:cursor-not-allowed">
                             {saving && <Loader2 className="w-5 h-5 animate-spin" />}
                             {saving ? '저장 중...' : (isEdit ? '수정 완료' : '메시지 발행')}
                         </button>

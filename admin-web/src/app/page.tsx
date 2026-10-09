@@ -8,6 +8,7 @@ import type { ComponentType } from 'react';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import { decideAdminAuthRedirect } from '@/lib/adminAuth';
+import { fetchDashboardMemberships } from '@/lib/dashboardMemberships';
 
 function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -77,6 +78,7 @@ type StatsCardStyle = {
 
 export default function DashboardPage() {
   const [loading, setLoading] = useState(true);
+  const [dashboardError, setDashboardError] = useState<string | null>(null);
   const [profile, setProfile] = useState<DashboardProfile | null>(null);
   const [stats, setStats] = useState<DashboardStats>({
     totalMembers: 0,
@@ -92,6 +94,7 @@ export default function DashboardPage() {
 
   async function fetchDashboardData(userProfile: DashboardProfile) {
     try {
+      setDashboardError(null);
       let totalMembers = 0;
       let totalChurches = 0;
       let pendingAdmins = 0;
@@ -111,47 +114,33 @@ export default function DashboardPage() {
       let unassignedMembers = 0;
       if (userProfile.is_master) {
         // Master Global Stats
-        const { data: activeMemberships, error: activeMembershipsError } = await supabase
-          .from('memberships')
-          .select('person_id')
-          .eq('status', 'active');
-        const { count: legacyMemberCount } = await supabase.from('member_directory').select('*', { count: 'exact', head: true });
+        const activeMemberships = await fetchDashboardMemberships(supabase, {});
         const { count: churchCount } = await supabase.from('churches').select('*', { count: 'exact', head: true });
         const { count: pendingCount } = await supabase.from('profiles').select('*', { count: 'exact', head: true }).eq('admin_status', 'pending');
         const { count: groupCount } = await supabase.from('groups').select('*', { count: 'exact', head: true }).eq('is_active', true);
 
-        totalMembers = activeMembershipsError
-          ? legacyMemberCount || 0
-          : new Set((activeMemberships || []).map(membership => membership.person_id).filter(Boolean)).size;
+        totalMembers = new Set((activeMemberships || []).map(membership => membership.person_id).filter(Boolean)).size;
         totalChurches = churchCount || 0;
         pendingAdmins = pendingCount || 0;
         totalGroups = groupCount || 0;
       } else {
         // Church Admin Specific Stats
-        let memberQuery = supabase.from('member_directory').select('*', { count: 'exact', head: true }).eq('church_id', userProfile.church_id);
-        let membershipQuery = supabase.from('memberships').select('person_id, group_id').eq('church_id', userProfile.church_id).eq('status', 'active');
         let pendingQuery = supabase.from('profiles').select('*', { count: 'exact', head: true }).eq('church_id', userProfile.church_id).eq('admin_status', 'pending');
         let groupQuery = supabase.from('groups').select('*', { count: 'exact', head: true }).eq('church_id', userProfile.church_id).eq('is_active', true);
-        let unassignedQuery = supabase.from('member_directory').select('*', { count: 'exact', head: true }).eq('church_id', userProfile.church_id).or('group_name.is.null,group_name.eq.""');
 
         if (userProfile.department_id) {
-          memberQuery = memberQuery.eq('department_id', userProfile.department_id);
-          membershipQuery = membershipQuery.eq('department_id', userProfile.department_id);
           pendingQuery = pendingQuery.eq('department_id', userProfile.department_id);
           groupQuery = groupQuery.eq('department_id', userProfile.department_id);
-          unassignedQuery = unassignedQuery.eq('department_id', userProfile.department_id);
         }
 
-        const { count: memberCount } = await memberQuery;
-        const { data: activeMemberships, error: activeMembershipsError } = await membershipQuery;
+        if (!userProfile.church_id) throw new Error('Church affiliation required');
+        const activeMemberships = await fetchDashboardMemberships(supabase, {
+          churchId: userProfile.church_id, departmentId: userProfile.department_id,
+        });
         const { count: pendingCount } = await pendingQuery;
         const { count: groupCount } = await groupQuery;
-        const { count: unassignedCount } = await unassignedQuery;
 
-        if (activeMembershipsError) {
-          totalMembers = memberCount || 0;
-          unassignedMembers = unassignedCount || 0;
-        } else {
+        {
           const activeMembershipRows = activeMemberships || [];
           totalMembers = new Set(activeMembershipRows.map(membership => membership.person_id).filter(Boolean)).size;
           unassignedMembers = new Set(
@@ -186,8 +175,7 @@ export default function DashboardPage() {
         unassignedMembers,
       });
 
-      // Recent Members: Phase 2 person-centered read. Fallback to legacy
-      // member_directory only if memberships/people read is unavailable.
+      // Canonical reads must not silently revert to the retired directory model.
       let recentMembershipQuery = supabase
         .from('memberships')
         .select('person_id, role, created_at, people(display_name)')
@@ -220,23 +208,13 @@ export default function DashboardPage() {
           });
         setRecentMembers(phase2RecentMembers);
       } else {
-        const memberQuery = supabase
-          .from('member_directory')
-          .select('full_name, created_at, role_in_group')
-          .order('created_at', { ascending: false })
-          .limit(5);
-
-        if (!userProfile.is_master) {
-          memberQuery.eq('church_id', userProfile.church_id);
-          if (userProfile.department_id) memberQuery.eq('department_id', userProfile.department_id);
-        }
-
-        const { data: members } = await memberQuery;
-        setRecentMembers((members || []) as RecentMember[]);
+        throw recentMembershipsError;
       }
 
     } catch (err) {
       console.error('Dashboard Data Fetch Error:', err);
+      setRecentMembers([]);
+      setDashboardError('현황을 불러오지 못했습니다. 새로고침하여 다시 확인해 주세요.');
     }
   }
 
@@ -288,7 +266,7 @@ export default function DashboardPage() {
       <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-6 sm:gap-0">
         <div className="space-y-2">
           <h1 className="text-3xl sm:text-4xl font-black text-slate-900 dark:text-white tracking-tighter">
-            안녕하세요, <span className="text-indigo-600 dark:text-indigo-400">{profile?.full_name}</span>님
+            안녕하세요, <span className="text-groo-600 dark:text-groo-400">{profile?.full_name}</span>님
           </h1>
           <div className="flex items-center gap-2">
             <div className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
@@ -308,16 +286,16 @@ export default function DashboardPage() {
 
       {/* Hero Highlight */}
       <div className="relative group overflow-hidden rounded-2xl sm:rounded-3xl">
-        <div className="absolute -inset-1 bg-gradient-to-r from-indigo-500 to-purple-600 rounded-2xl sm:rounded-3xl blur opacity-10 dark:opacity-20 group-hover:opacity-20 dark:group-hover:opacity-30 transition duration-1000 group-hover:duration-200" />
+        <div className="absolute -inset-1 bg-gradient-to-r from-groo-500 to-groo-600 rounded-2xl sm:rounded-3xl blur opacity-10 dark:opacity-20 group-hover:opacity-20 dark:group-hover:opacity-30 transition duration-1000 group-hover:duration-200" />
         <div className="relative bg-white dark:bg-[#111827]/80 backdrop-blur-xl border border-slate-200 dark:border-slate-800/60 rounded-2xl sm:rounded-3xl p-6 sm:p-10 flex flex-col lg:flex-row lg:items-center justify-between overflow-hidden gap-10">
-          <div className="absolute top-[-50%] right-[-10%] w-64 sm:w-96 h-64 sm:h-96 bg-indigo-600/5 dark:bg-indigo-600/10 rounded-full blur-[60px] sm:blur-[100px]" />
+          <div className="absolute top-[-50%] right-[-10%] w-64 sm:w-96 h-64 sm:h-96 bg-groo-600/5 dark:bg-groo-600/10 rounded-full blur-[60px] sm:blur-[100px]" />
           <div className="relative z-10 space-y-4 sm:space-y-6 max-w-xl">
-            <div className="inline-flex items-center gap-2 px-3 sm:px-4 py-1.5 bg-indigo-50 dark:bg-indigo-500/10 border border-indigo-100 dark:border-indigo-500/20 rounded-full">
-              <TrendingUp className="w-3.5 sm:w-4 h-3.5 sm:h-4 text-indigo-600 dark:text-indigo-400" />
-              <span className="text-[10px] font-black text-indigo-600 dark:text-indigo-400 uppercase tracking-wider">시스템 통찰</span>
+            <div className="inline-flex items-center gap-2 px-3 sm:px-4 py-1.5 bg-groo-50 dark:bg-groo-500/10 border border-groo-100 dark:border-groo-500/20 rounded-full">
+              <TrendingUp className="w-3.5 sm:w-4 h-3.5 sm:h-4 text-groo-600 dark:text-groo-400" />
+              <span className="text-[10px] font-black text-groo-600 dark:text-groo-400 uppercase tracking-wider">시스템 통찰</span>
             </div>
             <h2 className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white leading-tight tracking-tight">
-              관리자님, 현재 <span className="text-indigo-600 dark:text-transparent dark:bg-clip-text dark:bg-gradient-to-r dark:from-indigo-400 dark:to-purple-400 underline decoration-indigo-200 dark:decoration-indigo-500/30">{stats.churchName}</span>의 시스템이 원활하게 운영되고 있습니다.
+              관리자님, 현재 <span className="text-groo-600 dark:text-transparent dark:bg-clip-text dark:bg-gradient-to-r dark:from-groo-400 dark:to-groo-400 underline decoration-groo-200 dark:decoration-groo-500/30">{stats.churchName}</span>의 시스템이 원활하게 운영되고 있습니다.
             </h2>
             <p className="text-slate-500 dark:text-slate-400 font-medium leading-relaxed text-sm sm:text-base">
               성도 명부와 조직 구조가 최신 상태로 유지되고 있습니다.
@@ -335,9 +313,9 @@ export default function DashboardPage() {
               <p className="text-[10px] font-bold text-slate-400 dark:text-slate-500 mb-1 uppercase tracking-widest">실시간 연동</p>
               <h4 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white">Active</h4>
             </div>
-            <div className="p-4 sm:p-6 bg-indigo-50 dark:bg-indigo-500/10 border border-indigo-100 dark:border-indigo-400/10 rounded-2xl sm:rounded-3xl backdrop-blur-md">
-              <p className="text-[10px] font-bold text-indigo-400 dark:text-indigo-400 mb-1 uppercase tracking-widest">응답 속도</p>
-              <h4 className="text-xl sm:text-2xl font-black text-indigo-600 dark:text-white">0.1s</h4>
+            <div className="p-4 sm:p-6 bg-groo-50 dark:bg-groo-500/10 border border-groo-100 dark:border-groo-400/10 rounded-2xl sm:rounded-3xl backdrop-blur-md">
+              <p className="text-[10px] font-bold text-groo-400 dark:text-groo-400 mb-1 uppercase tracking-widest">응답 속도</p>
+              <h4 className="text-xl sm:text-2xl font-black text-groo-600 dark:text-white">0.1s</h4>
             </div>
           </div>
         </div>
@@ -345,9 +323,11 @@ export default function DashboardPage() {
 
       {loading ? (
         <div className="h-64 flex flex-col items-center justify-center gap-4">
-          <Loader2 className="w-10 h-10 text-indigo-600 animate-spin" />
+          <Loader2 className="w-10 h-10 text-groo-600 animate-spin" />
           <p className="text-slate-400 font-black text-xs uppercase tracking-widest">데이터 로딩 중...</p>
         </div>
+      ) : dashboardError ? (
+        <p role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-5 text-amber-900">{dashboardError}</p>
       ) : (
         <>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-8 mb-12 sm:mb-16">
@@ -411,10 +391,10 @@ export default function DashboardPage() {
             )}>
               <div className="flex items-center justify-between">
                 <h3 className="text-lg sm:text-xl font-black text-slate-900 dark:text-white tracking-tighter flex items-center gap-3">
-                  <span className="w-1.5 h-6 sm:h-7 bg-indigo-600 dark:bg-indigo-500 rounded-full" />
+                  <span className="w-1.5 h-6 sm:h-7 bg-groo-600 dark:bg-groo-500 rounded-full" />
                   {profile?.is_master ? "플랫폼 최근 가입자" : "교회 최근 가입자"}
                 </h3>
-                <button onClick={() => router.push('/members')} className="text-[10px] font-black text-indigo-600 dark:text-indigo-400 hover:text-indigo-500 dark:hover:text-indigo-300 transition-colors uppercase tracking-widest">전체보기</button>
+                <button onClick={() => router.push('/members')} className="text-[10px] font-black text-groo-600 dark:text-groo-400 hover:text-groo-500 dark:hover:text-groo-300 transition-colors uppercase tracking-widest">전체보기</button>
               </div>
               <div className={cn(
                 "grid grid-cols-1 gap-6 sm:gap-8",
@@ -426,7 +406,7 @@ export default function DashboardPage() {
                     title={m.full_name}
                     desc={m.role_in_group === 'leader' ? '조장으로 등록됨' : '성도로 등록됨'}
                     time={new Date(m.created_at).toLocaleDateString()}
-                    dotColor={m.role_in_group === 'leader' ? 'bg-amber-500' : 'bg-indigo-500'}
+                    dotColor={m.role_in_group === 'leader' ? 'bg-amber-500' : 'bg-teal-500'}
                   />
                 ))}
                 {recentMembers.length === 0 && (
@@ -437,7 +417,7 @@ export default function DashboardPage() {
 
             {profile?.is_master && (
               <div className="space-y-6 flex flex-col">
-                <div className="bg-gradient-to-br from-indigo-700 to-purple-800 rounded-2xl sm:rounded-3xl p-6 sm:p-10 flex flex-col justify-between h-full relative overflow-hidden group shadow-2xl shadow-indigo-500/20">
+                <div className="bg-gradient-to-br from-groo-700 to-groo-800 rounded-2xl sm:rounded-3xl p-6 sm:p-10 flex flex-col justify-between h-full relative overflow-hidden group shadow-2xl shadow-groo-500/20">
                   <div className="absolute top-0 right-0 p-8">
                     <Bell className={cn("w-10 h-10 text-white/20 transition-all", stats.pendingInquiries > 0 && "animate-bounce text-rose-300/40")} />
                   </div>
@@ -475,11 +455,11 @@ export default function DashboardPage() {
 function StatsCard({ title, value, change, icon: Icon, color, isWarning, onClick }: StatsCardProps) {
   const colorMap: Record<StatColor, StatsCardStyle> = {
     indigo: {
-      bg: "bg-indigo-50/50 dark:bg-indigo-500/5",
-      iconBg: "from-indigo-600 to-indigo-700 text-white shadow-indigo-200 dark:shadow-indigo-900/20",
-      text: "text-indigo-600 dark:text-indigo-400",
-      border: "border-indigo-100 dark:border-indigo-500/20",
-      badge: "bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border-indigo-100 dark:border-indigo-500/20"
+      bg: "bg-groo-50/50 dark:bg-groo-500/5",
+      iconBg: "from-groo-600 to-groo-700 text-white shadow-groo-200 dark:shadow-groo-900/20",
+      text: "text-groo-600 dark:text-groo-400",
+      border: "border-groo-100 dark:border-groo-500/20",
+      badge: "bg-groo-50 dark:bg-groo-500/10 text-groo-600 dark:text-groo-400 border-groo-100 dark:border-groo-500/20"
     },
     emerald: {
       bg: "bg-emerald-50/50 dark:bg-emerald-500/5",
@@ -521,7 +501,7 @@ function StatsCard({ title, value, change, icon: Icon, color, isWarning, onClick
         "relative overflow-hidden p-8 rounded-3xl border transition-all duration-500 group text-left w-full",
         style.bg,
         style.border,
-        onClick ? "hover:scale-[1.02] active:scale-[0.98] hover:shadow-2xl hover:shadow-slate-200/50 dark:hover:shadow-indigo-500/5 cursor-pointer" : "cursor-default"
+        onClick ? "hover:scale-[1.02] active:scale-[0.98] hover:shadow-2xl hover:shadow-slate-200/50 dark:hover:shadow-groo-500/5 cursor-pointer" : "cursor-default"
       )}
     >
       {/* Decorative Gradient Background */}
@@ -546,7 +526,7 @@ function StatsCard({ title, value, change, icon: Icon, color, isWarning, onClick
         <p className="text-[10px] font-black text-slate-400 dark:text-slate-500 tracking-[0.25em] uppercase truncate pl-1">{title}</p>
         <div className="flex items-end gap-2">
           <h4 className="text-4xl font-black text-slate-900 dark:text-white tracking-tighter tabular-nums">{value}</h4>
-          <ArrowUpRight className="w-5 h-5 text-slate-300 dark:text-slate-700 group-hover:text-indigo-500 group-hover:translate-x-1 group-hover:-translate-y-1 transition-all duration-300" />
+          <ArrowUpRight className="w-5 h-5 text-slate-300 dark:text-slate-700 group-hover:text-groo-500 group-hover:translate-x-1 group-hover:-translate-y-1 transition-all duration-300" />
         </div>
       </div>
     </button>
@@ -559,7 +539,7 @@ function ActivityItem({ title, desc, time, dotColor }: ActivityItemProps) {
       <div className={cn("w-2 h-2 rounded-full mt-2 outline outline-4 sm:outline-8 outline-slate-100 dark:outline-white/5", dotColor)} />
       <div className="flex-1 space-y-1">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 sm:gap-0">
-          <h5 className="font-black text-slate-900 dark:text-white text-sm group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors tracking-tight">{title}</h5>
+          <h5 className="font-black text-slate-900 dark:text-white text-sm group-hover:text-groo-600 dark:group-hover:text-groo-400 transition-colors tracking-tight">{title}</h5>
           <span className="text-[9px] sm:text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest">{time}</span>
         </div>
         <p className="text-xs text-slate-500 dark:text-slate-400 font-medium leading-relaxed group-hover:text-slate-700 dark:group-hover:text-slate-300 transition-colors">{desc}</p>

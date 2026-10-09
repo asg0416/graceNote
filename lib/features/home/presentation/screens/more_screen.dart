@@ -4,16 +4,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:grace_note/core/providers/data_providers.dart';
 import 'package:grace_note/core/models/models.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:grace_note/core/theme/app_theme.dart';
 import 'package:grace_note/core/constants/app_constants.dart';
 import 'package:grace_note/features/auth/presentation/screens/login_screen.dart';
 import 'package:grace_note/core/providers/user_role_provider.dart';
-import 'package:grace_note/core/widgets/shadcn_spinner.dart';
 import 'package:grace_note/core/widgets/app_skeleton.dart';
+import 'package:grace_note/core/widgets/completed_bottom_sheet.dart';
+import 'package:grace_note/core/widgets/app_dialog.dart';
+import 'package:grace_note/core/widgets/groo_avatar.dart';
 import 'package:lucide_icons/lucide_icons.dart' as lucide;
 import 'package:grace_note/core/utils/snack_bar_util.dart';
-import 'package:grace_note/core/services/push_notification_service.dart';
 import 'package:grace_note/core/services/web_update_runtime.dart';
 
 class MoreScreen extends ConsumerStatefulWidget {
@@ -24,10 +24,16 @@ class MoreScreen extends ConsumerStatefulWidget {
 }
 
 class _MoreScreenState extends ConsumerState<MoreScreen> {
+  bool _spaceSheetOpen = false;
   void _reloadApp() {
     if (kIsWeb) {
       reloadBrowserWindow();
+      return;
     }
+    ref.invalidate(userGroupsProvider);
+    ref.invalidate(userProfileProvider);
+    ref.invalidate(unreadInquiryCountProvider);
+    SnackBarUtil.showSnackBar(context, message: '계정과 소속 정보를 다시 불러옵니다.');
   }
 
   @override
@@ -167,7 +173,8 @@ class _MoreScreenState extends ConsumerState<MoreScreen> {
                 _MenuItem(
                     icon: lucide.LucideIcons.megaphone,
                     label: '공지사항',
-                    showBadge: ref.watch(hasNewNoticesProvider).value ?? false,
+                    showBadge:
+                        ref.watch(hasNewNoticesProvider).valueOrNull ?? false,
                     onTap: () {
                       context.push('/more/notices');
                     }),
@@ -175,7 +182,9 @@ class _MoreScreenState extends ConsumerState<MoreScreen> {
                     icon: lucide.LucideIcons.messageSquare,
                     label: '1:1 문의하기',
                     showBadge:
-                        (ref.watch(unreadInquiryCountProvider).value ?? 0) > 0,
+                        (ref.watch(unreadInquiryCountProvider).valueOrNull ??
+                                0) >
+                            0,
                     onTap: () {
                       context.push('/more/inquiry');
                     }),
@@ -184,6 +193,32 @@ class _MoreScreenState extends ConsumerState<MoreScreen> {
                     label: '서비스 가이드 및 FAQ',
                     onTap: () {
                       context.push('/more/guide');
+                    }),
+                _MenuItem(
+                    icon: lucide.LucideIcons.settings,
+                    label: '이용 동의 설정',
+                    onTap: () => context.push('/consent-settings')),
+                _MenuItem(
+                    icon: lucide.LucideIcons.fileText,
+                    label: '이용약관',
+                    onTap: () => context.push('/legal/terms')),
+                _MenuItem(
+                    icon: lucide.LucideIcons.fileText,
+                    label: '개인정보처리방침',
+                    onTap: () => context.push('/legal/privacy')),
+                _MenuItem(
+                    icon: lucide.LucideIcons.fileText,
+                    label: '계정 삭제 안내',
+                    onTap: () => context.push('/legal/deletion')),
+                _MenuItem(
+                    icon: lucide.LucideIcons.user,
+                    label: '계정 삭제 요청',
+                    onTap: () => context.push('/account-deletion')),
+                _MenuItem(
+                    icon: lucide.LucideIcons.bookOpen,
+                    label: '오픈소스 라이선스',
+                    onTap: () {
+                      context.push('/more/licenses');
                     }),
               ],
             ),
@@ -258,9 +293,9 @@ class _MoreScreenState extends ConsumerState<MoreScreen> {
                       trailing: Icon(lucide.LucideIcons.chevronRight,
                           color: AppTheme.textSub, size: 16),
                       onTap: () async {
-                        final confirm = await showDialog<bool>(
+                        final confirm = await showAppDialog<bool>(
                           context: context,
-                          builder: (context) => AlertDialog(
+                          builder: (context) => AppAlertDialog(
                             backgroundColor: Colors.white,
                             surfaceTintColor: Colors.white,
                             shape: RoundedRectangleBorder(
@@ -292,8 +327,7 @@ class _MoreScreenState extends ConsumerState<MoreScreen> {
                         );
 
                         if (confirm == true) {
-                          await PushNotificationService().removeToken();
-                          await Supabase.instance.client.auth.signOut();
+                          await ref.read(repositoryProvider).signOut();
                           ref.invalidate(userProfileProvider);
                           ref.invalidate(userProfileFutureProvider);
                           ref.invalidate(userGroupsProvider);
@@ -347,8 +381,9 @@ class _MoreScreenState extends ConsumerState<MoreScreen> {
   Widget _buildProfileCard(BuildContext context, WidgetRef ref) {
     final profileAsync = ref.watch(userProfileProvider);
     final groupsAsync = ref.watch(userGroupsProvider);
-    final unreadInquiryCount = ref.watch(unreadInquiryCountProvider).value ?? 0;
-    final hasNewNotices = ref.watch(hasNewNoticesProvider).value ?? false;
+    final unreadInquiryCount =
+        ref.watch(unreadInquiryCountProvider).valueOrNull ?? 0;
+    final hasNewNotices = ref.watch(hasNewNoticesProvider).valueOrNull ?? false;
     return Container(
       width: double.infinity,
       margin: const EdgeInsets.symmetric(horizontal: 24, vertical: 10),
@@ -389,32 +424,26 @@ class _MoreScreenState extends ConsumerState<MoreScreen> {
                   child: profileAsync.when(
                     skipLoadingOnReload: true,
                     skipError: true,
-                    data: (profile) {
-                      if (profile?.avatarUrl != null &&
-                          profile!.avatarUrl!.isNotEmpty) {
-                        return Image.network(profile.avatarUrl!,
-                            fit: BoxFit.cover);
-                      }
-                      return Container(
-                        color: AppTheme.accentViolet,
-                        child: Icon(lucide.LucideIcons.user,
-                            size: 40, color: AppTheme.primaryViolet),
-                      );
-                    },
-                    loading: () => Container(
-                        color: AppTheme.accentViolet,
-                        child: Center(child: ShadcnSpinner())),
-                    error: (_, __) => Container(
-                        color: AppTheme.accentViolet,
-                        child: Icon(lucide.LucideIcons.user,
-                            size: 40, color: AppTheme.primaryViolet)),
+                    data: (profile) => GrooAvatar(
+                      imageUrl: profile?.avatarUrl,
+                      radius: 44,
+                      backgroundColor: AppTheme.accentViolet,
+                    ),
+                    loading: () => const GrooAvatar(
+                      radius: 44,
+                      backgroundColor: AppTheme.accentViolet,
+                    ),
+                    error: (_, __) => const GrooAvatar(
+                      radius: 44,
+                      backgroundColor: AppTheme.accentViolet,
+                    ),
                   ),
                 ),
               ),
               Container(
                 padding: const EdgeInsets.all(5),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF10B981),
+                  color: AppTheme.success,
                   shape: BoxShape.circle,
                   border: Border.all(color: Colors.white, width: 2),
                 ),
@@ -444,78 +473,59 @@ class _MoreScreenState extends ConsumerState<MoreScreen> {
             skipLoadingOnReload: true,
             skipError: true,
             data: (groups) {
-              final profile = profileAsync.value;
-              final isGlobalAdmin = profile != null &&
-                  (profile.role == 'admin' || profile.isMaster);
-
               // [FIX] UI 렌더링 전 데이터 준비
               UserMembership? activeMembership =
                   ref.watch(activeMembershipProvider);
               final availableMemberships =
                   ref.watch(availableMembershipsProvider);
+              final workMemberships = availableMemberships
+                  .where((membership) =>
+                      membership.roleInGroup == 'leader' ||
+                      membership.roleInGroup == 'admin')
+                  .toList();
 
-              return InkWell(
-                onTap: availableMemberships.length > 1
-                    ? () => _showRoleSelectionSheet(context, ref)
-                    : null,
-                borderRadius: BorderRadius.circular(20),
-                child: Padding(
-                  padding:
-                      const EdgeInsets.symmetric(vertical: 4, horizontal: 8),
-                  child: Column(
-                    children: [
-                      if (groups.isEmpty && !isGlobalAdmin)
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 16, vertical: 6),
-                          decoration: BoxDecoration(
-                            color: AppTheme.divider.withOpacity(0.3),
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: const Text('소속 정보 없음',
-                              style: TextStyle(
-                                  color: AppTheme.textSub,
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600)),
-                        )
-                      else if (activeMembership != null)
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 20, vertical: 12),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFF8FAFC),
-                            borderRadius: BorderRadius.circular(24),
-                            border: Border.all(
-                              color: AppTheme.border,
-                              width: 1,
-                            ),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                activeMembership.groupId == 'global_admin'
-                                    ? '전체 관리자'
-                                    : '${activeMembership.groupName} | ${activeMembership.roleLabel}',
+              final label = activeMembership == null
+                  ? '나의 공간'
+                  : activeMembership.groupId == 'global_admin'
+                      ? '관리자 공간'
+                      : '${activeMembership.groupName} · ${activeMembership.roleLabel}';
+              return Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                child: Material(
+                  color: Colors.white,
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                      side: const BorderSide(color: AppTheme.border)),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(16),
+                    onTap: workMemberships.isEmpty
+                        ? null
+                        : () => _showRoleSelectionSheet(context, ref),
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Row(children: [
+                        Icon(
+                            activeMembership == null
+                                ? Icons.person_outline
+                                : Icons.groups_outlined,
+                            color: AppTheme.textMain),
+                        const SizedBox(width: 12),
+                        Expanded(
+                            child: Text(label,
                                 style: const TextStyle(
-                                  color: AppTheme.textMain,
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w700,
-                                  fontFamily: 'Pretendard',
-                                ),
-                              ),
-                              if (availableMemberships.length > 1) ...[
-                                const SizedBox(width: 8),
-                                Icon(
-                                  lucide.LucideIcons.chevronDown,
-                                  color: AppTheme.textSub,
-                                  size: 16,
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                    ],
+                                    color: AppTheme.textMain,
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w700))),
+                        if (workMemberships.isNotEmpty) ...[
+                          const Text('전환',
+                              style: TextStyle(
+                                  color: AppTheme.textMain, fontSize: 13)),
+                          const SizedBox(width: 4),
+                          const Icon(Icons.unfold_more_rounded,
+                              color: AppTheme.textMain, size: 20),
+                        ],
+                      ]),
+                    ),
                   ),
                 ),
               );
@@ -597,6 +607,9 @@ class _MoreScreenState extends ConsumerState<MoreScreen> {
                 final index = entry.key;
                 final item = entry.value;
                 final isLast = index == items.length - 1;
+                final accent = title.contains('고객') || title.contains('서비스')
+                    ? AppTheme.chartAccent
+                    : AppTheme.brandInk;
 
                 return Column(
                   children: [
@@ -604,11 +617,10 @@ class _MoreScreenState extends ConsumerState<MoreScreen> {
                       leading: Container(
                         padding: const EdgeInsets.all(9),
                         decoration: BoxDecoration(
-                          color: AppTheme.primaryViolet.withOpacity(0.07),
+                          color: accent.withOpacity(0.09),
                           borderRadius: BorderRadius.circular(12),
                         ),
-                        child: Icon(item.icon,
-                            size: 20, color: AppTheme.primaryViolet),
+                        child: Icon(item.icon, size: 20, color: accent),
                       ),
                       title: Text(item.label,
                           style: const TextStyle(
@@ -676,9 +688,41 @@ class _MenuItem {
 }
 
 extension MoreScreenRoleExtension on _MoreScreenState {
-  void _showRoleSelectionSheet(BuildContext context, WidgetRef ref) {
-    final memberships = ref.watch(availableMembershipsProvider);
-    final activeMembership = ref.watch(activeMembershipProvider);
+  void _resetRecordContext(WidgetRef ref) {
+    ref.invalidate(selectedWeekDateProvider);
+    ref.invalidate(attendanceSelectedWeekProvider);
+    ref.read(shouldAutoOpenAttendanceCheckProvider.notifier).state = false;
+    ref.read(attendanceActionProvider.notifier).state = null;
+  }
+
+  Future<void> _selectSpace({
+    required BuildContext routeContext,
+    required WidgetRef ref,
+    UserMembership? membership,
+  }) async {
+    final notifier = ref.read(activeMembershipProvider.notifier);
+    if (membership == null) {
+      await notifier.setPersonalSpace();
+    } else {
+      await notifier.setMembership(membership);
+    }
+    _resetRecordContext(ref);
+
+    if (!mounted) return;
+    if (routeContext.mounted) routeContext.go('/record');
+  }
+
+  Future<void> _showRoleSelectionSheet(
+      BuildContext context, WidgetRef ref) async {
+    if (_spaceSheetOpen) return;
+    _spaceSheetOpen = true;
+    final memberships = ref
+        .read(availableMembershipsProvider)
+        .where((membership) =>
+            membership.roleInGroup == 'leader' ||
+            membership.roleInGroup == 'admin')
+        .toList();
+    final activeMembership = ref.read(activeMembershipProvider);
     final today = DateTime.now();
     final currentMemberships = memberships
         .where((membership) =>
@@ -691,61 +735,61 @@ extension MoreScreenRoleExtension on _MoreScreenState {
             !membership.isActiveOnWeek(today))
         .toList();
 
-    Widget buildMembershipTile(UserMembership membership) {
-      final isSelected = activeMembership == membership;
-      final String label = membership.groupId == 'global_admin'
-          ? '전체 관리자'
-          : '${membership.groupName} ${membership.roleLabel}';
-
+    Widget buildSpaceTile({
+      required String label,
+      required bool isSelected,
+      required IconData icon,
+      required String description,
+      required VoidCallback onTap,
+    }) {
       return Padding(
         padding: const EdgeInsets.only(bottom: 12),
         child: InkWell(
-          onTap: () {
-            ref
-                .read(activeMembershipProvider.notifier)
-                .setMembership(membership);
-            ref.invalidate(selectedWeekDateProvider);
-            ref.invalidate(attendanceSelectedWeekProvider);
-            ref.read(shouldAutoOpenAttendanceCheckProvider.notifier).state =
-                false;
-            ref.read(attendanceActionProvider.notifier).state = null;
-            Navigator.pop(context);
-            context.go('/record');
-          },
+          onTap: onTap,
           borderRadius: BorderRadius.circular(20),
           child: Container(
             padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 20),
             decoration: BoxDecoration(
-              color: isSelected
-                  ? AppTheme.primaryViolet.withOpacity(0.05)
-                  : AppTheme.background,
+              color: AppTheme.background,
               borderRadius: BorderRadius.circular(20),
               border: Border.all(
-                color: isSelected
-                    ? AppTheme.primaryViolet.withOpacity(0.3)
-                    : Colors.transparent,
+                color: isSelected ? AppTheme.chartAccent : AppTheme.border,
                 width: 1.5,
               ),
             ),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
+                Padding(
+                    padding: const EdgeInsets.only(right: 14),
+                    child: Icon(icon,
+                        color: isSelected
+                            ? AppTheme.chartAccent
+                            : AppTheme.chartAccent)),
                 Expanded(
-                  child: Text(
-                    label,
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight:
-                          isSelected ? FontWeight.w900 : FontWeight.w700,
-                      color: isSelected
-                          ? AppTheme.primaryViolet
-                          : AppTheme.textMain,
-                    ),
-                  ),
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          label,
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight:
+                                isSelected ? FontWeight.w900 : FontWeight.w700,
+                            color: isSelected
+                                ? AppTheme.chartAccent
+                                : AppTheme.textMain,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(description,
+                            style: const TextStyle(
+                                fontSize: 12, color: AppTheme.textSub)),
+                      ]),
                 ),
                 if (isSelected)
                   const Icon(Icons.check_circle_rounded,
-                      color: AppTheme.primaryViolet, size: 24),
+                      color: AppTheme.chartAccent, size: 24),
               ],
             ),
           ),
@@ -753,178 +797,133 @@ extension MoreScreenRoleExtension on _MoreScreenState {
       );
     }
 
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.transparent,
-      builder: (context) => Container(
-        padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 24),
-        decoration: const BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Center(
-              child: Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: AppTheme.divider,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-            ),
-            const SizedBox(height: 24),
-            const Text(
-              '소속 선택',
-              style: TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w900,
-                  color: AppTheme.textMain),
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              '활동하실 소속과 역할을 선택해 주세요.',
-              style: TextStyle(fontSize: 14, color: AppTheme.textSub),
-            ),
-            const SizedBox(height: 24),
-            Flexible(
-              child: ListView(
-                shrinkWrap: true,
-                children: [
-                  ...currentMemberships.map(buildMembershipTile),
-                  if (pastMemberships.isNotEmpty)
-                    Theme(
-                      data: Theme.of(context)
-                          .copyWith(dividerColor: Colors.transparent),
-                      child: ExpansionTile(
-                        tilePadding: EdgeInsets.zero,
-                        childrenPadding: EdgeInsets.zero,
-                        title: const Text(
-                          '과거 소속 보기',
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w800,
-                            color: AppTheme.textSub,
-                          ),
-                        ),
-                        subtitle: const Text(
-                          '이전 주차 기록을 확인하거나 보정할 때만 선택하세요.',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: AppTheme.textSub,
-                          ),
-                        ),
-                        children:
-                            pastMemberships.map(buildMembershipTile).toList(),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 16),
-          ],
-        ),
-      ),
-    );
-  }
+    Widget buildPersonalTile(BuildContext sheetContext) {
+      return buildSpaceTile(
+        label: '나의 공간',
+        icon: Icons.person_outline,
+        description: '내 기도 히스토리와 개인 기도·예배 기록',
+        isSelected: activeMembership == null,
+        onTap: () => Navigator.of(sheetContext).pop(const _SpaceChoice()),
+      );
+    }
 
-  Widget _buildRoleSelector(BuildContext context, WidgetRef ref) {
-    return const SizedBox.shrink();
-  }
+    Widget buildMembershipTile(
+        BuildContext sheetContext, UserMembership membership) {
+      final isSelected = activeMembership == membership;
+      final String label = membership.groupId == 'global_admin'
+          ? '관리자 공간'
+          : '${membership.groupName} · 조장';
 
-  void _showServiceGuide(BuildContext context) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (context) => DraggableScrollableSheet(
-        initialChildSize: 0.9,
-        minChildSize: 0.5,
-        maxChildSize: 0.95,
-        builder: (_, controller) => Container(
+      return buildSpaceTile(
+        label: label,
+        icon: Icons.groups_outlined,
+        description: membership.groupId == 'global_admin'
+            ? '교회·부서와 구성원 관리'
+            : '조원 출석과 기도제목 관리',
+        isSelected: isSelected,
+        onTap: () => Navigator.of(sheetContext).pop(_SpaceChoice(membership)),
+      );
+    }
+
+    try {
+      final choice = await showCompletedBottomSheet<_SpaceChoice>(
+        context: context,
+        backgroundColor: Colors.transparent,
+        isScrollControlled: true,
+        builder: (sheetContext) => Container(
+          padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 24),
           decoration: const BoxDecoration(
             color: Colors.white,
             borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
           ),
           child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const SizedBox(height: 12),
-              Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: AppTheme.divider,
-                  borderRadius: BorderRadius.circular(2),
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: AppTheme.divider,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
                 ),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 24),
               const Text(
-                '서비스 가이드',
+                '공간 선택',
                 style: TextStyle(
-                    fontSize: 18,
+                    fontSize: 20,
                     fontWeight: FontWeight.w900,
                     color: AppTheme.textMain),
               ),
-              const SizedBox(height: 16),
-              Expanded(
+              const SizedBox(height: 8),
+              const Text(
+                '개인 기록과 맡은 조의 업무를 나누어 이용해요.',
+                style: TextStyle(fontSize: 14, color: AppTheme.textSub),
+              ),
+              const SizedBox(height: 24),
+              Flexible(
                 child: ListView(
-                  controller: controller,
-                  padding: const EdgeInsets.all(24),
+                  shrinkWrap: true,
                   children: [
-                    _buildGuideSection(
-                        '시스템 운영 정책',
-                        '그레이스노트는 교회의 승인을 받은 분들만 이용할 수 있는 폐쇄형 서비스입니다.\n\n'
-                            '• 관리자가 사전에 등록한 성도 정보(이름, 전화번호)가 일치해야 가입 및 이용이 가능합니다.\n'
-                            '• 소속된 조(그룹)가 있어야 앱의 주요 기능을 사용할 수 있습니다.'),
-                    _buildGuideSection(
-                        '메인 화면 (나의 기도)',
-                        '나의 기도 제목을 작성하고 AI의 도움을 받아 정제할 수 있습니다.\n\n'
-                            '• AI 정제: 작성한 기도 제목을 더 깊이 있고 은혜로운 문장으로 다듬어줍니다.\n'
-                            '• 공유 설정: 작성한 기도는 소속된 조원들에게만 공유됩니다.'),
-                    _buildGuideSection(
-                        '기도소식',
-                        '우리 조원들과 교회 전체의 기도 제목을 확인하고 함께 기도할 수 있습니다.\n\n'
-                            '• 아멘: 함께 기도하고 있다는 마음을 표현할 수 있습니다.\n'
-                            '• 저장하기: 나중에 다시 보고 싶은 기도 제목을 즐겨찾기에 추가할 수 있습니다.'),
-                    _buildGuideSection(
-                        '자주 묻는 질문 (FAQ)',
-                        'Q. 회원가입이 안 돼요.\n'
-                            'A. 관리자가 성도님을 사전에 등록하지 않았거나, 입력하신 전화번호가 등록된 정보와 다를 수 있습니다. 관리자에게 문의해 주세요.\n\n'
-                            'Q. 조편성 정보가 달라요.\n'
-                            'A. 관리자(또는 조장)가 조편성을 변경한 후 "변경사항 확정"을 눌러야 앱에 반영됩니다.'),
-                    const SizedBox(height: 40),
+                    buildPersonalTile(sheetContext),
+                    ...currentMemberships.map((membership) =>
+                        buildMembershipTile(sheetContext, membership)),
+                    if (pastMemberships.isNotEmpty)
+                      Theme(
+                        data: Theme.of(sheetContext)
+                            .copyWith(dividerColor: Colors.transparent),
+                        child: ExpansionTile(
+                          tilePadding: EdgeInsets.zero,
+                          childrenPadding: EdgeInsets.zero,
+                          initiallyExpanded: pastMemberships.any(
+                              (membership) => membership == activeMembership),
+                          title: const Text(
+                            '과거 업무공간 보기',
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                              color: AppTheme.textSub,
+                            ),
+                          ),
+                          subtitle: const Text(
+                            '이전 주차 기록을 확인하거나 보정할 때만 선택하세요.',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: AppTheme.textSub,
+                            ),
+                          ),
+                          children: pastMemberships
+                              .map((membership) =>
+                                  buildMembershipTile(sheetContext, membership))
+                              .toList(),
+                        ),
+                      ),
                   ],
                 ),
               ),
+              const SizedBox(height: 16),
             ],
           ),
         ),
-      ),
-    );
+      );
+      if (choice != null && mounted && context.mounted) {
+        await _selectSpace(
+            routeContext: context, ref: ref, membership: choice.membership);
+      }
+    } finally {
+      _spaceSheetOpen = false;
+    }
   }
 
-  Widget _buildGuideSection(String title, String content) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          title,
-          style: const TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w800,
-              color: AppTheme.primaryViolet),
-        ),
-        const SizedBox(height: 12),
-        Text(
-          content,
-          style: const TextStyle(
-              fontSize: 14, color: AppTheme.textMain, height: 1.6),
-        ),
-        const SizedBox(height: 32),
-      ],
-    );
+  Widget _buildRoleSelector(BuildContext context, WidgetRef ref) {
+    return const SizedBox.shrink();
   }
+}
+
+class _SpaceChoice {
+  const _SpaceChoice([this.membership]);
+  final UserMembership? membership;
 }

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:go_router/go_router.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -33,6 +34,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
   final _otpFocusNode = FocusNode();
   bool _isLoading = false;
   bool _isOtpSent = false;
+  bool _ageConfirmed = false, _termsAccepted = false, _privacyAccepted = false;
   String? _devOtpCode;
   Timer? _resendTimer;
   int _resendSeconds = 0;
@@ -123,6 +125,10 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
   }
 
   Future<void> _handleSignUp() async {
+    if (!_ageConfirmed || !_termsAccepted || !_privacyAccepted) {
+      SnackBarUtil.showSnackBar(context, message: '만 14세 이상 확인과 필수 동의를 완료해 주세요.', isError: true);
+      return;
+    }
     final name = _nameController.text.trim();
     final email = _emailController.text.trim();
     final password = _passwordController.text.trim();
@@ -664,9 +670,23 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                   ),
                 ),
                 const SizedBox(height: 48),
+                CheckboxListTile(contentPadding: EdgeInsets.zero, controlAffinity: ListTileControlAffinity.leading,
+                  title: const Text('[필수] 만 14세 이상입니다.'), value: _ageConfirmed,
+                  onChanged: _isLoading ? null : (v) => setState(() => _ageConfirmed = v ?? false)),
+                CheckboxListTile(contentPadding: EdgeInsets.zero, controlAffinity: ListTileControlAffinity.leading,
+                  title: const Text('[필수] 이용약관에 동의합니다.'), value: _termsAccepted,
+                  onChanged: _isLoading ? null : (v) => setState(() => _termsAccepted = v ?? false)),
+                CheckboxListTile(contentPadding: EdgeInsets.zero, controlAffinity: ListTileControlAffinity.leading,
+                  title: const Text('[필수] 개인정보 수집·이용에 동의합니다.'), value: _privacyAccepted,
+                  onChanged: _isLoading ? null : (v) => setState(() => _privacyAccepted = v ?? false)),
+                Wrap(children: [
+                  TextButton(onPressed: () => context.push('/legal/terms'), child: const Text('이용약관 읽기')),
+                  TextButton(onPressed: () => context.push('/legal/privacy'), child: const Text('개인정보처리방침 읽기')),
+                ]),
+                const SizedBox(height: 16),
                 ShadButton(
                   onPressed:
-                      _isLoading || !_isPasswordValid ? null : _handleSignUp,
+                      _isLoading || !_isPasswordValid || !_ageConfirmed || !_termsAccepted || !_privacyAccepted ? null : _handleSignUp,
                   size: ShadButtonSize.lg,
                   child: _isLoading
                       ? ShadcnSpinner(color: Colors.white, size: 20)

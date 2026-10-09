@@ -4,6 +4,7 @@ import 'package:grace_note/core/theme/app_theme.dart';
 import 'package:grace_note/core/providers/data_providers.dart';
 import 'package:grace_note/core/providers/user_role_provider.dart';
 import 'package:grace_note/core/utils/snack_bar_util.dart';
+import 'package:grace_note/core/widgets/app_dialog.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
 class AttendanceCheckNoMeetingResult {
@@ -57,9 +58,9 @@ class _AttendanceCheckScreenState extends ConsumerState<AttendanceCheckScreen> {
       return;
     }
 
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => AppAlertDialog(
         title: const Text('새가족 모임이 없어요'),
         content: const Text('이번 주 새가족 조모임 없음으로 제출할까요?'),
         actions: [
@@ -104,9 +105,9 @@ class _AttendanceCheckScreenState extends ConsumerState<AttendanceCheckScreen> {
       return;
     }
 
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => AppAlertDialog(
         title: const Text('모임 없음 처리 취소'),
         content: const Text('이번 주 새가족 모임 없음 처리를 취소할까요?'),
         actions: [
@@ -141,8 +142,9 @@ class _AttendanceCheckScreenState extends ConsumerState<AttendanceCheckScreen> {
   Widget _buildNewMemberNoMeetingAction() {
     final isSubmitted = _isNewMemberNoMeetingSubmitted;
     final Color surface =
-        isSubmitted ? AppTheme.accentViolet : AppTheme.secondaryBackground;
-    final Color accent = AppTheme.primaryViolet;
+        isSubmitted ? AppTheme.completionSurface : AppTheme.secondaryBackground;
+    final Color accent =
+        isSubmitted ? AppTheme.chartAccent : AppTheme.actionPrimary;
 
     return Material(
       color: Colors.transparent,
@@ -348,7 +350,7 @@ class _AttendanceCheckScreenState extends ConsumerState<AttendanceCheckScreen> {
                               style: IconButton.styleFrom(
                                 backgroundColor: isAllSelected
                                     ? const Color(0xFFF1F5F9)
-                                    : const Color(0xFFF3F0FF),
+                                    : AppTheme.brandWeak,
                                 shape: RoundedRectangleBorder(
                                     borderRadius: BorderRadius.circular(12)),
                                 padding: const EdgeInsets.all(10),
@@ -494,12 +496,12 @@ class _AttendanceCheckScreenState extends ConsumerState<AttendanceCheckScreen> {
                               horizontal: 20, vertical: 16),
                           decoration: BoxDecoration(
                             color: isSelected
-                                ? AppTheme.primaryViolet.withOpacity(0.04)
+                                ? AppTheme.completionSurface
                                 : AppTheme.secondaryBackground,
                             borderRadius: BorderRadius.circular(16),
                             border: Border.all(
                               color: isSelected
-                                  ? AppTheme.primaryViolet
+                                  ? AppTheme.chartAccent
                                   : AppTheme.border.withOpacity(0.3),
                               width: isSelected ? 1.5 : 1,
                             ),
@@ -512,7 +514,7 @@ class _AttendanceCheckScreenState extends ConsumerState<AttendanceCheckScreen> {
                                 decoration: BoxDecoration(
                                   shape: BoxShape.circle,
                                   color: isSelected
-                                      ? AppTheme.primaryViolet
+                                      ? AppTheme.chartAccent
                                       : AppTheme.border.withOpacity(0.2),
                                 ),
                                 child: Center(
@@ -539,7 +541,7 @@ class _AttendanceCheckScreenState extends ConsumerState<AttendanceCheckScreen> {
                                         ? FontWeight.w800
                                         : FontWeight.w600,
                                     color: isSelected
-                                        ? AppTheme.primaryViolet
+                                        ? AppTheme.chartAccent
                                         : AppTheme.textMain,
                                     letterSpacing: -0.5,
                                   ),
@@ -675,7 +677,7 @@ class _AttendanceCheckScreenState extends ConsumerState<AttendanceCheckScreen> {
               }
               Navigator.pop(context, _tempMembers);
             },
-            backgroundColor: const Color(0xFF8B5CF6),
+            backgroundColor: AppTheme.actionPrimary,
             child: Text(
                 _isNewMemberNoMeetingSubmitted ? '기록 화면으로 돌아가기' : '출석체크 완료',
                 style: TextStyle(

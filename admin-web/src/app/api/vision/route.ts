@@ -1,9 +1,17 @@
+import { ApiRequestError, readBoundedJson, requireAdminAiUser } from "@/lib/admin-api-auth";
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import { NextResponse } from "next/server";
 
 export async function POST(req: Request) {
     try {
-        const { image, text: rawTextContent, mimeType = "image/png" } = await req.json();
+        await requireAdminAiUser(req);
+        const { image, text: rawTextContent, mimeType = "image/png" } = await readBoundedJson(req, 16777216);
+        if ((image != null && typeof image !== 'string') ||
+            (rawTextContent != null && typeof rawTextContent !== 'string') ||
+            typeof mimeType !== 'string' ||
+            !['image/png', 'image/jpeg', 'image/webp', 'application/pdf'].includes(mimeType)) {
+            return NextResponse.json({ error: '지원하지 않는 파일 형식입니다.' }, { status: 400 });
+        }
         if (!image && !rawTextContent) {
             return NextResponse.json({ error: "Data is required" }, { status: 400 });
         }
@@ -15,16 +23,15 @@ export async function POST(req: Request) {
 
         const genAI = new GoogleGenerativeAI(apiKey);
 
-        // Fallback strategy: Based on verified ListModels output for this key:
-        // Try newer generation models (2.0) and latest aliases
-        const modelNames = ["gemini-2.0-flash", "gemini-2.0-flash-lite", "gemini-1.5-flash", "gemini-flash-latest"];
+        // Verified stable models; do not silently follow changing latest aliases.
+        const modelNames = ["gemini-3.5-flash", "gemini-2.5-flash"];
         let lastError: any = null;
 
         for (const modelName of modelNames) {
             try {
                 const model = genAI.getGenerativeModel(
                     { model: modelName },
-                    { apiVersion: "v1beta" }
+                    { apiVersion: "v1beta", timeout: 25000 }
                 );
 
                 const prompt = `
@@ -81,7 +88,7 @@ export async function POST(req: Request) {
                     return NextResponse.json({ data });
                 }
             } catch (err: any) {
-                console.warn(`Failed with model ${modelName}:`, err.message);
+                console.warn(`Failed with model ${modelName}`);
                 lastError = err;
 
                 // If it's a quota error, we might want to tell the user directly later
@@ -101,7 +108,8 @@ export async function POST(req: Request) {
 
         throw lastError || new Error("모든 AI 모델 호출에 실패했습니다.");
     } catch (error: any) {
-        console.error("Vision API Error:", error);
-        return NextResponse.json({ error: error.message }, { status: 500 });
+        if (error instanceof ApiRequestError) return NextResponse.json({ error: error.message }, { status: error.status });
+        console.error("Vision API request failed");
+        return NextResponse.json({ error: "AI 요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요." }, { status: 502 });
     }
 }

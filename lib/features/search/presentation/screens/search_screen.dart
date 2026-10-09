@@ -7,6 +7,8 @@ import 'package:intl/intl.dart';
 import '../../../../core/utils/snack_bar_util.dart';
 import 'package:grace_note/features/prayer/presentation/widgets/prayer_card.dart';
 import 'package:grace_note/core/widgets/app_skeleton.dart';
+import 'package:grace_note/core/widgets/app_dialog.dart';
+import 'package:grace_note/core/widgets/app_week_calendar.dart';
 import 'package:shadcn_ui/shadcn_ui.dart' as shad;
 import 'package:lucide_icons/lucide_icons.dart' as lucide;
 import 'package:grace_note/core/providers/user_role_provider.dart';
@@ -61,6 +63,15 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
           activeRole == AppRole.admin || activeRole == AppRole.leader;
 
       String finalGroupId = _selectedGroupId;
+      if (!isLeaderOrAdmin && userGroups.isEmpty) {
+        if (mounted) {
+          setState(() {
+            _searchResults = [];
+            _isLoading = false;
+          });
+        }
+        return;
+      }
       if (!isLeaderOrAdmin && userGroups.isNotEmpty) {
         // 일반 조원 역할에서는 현재 선택된 소속 조 안에서만 검색한다.
         finalGroupId =
@@ -70,7 +81,8 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       final List<Map<String, dynamic>> results =
           await ref.read(repositoryProvider).searchPrayers(
                 churchId: profile.churchId ?? '',
-                departmentId: profile.departmentId,
+                departmentId:
+                    activeMembership?.departmentId ?? profile.departmentId,
                 groupId: finalGroupId,
                 date: _selectedDate,
                 searchTerm: _searchController.text,
@@ -126,99 +138,113 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
 
 // ... (selectDate 메서드는 동일하므로 생략하거나 아래에서 context 유지)
   Future<void> _selectDate(BuildContext context) async {
-    showDialog(
+    showAppDialog(
       context: context,
-      builder: (context) => Center(
-        child: Material(
-          color: Colors.transparent,
-          child: Container(
-            width: 340,
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(24),
-              boxShadow: [
-                BoxShadow(
-                    color: Colors.black.withOpacity(0.1),
-                    blurRadius: 20,
-                    offset: const Offset(0, 10))
-              ],
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 8),
-                  child: Text('검색 날짜 선택 (일요일)',
-                      style: TextStyle(
-                          fontSize: 15,
+      builder: (dialogContext) {
+        final selectedDate =
+            (_selectedDate ?? ref.read(selectedWeekDateProvider)) ??
+                DateTime.now();
+        final profile = ref.read(userProfileProvider).value;
+        final weeks = profile?.churchId == null
+            ? const <DateTime>[]
+            : ref
+                    .read(availableWeeksProvider(profile!.churchId!))
+                    .valueOrNull ??
+                const <DateTime>[];
+        var visibleMonth = DateTime(selectedDate.year, selectedDate.month, 1);
+
+        return StatefulBuilder(
+          builder: (dialogContext, setDialogState) => AppDialogSurface(
+            maxWidth: 340,
+            padding: EdgeInsets.zero,
+            child: SizedBox(
+              width: 340,
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 8),
+                      child: Text(
+                        '검색 날짜 선택 (일요일)',
+                        style: TextStyle(
+                          fontSize: 16,
                           fontWeight: FontWeight.w800,
                           color: AppTheme.textMain,
-                          fontFamily: 'Pretendard')),
+                          fontFamily: 'Pretendard',
+                        ),
+                      ),
+                    ),
+                    const Divider(height: 24),
+                    AppWeekCalendar(
+                      visibleMonth: visibleMonth,
+                      selectedDate: selectedDate,
+                      isSelectable: (date) => weeks.any((week) =>
+                          week.year == date.year &&
+                          week.month == date.month &&
+                          week.day == date.day),
+                      onPreviousMonth: () {
+                        setDialogState(() {
+                          visibleMonth = DateTime(
+                            visibleMonth.year,
+                            visibleMonth.month - 1,
+                          );
+                        });
+                      },
+                      onNextMonth: () {
+                        setDialogState(() {
+                          visibleMonth = DateTime(
+                            visibleMonth.year,
+                            visibleMonth.month + 1,
+                          );
+                        });
+                      },
+                      onDateSelected: (newDate) {
+                        setState(() => _selectedDate = newDate);
+                        Navigator.pop(dialogContext);
+                        _performSearch();
+                      },
+                    ),
+                  ],
                 ),
-                const Divider(height: 24),
-                shad.ShadCalendar(
-                  key: ValueKey(_selectedDate),
-                  selected: _selectedDate,
-                  initialMonth: () {
-                    final DateTime d =
-                        _selectedDate ?? ref.read(selectedWeekDateProvider);
-                    return DateTime(d.year, d.month, 1);
-                  }(),
-                  weekStartsOn: 7,
-                  selectableDayPredicate: (date) {
-                    final profile = ref.read(userProfileProvider).value;
-                    if (profile?.churchId == null) return false;
-
-                    // 동기적으로 provider 값을 읽어옴 (이미 로드되었을 가능성 높음)
-                    // 만약 로드되지 않았다면 기본적으로 false가 되어 선택 등 불가하거나,
-                    // 사용자 경험상 로딩 스피너를 보여주는게 맞지만,
-                    // 여기서는 간단히 availableWeeksProvider값 확인
-                    final weeksAsync =
-                        ref.read(availableWeeksProvider(profile!.churchId!));
-
-                    if (weeksAsync.hasValue) {
-                      return weeksAsync.value!.any((w) =>
-                          w.year == date.year &&
-                          w.month == date.month &&
-                          w.day == date.day);
-                    }
-                    return false;
-                  },
-                  onChanged: (newDate) {
-                    if (newDate != null) {
-                      setState(() => _selectedDate = newDate);
-                      Navigator.pop(context);
-                      _performSearch();
-                    }
-                  },
-                ),
-              ],
+              ),
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final profile = ref.watch(userProfileProvider).value;
+    final profileAsync = ref.watch(userProfileProvider);
+    final profile = profileAsync.value;
+    final membershipsAsync = ref.watch(userGroupsProvider);
     final activeRole = ref.watch(activeRoleProvider);
     final activeMembership = ref.watch(activeMembershipProvider);
     final roleScopeKey =
         '${activeRole?.name ?? 'none'}:${activeMembership?.groupId ?? 'none'}';
-    if (_lastRoleScopeKey != null && _lastRoleScopeKey != roleScopeKey) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        _resetSearchStateForRoleChange();
-        context.go('/prayer');
-      });
+    final roleScopeReady =
+        profile != null && profileAsync.hasValue && membershipsAsync.hasValue;
+    if (!roleScopeReady) {
+      // Do not treat the initial profile/membership hydration as a workspace
+      // change. A baseline is established only after both inputs are ready.
+      _lastRoleScopeKey = null;
+    } else {
+      if (_lastRoleScopeKey != null && _lastRoleScopeKey != roleScopeKey) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          _resetSearchStateForRoleChange();
+          GoRouter.maybeOf(context)?.go('/prayer');
+        });
+      }
+      _lastRoleScopeKey = roleScopeKey;
     }
-    _lastRoleScopeKey = roleScopeKey;
 
     final groupsAsync = profile != null
-        ? ref.watch(departmentGroupsProvider(profile.departmentId ?? ''))
+        ? ref.watch(departmentGroupsProvider(
+            activeMembership?.departmentId ?? profile.departmentId ?? ''))
         : const AsyncValue<List<Map<String, dynamic>>>.data([]);
 
     return Scaffold(
@@ -306,6 +332,12 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                               final prayer = _searchResults[index];
                               final member = Map<String, dynamic>.from(
                                   (prayer['member_directory'] as Map?) ?? {});
+                              final memberProfile = member['profiles'];
+                              final String? avatarUrl = member['avatar_url']
+                                      ?.toString() ??
+                                  (memberProfile is Map
+                                      ? memberProfile['avatar_url']?.toString()
+                                      : null);
                               return PrayerCard(
                                 key: ValueKey(prayer['id']),
                                 prayerId: prayer['id'].toString(),
@@ -318,6 +350,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                                     prayer['member_id'] ??
                                     '',
                                 content: prayer['content'] ?? '',
+                                avatarUrl: avatarUrl,
                                 togetherCount: prayer['together_count'] ?? 0,
                                 date: prayer['weeks'] != null
                                     ? prayer['weeks']['week_date']

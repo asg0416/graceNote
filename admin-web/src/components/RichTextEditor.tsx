@@ -61,7 +61,7 @@ const MenuButton = ({
         className={cn(
             "p-2 rounded-lg transition-all",
             isActive
-                ? "bg-indigo-600 text-white shadow-sm"
+                ? "bg-groo-600 text-white shadow-sm"
                 : "text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
         )}
     >
@@ -134,7 +134,7 @@ export default function RichTextEditor({ content, onChange, editable = true, pla
         <div className={cn(
             "w-full overflow-hidden transition-all",
             editable
-                ? "border border-slate-200 dark:border-slate-800 rounded-2xl bg-white dark:bg-slate-900/40 focus-within:ring-4 focus-within:ring-indigo-500/5 shadow-sm"
+                ? "border border-slate-200 dark:border-slate-800 rounded-2xl bg-white dark:bg-slate-900/40 focus-within:ring-4 focus-within:ring-teal-500/5 shadow-sm"
                 : "bg-transparent"
         )}>
             {editable && (
@@ -237,7 +237,7 @@ export default function RichTextEditor({ content, onChange, editable = true, pla
 
                     <div className="flex items-center gap-4 px-2">
                         <div className="flex items-center gap-2 group/color">
-                            <Palette className="w-4 h-4 text-slate-400 group-hover/color:text-indigo-500 transition-colors" />
+                            <Palette className="w-4 h-4 text-slate-400 group-hover/color:text-groo-500 transition-colors" />
                             <input
                                 type="color"
                                 onInput={(event) => {
@@ -292,7 +292,7 @@ export default function RichTextEditor({ content, onChange, editable = true, pla
                         cursor: pointer;
                         width: 1.25rem;
                         height: 1.25rem;
-                        accent-color: #4f46e5;
+                        accent-color: var(--groo-seed-bg-neutral-solid);
                         border-radius: 0.375rem;
                     }
                     .prose ul[data-type="taskList"] li > div {

@@ -145,7 +145,7 @@ function SortableQuestionCard({ q, idx, update, changeType, removeQuestion, addO
         <select
           value={q.type}
           onChange={e => changeType(idx, e.target.value as SurveyQuestion['type'])}
-          className="text-xs font-bold bg-slate-100 dark:bg-slate-800 border-0 rounded-lg px-2.5 py-1.5 text-slate-700 dark:text-slate-200 focus:ring-2 focus:ring-violet-500/30 focus:outline-none"
+          className="text-xs font-bold bg-slate-100 dark:bg-slate-800 border-0 rounded-lg px-2.5 py-1.5 text-slate-700 dark:text-slate-200 focus:ring-2 focus:ring-sky-500/30 focus:outline-none"
         >
           {(Object.keys(TYPE_LABELS) as SurveyQuestion['type'][]).map(t => (
             <option key={t} value={t}>{TYPE_LABELS[t]}</option>
@@ -168,7 +168,7 @@ function SortableQuestionCard({ q, idx, update, changeType, removeQuestion, addO
         onChange={e => update(idx, { text: e.target.value.slice(0, 200) })}
         placeholder="질문 내용을 입력하세요"
         maxLength={200}
-        className="w-full text-sm bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-violet-500/30 text-slate-800 dark:text-slate-100 placeholder-slate-300"
+        className="w-full text-sm bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-sky-500/30 text-slate-800 dark:text-slate-100 placeholder-slate-300"
       />
       <div className="text-right text-[10px] text-slate-300 -mt-1">
         {q.text.length}/200
@@ -198,7 +198,7 @@ function SortableQuestionCard({ q, idx, update, changeType, removeQuestion, addO
                 onChange={e => updateOption(idx, oIdx, e.target.value.slice(0, 50))}
                 placeholder={`옵션 ${oIdx + 1}`}
                 maxLength={50}
-                className="flex-1 text-sm bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-violet-500/30 text-slate-800 dark:text-slate-100 placeholder-slate-300"
+                className="flex-1 text-sm bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-sky-500/30 text-slate-800 dark:text-slate-100 placeholder-slate-300"
               />
               {q.options.length > 2 && (
                 <button
@@ -215,7 +215,7 @@ function SortableQuestionCard({ q, idx, update, changeType, removeQuestion, addO
             <button
               type="button"
               onClick={() => addOption(idx)}
-              className="text-xs text-violet-500 hover:text-violet-700 font-bold flex items-center gap-1 pl-5 mt-1"
+              className="text-xs text-groo-500 hover:text-groo-700 font-bold flex items-center gap-1 pl-5 mt-1"
             >
               <Plus size={12} /> 옵션 추가
             </button>
@@ -235,7 +235,7 @@ function SortableQuestionCard({ q, idx, update, changeType, removeQuestion, addO
           type="checkbox"
           checked={q.required}
           onChange={e => update(idx, { required: e.target.checked })}
-          className="w-3.5 h-3.5 accent-violet-600"
+          className="w-3.5 h-3.5 accent-groo-600"
         />
         <span className="text-xs text-slate-500 font-bold">필수 질문</span>
       </label>
@@ -317,7 +317,7 @@ export default function SurveyBuilder({ questions, onChange }: Props) {
         <button
           type="button"
           onClick={() => setPasteOpen(o => !o)}
-          className="w-full flex items-center gap-2 px-4 py-2.5 bg-slate-50 dark:bg-slate-800/50 text-xs font-bold text-slate-500 hover:text-violet-600 transition-colors"
+          className="w-full flex items-center gap-2 px-4 py-2.5 bg-slate-50 dark:bg-slate-800/50 text-xs font-bold text-slate-500 hover:text-groo-600 transition-colors"
         >
           <ClipboardPaste size={13} />
           텍스트로 가져오기
@@ -334,7 +334,7 @@ export default function SurveyBuilder({ questions, onChange }: Props) {
               onChange={e => setPasteText(e.target.value)}
               placeholder={`Q1. 전반적인 만족도를 평가해주세요 (별점)\n\nQ2. 이 서비스에 만족하시나요?\n- 매우 만족\n- 만족\n- 보통\n- 불만족\n\nQ3. 개선이 필요한 부분은? (복수 선택)\n- 속도\n- UI\n- 기능\n\nQ4. 추가 의견을 남겨주세요 (주관식)`}
               rows={8}
-              className="w-full text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-violet-500/30 text-slate-800 dark:text-slate-100 placeholder-slate-300 font-mono resize-y"
+              className="w-full text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-sky-500/30 text-slate-800 dark:text-slate-100 placeholder-slate-300 font-mono resize-y"
             />
             <div className="flex justify-end gap-2">
               <button
@@ -344,11 +344,11 @@ export default function SurveyBuilder({ questions, onChange }: Props) {
               >
                 취소
               </button>
-              <button
+              <button data-groo-variant="neutralSolid"
                 type="button"
                 onClick={applyPaste}
                 disabled={!pasteText.trim() || questions.length >= 6}
-                className="text-xs px-3 py-1.5 rounded-lg bg-violet-600 text-white font-bold hover:bg-violet-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                className="text-xs px-3 py-1.5 rounded-lg bg-groo-600 text-white font-bold hover:bg-groo-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
               >
                 질문 생성
               </button>
@@ -384,7 +384,7 @@ export default function SurveyBuilder({ questions, onChange }: Props) {
           "w-full py-3 rounded-2xl border-2 border-dashed text-sm font-bold flex items-center justify-center gap-2 transition-all",
           questions.length >= 6
             ? "border-slate-200 dark:border-slate-800 text-slate-300 cursor-not-allowed"
-            : "border-violet-200 dark:border-violet-800 text-violet-500 hover:bg-violet-50 dark:hover:bg-violet-900/20"
+            : "border-groo-200 dark:border-groo-800 text-groo-500 hover:bg-groo-50 dark:hover:bg-groo-900/20"
         )}
       >
         <Plus size={16} />

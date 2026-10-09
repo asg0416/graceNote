@@ -1,0 +1,160 @@
+{
+  "status": "dev_applied_and_rollback_rehearsal_verified",
+  "remote_execution_authorized": true,
+  "baseline": "person 42-step replay plus Storage, erasure, shared-media guards and drop_unused_legacy_rpcs; see integrated-v5 evidence",
+  "allowed_container": "groo-person-replay-20260908-v5",
+  "ordered_candidates": [
+    {
+      "path": "supabase/candidates/retire_person_identifier_mirror.sql",
+      "sha256": "f5db62d93571ec08dabbc548a6fb3cfe9b584405b6c0f8cb7cfe54cf826c1cfa"
+    },
+    {
+      "path": "supabase/candidates/canonical_department_lifecycle_reads.sql",
+      "sha256": "e8522a6144944a0ce77782a12a1bfcbecd0214e68f0351b83dc3f3e5736794af"
+    },
+    {
+      "path": "supabase/candidates/canonical_season_attendance_reads.sql",
+      "sha256": "c2fb1e89723dfd160d50713c740fbaba02a2231b98fbed7ef58cfc808ab85976"
+    },
+    {
+      "path": "supabase/candidates/retire_member_profile_mirror.sql",
+      "sha256": "7a76ac792961352b95ebddfab2023950cb80934af1be3c5590cb98fe366cb09a"
+    },
+    {
+      "path": "supabase/candidates/drop_retired_identity_context_functions.sql",
+      "sha256": "0cc69499f654cc0ac3da4b736be2fe40d7eb8df5305eccfd4ae300d0f1234f11"
+    }
+  ],
+  "post_removal_tests": [
+    {
+      "path": "supabase/tests/canonical_person_lifecycle.sql",
+      "sha256": "e9fc1e5245b2dc0247d4164f470fe19ee681b4cacf4bc49a509ea27249bba1d0"
+    },
+    {
+      "path": "supabase/tests/public_lookup_readonly.sql",
+      "sha256": "0af25bda18b64f3b6858ba066e42f3d2c8b21d0b5951e14dc6a72bbaae231e43"
+    },
+    {
+      "path": "supabase/tests/own_person_prayer_history.sql",
+      "sha256": "63557089332381a9c1c48202931b7e29f03574f35a80d6ddc3ee83c3de7b0ec1"
+    },
+    {
+      "path": "supabase/tests/group_rename_atomic.sql",
+      "sha256": "6c525377c6ad46dfc202cf138cc615b2492e90e1b4771279179149128dd34d60"
+    },
+    {
+      "path": "supabase/tests/canonical_person_creation.sql",
+      "sha256": "4912f7af6b37f85372c15b37e568dfb31c9ea3fe9726b8a7cb023ba403e82980"
+    },
+    {
+      "path": "supabase/tests/canonical_person_edit.sql",
+      "sha256": "bcd7d0b0d7e2eeb91c9317dcabbce7b4dd233cd00b365efc532fa27e3a53aba1"
+    },
+    {
+      "path": "supabase/tests/person_write_church_cache.sql",
+      "sha256": "61d37bbba1b22e4f856e9f6920ebb9415cd8c4cb964da025d4d58a3252640938"
+    },
+    {
+      "path": "supabase/tests/person_write_boundaries.sql",
+      "sha256": "d18cd6756e78c2e456325079bc2d33b3f22f5190cb6ff93c20fa4d95d1ba2fe5"
+    },
+    {
+      "path": "supabase/tests/canonical_person_church_transfer.sql",
+      "sha256": "30ff7cae966d6848ce5031b3b56dd0fcdd00ff442d46cfdd72715c709433d5ad"
+    },
+    {
+      "path": "supabase/tests/canonical_person_context.sql",
+      "sha256": "bf20f66692deddf8a2f3ed937e1bf926b0c1770229e789926a69de874fa9d752"
+    },
+    {
+      "path": "supabase/tests/person_reference_integrity.sql",
+      "sha256": "9e19b4a392e53ad582b0b45d6ae68a6c0eb3e8431fe8db3737e95e236830d838"
+    },
+    {
+      "path": "supabase/tests/single_church_period.sql",
+      "sha256": "b8e617f8f1f6c2a3c54dbde988e6a1b11c8b6d8db8d91a6283612b145a5b1adc"
+    },
+    {
+      "path": "supabase/tests/explicit_person_directory_reuse.sql",
+      "sha256": "c2a9067767783e2e244bc761fbed06957d73b7c82241040b15ee051b9ced0e32"
+    },
+    {
+      "path": "supabase/tests/atomic_member_account_link.sql",
+      "sha256": "7aae5e7bdc16d86e4e2b7f6d7ec0753e5d41a71411ce049c5ac6003f067b7e02"
+    },
+    {
+      "path": "supabase/tests/verified_phone_onboarding.sql",
+      "sha256": "3a83ed4d4a608ab62ccef709fcfd76736583a71d8eed63c87e30f0d36a010386"
+    },
+    {
+      "path": "supabase/tests/verified_account_lookup.sql",
+      "sha256": "dd137b0d0be1f125d367a7766f3310f8ee91e72b1edfe4c4d7d1a37d61f043b0"
+    },
+    {
+      "path": "supabase/tests/attendance_snapshot_authority.sql",
+      "sha256": "c2e7a7cb27f4e997ad221438954986c1553a520df57c902390e4d084e3579f90"
+    },
+    {
+      "path": "supabase/tests/current_season_midweek_member.sql",
+      "sha256": "5514c4b678cb13668e1763b4e592295cfe4f9d188f06a0b23a0b374045d06c69"
+    },
+    {
+      "path": "supabase/tests/service_policy_consents.sql",
+      "sha256": "f25582d2e1697e16ac65e21c70d4789a0d7dc19169a2935d85ec74ef9db2755a"
+    },
+    {
+      "path": "supabase/tests/week_creation_authority.sql",
+      "sha256": "2bf0870ca234b0de32aad4c6b192970b21607612471e56ee196a76964f7fb49b"
+    },
+    {
+      "path": "supabase/tests/drop_unused_legacy_rpcs.sql",
+      "sha256": "2cbe37d725314035b6fe33824e26047012ee50f648239133e544c6de33e064ee"
+    },
+    {
+      "path": "supabase/tests/account_deletion_requests.sql",
+      "sha256": "fb81a7a20e412ceef2f8ed2254f044bd50cc5748386430817c850356685dbf00"
+    },
+    {
+      "path": "supabase/tests/unambiguous_verified_person_claim.sql",
+      "sha256": "60d09d527b6e8e5d3c518766e85fc1d16480faad2363e2e99419e390b27c7711"
+    },
+    {
+      "path": "supabase/tests/person_based_directory_assignment.sql",
+      "sha256": "b4adf2fed47982c1cac5e755061d1dcefe8212205f412472388222b4e8421396"
+    },
+    {
+      "path": "supabase/tests/inquiry_image_owner_cleanup.sql",
+      "sha256": "6ee04cc1102d30d509c90758609377cdc6ea5665debd2911533bd4a1aa71bd49"
+    },
+    {
+      "path": "supabase/tests/iam_media_delete_boundary.sql",
+      "sha256": "f153f247264da7f5840ecf64b5455facb9eca68f297a2ecdcd0edfb7d59cb102"
+    },
+    {
+      "path": "supabase/tests/account_erasure_pipeline_local.sql",
+      "sha256": "c4dce72a2b442c6c00f7d635b557a2721533d1104914ab71b511eb05497ca4f6"
+    },
+    {
+      "path": "supabase/tests/account_erasure_shared_media_handoff_local.sql",
+      "sha256": "372a59f6ed1586e628178df2e2d7959c1cd5ce431fb106d93d49a6acebd58fb6"
+    },
+    {
+      "path": "supabase/tests/retire_person_identifier_mirror.sql",
+      "sha256": "32eb18fda5dda0d341a5910bb4280b8aaca64ec0ae10d5a727f4a6f982f5b14f"
+    },
+    {
+      "path": "supabase/tests/canonical_season_without_member_mirror.sql",
+      "sha256": "8ddc6ec0e8563f2e566af62a5d8bc157ffb1f78adc95554bda07fd81fb1fba8c"
+    },
+    {
+      "path": "supabase/tests/retire_member_profile_mirror.sql",
+      "sha256": "3c61060641adc902aea2156c03a17846de81c184ed6965f23a27b05dea813f7e"
+    }
+  ],
+  "remote_blockers": [],
+  "remaining_validation": [
+    "install latest Android development APK when device connects",
+    "full application regression and remaining legacy structures"
+  ],
+  "dev_evidence": "docs/release/IDENTITY_MIRROR_RETIREMENT.md"
+}

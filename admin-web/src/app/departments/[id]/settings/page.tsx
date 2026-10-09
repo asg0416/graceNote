@@ -1,5 +1,6 @@
 'use client';
 
+import { displayBrandColor } from '@/lib/brandColors';
 import { useEffect, useState } from 'react';
 import { useRouter, useParams, useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
@@ -19,6 +20,7 @@ import {
     Plus
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { dialog } from '@/components/DialogProvider';
 
 export default function DepartmentSettingsPage() {
     const { id: deptId } = useParams();
@@ -29,12 +31,12 @@ export default function DepartmentSettingsPage() {
     const [dept, setDept] = useState<any>(null);
 
     const colorPalette = [
-        { name: 'Indigo', hex: '#4f46e5' },
+        { name: '청록', hex: '#0d9488' },
         { name: 'Emerald', hex: '#10b981' },
         { name: 'Rose', hex: '#f43f5e' },
         { name: 'Amber', hex: '#f59e0b' },
         { name: 'Sky', hex: '#0ea5e9' },
-        { name: 'Violet', hex: '#8b5cf6' },
+        { name: '하늘', hex: '#0284c7' },
         { name: 'Teal', hex: '#14b8a6' },
         { name: 'Slate', hex: '#64748b' }
     ];
@@ -45,7 +47,7 @@ export default function DepartmentSettingsPage() {
                 setDept({
                     name: '',
                     profile_mode: 'individual',
-                    color_hex: '#4f46e5',
+                    color_hex: '#0d9488',
                     leader_reminder_enabled: false,
                     leader_reminder_days: [0, 1, 3, 6],
                     leader_reminder_time: '22:00:00',
@@ -121,19 +123,19 @@ export default function DepartmentSettingsPage() {
                         church_id: churchId
                     });
                 if (error) throw error;
-                alert('부서가 생성되었습니다.');
+                await dialog.alert('부서가 생성되었습니다.');
             } else {
                 const { error } = await supabase
                     .from('departments')
                     .update(payload)
                     .eq('id', deptId);
                 if (error) throw error;
-                alert('설정이 저장되었습니다.');
+                await dialog.alert('설정이 저장되었습니다.');
             }
             router.push('/departments');
         } catch (err: any) {
             console.error('Save Settings Error:', err);
-            alert('오류가 발생했습니다: ' + (err.message || '알 수 없는 오류'));
+            await dialog.alert('오류가 발생했습니다: ' + (err.message || '알 수 없는 오류'));
         } finally {
             setSaving(false);
         }
@@ -142,7 +144,7 @@ export default function DepartmentSettingsPage() {
     if (loading) {
         return (
             <div className="flex items-center justify-center min-h-screen">
-                <Loader2 className="w-8 h-8 animate-spin text-indigo-600" />
+                <Loader2 className="w-8 h-8 animate-spin text-groo-600" />
             </div>
         );
     }
@@ -168,10 +170,10 @@ export default function DepartmentSettingsPage() {
                             </p>
                         </div>
                     </div>
-                    <button
+                    <button data-groo-variant="neutralSolid"
                         onClick={handleSave}
                         disabled={saving}
-                        className="flex items-center gap-2 px-6 py-3 bg-indigo-600 dark:bg-indigo-500 text-white font-black rounded-2xl hover:bg-indigo-500 transition-all shadow-lg shadow-indigo-600/20 active:scale-95 disabled:opacity-50 disabled:active:scale-100"
+                        className="flex items-center gap-2 px-6 py-3 bg-groo-600 dark:bg-groo-500 text-white font-black rounded-2xl hover:bg-groo-500 transition-all shadow-lg shadow-groo-600/20 active:scale-95 disabled:opacity-50 disabled:active:scale-100"
                     >
                         {saving ? <Loader2 className="w-5 h-5 animate-spin" /> : (deptId === 'new' ? <Plus className="w-5 h-5" /> : <Save className="w-5 h-5" />)}
                         <span>{deptId === 'new' ? '생성하기' : '저장하기'}</span>
@@ -182,8 +184,8 @@ export default function DepartmentSettingsPage() {
                     {/* Section 1: Basic Information */}
                     <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-7 sm:p-8 shadow-sm space-y-8">
                         <div className="flex items-center gap-3.5">
-                            <div className="w-10 h-10 rounded-xl bg-indigo-50 dark:bg-indigo-500/10 flex items-center justify-center">
-                                <Layers className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
+                            <div className="w-10 h-10 rounded-xl bg-groo-50 dark:bg-groo-500/10 flex items-center justify-center">
+                                <Layers className="w-5 h-5 text-groo-600 dark:text-groo-400" />
                             </div>
                             <h3 className="text-lg font-black text-slate-900 dark:text-white">기본 정보</h3>
                         </div>
@@ -197,7 +199,7 @@ export default function DepartmentSettingsPage() {
                                     required
                                     value={dept.name}
                                     onChange={(e) => setDept({ ...dept, name: e.target.value })}
-                                    className="w-full px-5 py-3.5 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl focus:outline-none focus:border-indigo-500 text-slate-900 dark:text-white font-black transition-all text-base"
+                                    className="w-full px-5 py-3.5 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl focus:outline-none focus:border-teal-500 text-slate-900 dark:text-white font-black transition-all text-base"
                                     placeholder="예: 청년부"
                                 />
                             </div>
@@ -213,7 +215,7 @@ export default function DepartmentSettingsPage() {
                                             onClick={() => setDept({ ...dept, color_hex: color.hex })}
                                             className={cn(
                                                 "w-10 h-10 rounded-full flex items-center justify-center transition-all hover:scale-110 active:scale-95 border-4",
-                                                dept.color_hex === color.hex ? "border-slate-100 dark:border-slate-800 ring-4 ring-indigo-500/15 shadow-md" : "border-transparent"
+                                                dept.color_hex === color.hex ? "border-slate-100 dark:border-slate-800 ring-4 ring-groo-500/15 shadow-md" : "border-transparent"
                                             )}
                                             style={{ backgroundColor: color.hex }}
                                         >
@@ -225,11 +227,11 @@ export default function DepartmentSettingsPage() {
                                         <button
                                             type="button"
                                             className={cn(
-                                                "w-10 h-10 rounded-full border-2 border-dashed border-slate-300 dark:border-slate-700 flex items-center justify-center transition-all hover:border-indigo-500 active:scale-95 overflow-hidden",
-                                                !colorPalette.some(c => c.hex === dept.color_hex) && "border-indigo-500 ring-4 ring-indigo-500/10"
+                                                "w-10 h-10 rounded-full border-2 border-dashed border-slate-300 dark:border-slate-700 flex items-center justify-center transition-all hover:border-groo-500 active:scale-95 overflow-hidden",
+                                                !colorPalette.some(c => c.hex === dept.color_hex) && "border-groo-500 ring-4 ring-groo-500/10"
                                             )}
                                             onClick={() => document.getElementById('custom-color-input')?.click()}
-                                            style={{ backgroundColor: !colorPalette.some(c => c.hex === dept.color_hex) ? dept.color_hex : 'transparent' }}
+                                            style={{ backgroundColor: displayBrandColor(!colorPalette.some(c => c.hex === dept.color_hex) ? dept.color_hex : 'transparent') }}
                                         >
                                             {!colorPalette.some(c => c.hex === dept.color_hex) ? (
                                                 <Check className="w-5 h-5 text-white" />
@@ -263,14 +265,14 @@ export default function DepartmentSettingsPage() {
                                             className={cn(
                                                 "flex items-center gap-4 p-5 rounded-[1.75rem] border-2 transition-all text-left group",
                                                 dept.profile_mode === mode.id
-                                                    ? "bg-indigo-50/50 dark:bg-indigo-500/5 border-indigo-600 shadow-sm"
+                                                    ? "bg-groo-50/50 dark:bg-groo-500/5 border-groo-600 shadow-sm"
                                                     : "bg-slate-50 dark:bg-slate-950 border-transparent hover:border-slate-200 dark:hover:border-slate-800"
                                             )}
                                         >
                                             <div className={cn(
                                                 "w-12 h-12 rounded-2xl flex items-center justify-center transition-all shadow-sm",
                                                 dept.profile_mode === mode.id
-                                                    ? "bg-indigo-600 text-white shadow-lg shadow-indigo-600/20"
+                                                    ? "bg-groo-600 text-white shadow-lg shadow-groo-600/20"
                                                     : "bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 text-slate-400 group-hover:text-slate-600"
                                             )}>
                                                 <mode.icon className="w-6 h-6" />
@@ -278,7 +280,7 @@ export default function DepartmentSettingsPage() {
                                             <div>
                                                 <h4 className={cn(
                                                     "font-black text-base mb-0.5",
-                                                    dept.profile_mode === mode.id ? "text-indigo-600 dark:text-white" : "text-slate-900 dark:text-white"
+                                                    dept.profile_mode === mode.id ? "text-groo-600 dark:text-white" : "text-slate-900 dark:text-white"
                                                 )}>{mode.title}</h4>
                                                 <p className="text-[10px] text-slate-500 font-bold tracking-tight">{mode.subtitle}</p>
                                             </div>
@@ -313,7 +315,7 @@ export default function DepartmentSettingsPage() {
                                             checked={dept.leader_reminder_enabled}
                                             onChange={(e) => setDept({ ...dept, leader_reminder_enabled: e.target.checked })}
                                         />
-                                        <div className="w-12 h-6.5 bg-slate-200 dark:bg-slate-800 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[4px] after:left-[4px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4.5 after:w-4.5 after:transition-all peer-checked:bg-indigo-600 shadow-inner"></div>
+                                        <div className="w-12 h-6.5 bg-slate-200 dark:bg-slate-800 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[4px] after:left-[4px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4.5 after:w-4.5 after:transition-all peer-checked:bg-groo-600 shadow-inner"></div>
                                     </label>
                                 </div>
 
@@ -337,7 +339,7 @@ export default function DepartmentSettingsPage() {
                                                         className={cn(
                                                             "w-10 h-10 rounded-xl font-black text-[11px] transition-all border",
                                                             dept.leader_reminder_days?.includes(idx)
-                                                                ? "bg-indigo-600 border-indigo-600 text-white shadow-md shadow-indigo-600/10"
+                                                                ? "bg-groo-600 border-groo-600 text-white shadow-md shadow-groo-600/10"
                                                                 : "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-500 hover:border-slate-300"
                                                         )}
                                                     >
@@ -348,8 +350,8 @@ export default function DepartmentSettingsPage() {
                                         </div>
                                         <div className="space-y-3">
                                             <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest ml-1">알림 발송 시간</label>
-                                            <div className="flex items-center gap-3 px-5 py-3.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl group focus-within:border-indigo-500 transition-all">
-                                                <Clock className="w-4 h-4 text-slate-400 group-focus-within:text-indigo-500" />
+                                            <div className="flex items-center gap-3 px-5 py-3.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl group focus-within:border-teal-500 transition-all">
+                                                <Clock className="w-4 h-4 text-slate-400 group-focus-within:text-teal-500" />
                                                 <input
                                                     type="time"
                                                     value={dept.leader_reminder_time?.substring(0, 5) || '22:00'}
@@ -378,7 +380,7 @@ export default function DepartmentSettingsPage() {
                                             checked={dept.climbing_alert_enabled}
                                             onChange={(e) => setDept({ ...dept, climbing_alert_enabled: e.target.checked })}
                                         />
-                                        <div className="w-12 h-6.5 bg-slate-200 dark:bg-slate-800 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[4px] after:left-[4px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4.5 after:w-4.5 after:transition-all peer-checked:bg-indigo-600 shadow-inner"></div>
+                                        <div className="w-12 h-6.5 bg-slate-200 dark:bg-slate-800 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[4px] after:left-[4px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4.5 after:w-4.5 after:transition-all peer-checked:bg-groo-600 shadow-inner"></div>
                                     </label>
                                 </div>
 
@@ -395,7 +397,7 @@ export default function DepartmentSettingsPage() {
                                                         className={cn(
                                                             "w-10 h-10 rounded-xl font-black text-[11px] transition-all border",
                                                             dept.climbing_alert_day === idx
-                                                                ? "bg-indigo-600 border-indigo-600 text-white shadow-md shadow-indigo-600/10"
+                                                                ? "bg-groo-600 border-groo-600 text-white shadow-md shadow-groo-600/10"
                                                                 : "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-500 hover:border-slate-300"
                                                         )}
                                                     >
@@ -406,8 +408,8 @@ export default function DepartmentSettingsPage() {
                                         </div>
                                         <div className="space-y-3">
                                             <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest ml-1">알림 발송 시간</label>
-                                            <div className="flex items-center gap-3 px-5 py-3.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl group focus-within:border-indigo-500 transition-all">
-                                                <Clock className="w-4 h-4 text-slate-400 group-focus-within:text-indigo-500" />
+                                            <div className="flex items-center gap-3 px-5 py-3.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl group focus-within:border-teal-500 transition-all">
+                                                <Clock className="w-4 h-4 text-slate-400 group-focus-within:text-teal-500" />
                                                 <input
                                                     type="time"
                                                     value={dept.climbing_alert_time?.substring(0, 5) || '20:00'}

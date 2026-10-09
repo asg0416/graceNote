@@ -1,3 +1,12 @@
+import { buildPushMessage } from "../_shared/push-message.ts";
+import { isDevelopmentDeliveryDisabled } from "../_shared/delivery-guard.ts";
+import { getLeaderIdentitySetsByGroup } from "../_shared/leader-identities.ts";
+import { getCurrentGroupAccounts } from "../_shared/current-group-accounts.ts";
+import { isInternalWebhookRequest } from "../_shared/internal-webhook-auth.ts";
+import {
+  calculateIncompleteWeeklyGroups,
+  getNotificationAdminProfiles,
+} from "../_shared/notification-targets.ts";
 // chore: trigger dev deployment 2026-04-11
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
@@ -8,45 +17,6 @@ const FIREBASE_PROJECT_ID = Deno.env.get("FIREBASE_PROJECT_ID");
 const FIREBASE_CLIENT_EMAIL = Deno.env.get("FIREBASE_CLIENT_EMAIL");
 const FIREBASE_PRIVATE_KEY = Deno.env.get("FIREBASE_PRIVATE_KEY");
 type SupabaseClientLike = any;
-
-const profileBelongsToPerson = (memberProfile: any): boolean => {
-  const linkedProfile = Array.isArray(memberProfile?.profiles)
-    ? memberProfile.profiles[0]
-    : memberProfile?.profiles;
-
-  return Boolean(
-    memberProfile?.profile_id
-      && memberProfile?.person_id
-      && (!linkedProfile?.person_id || linkedProfile.person_id === memberProfile.person_id),
-  );
-};
-
-const matchingProfilesForMembership = (
-  membership: any,
-  profilesByPerson: Map<string, any[]>,
-): any[] => {
-  const profiles = profilesByPerson.get(membership.person_id) || [];
-  const directoryId = membership.legacy_member_directory_id;
-  const exactProfiles = directoryId
-    ? profiles.filter(profile => profile.member_directory_id === directoryId)
-    : [];
-
-  if (exactProfiles.length > 0) return exactProfiles;
-
-  return profiles.filter(profile => !profile.member_directory_id);
-};
-
-const buildProfilesByPerson = (memberProfiles: any[] = []): Map<string, any[]> => {
-  const profilesByPerson = new Map<string, any[]>();
-
-  for (const profile of memberProfiles.filter(profileBelongsToPerson)) {
-    const existing = profilesByPerson.get(profile.person_id) || [];
-    existing.push(profile);
-    profilesByPerson.set(profile.person_id, existing);
-  }
-
-  return profilesByPerson;
-};
 
 async function getAccessToken(): Promise<string> {
   const privateKey = FIREBASE_PRIVATE_KEY!.replace(/\\n/g, "\n");
@@ -90,7 +60,13 @@ async function getAccessToken(): Promise<string> {
   return tokenData.access_token;
 }
 
-async function sendPush(accessToken: string, token: string, title: string, body: string, tag = "grace-note-scheduler") {
+async function sendPush(
+  accessToken: string,
+  token: string,
+  title: string,
+  body: string,
+  tag = "grace-note-scheduler",
+): Promise<{ success: boolean; unregistered?: boolean }> {
   const res = await fetch(
     `https://fcm.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/messages:send`,
     {
@@ -100,19 +76,17 @@ async function sendPush(accessToken: string, token: string, title: string, body:
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        message: {
-          token,
-          data: {
-            title,
-            body,
-            tag,
-            link: "/",
-          },
-        },
+        message: buildPushMessage(token, title, body, "/attendance", tag),
       }),
     }
   );
-  return res.ok;
+  if (res.ok) return { success: true };
+  const errorBody = await res.text().catch(() => "");
+  return {
+    success: false,
+    unregistered: errorBody.includes("UNREGISTERED") ||
+      errorBody.includes("registration-token-not-registered"),
+  };
 }
 
 function getCurrentSundayDateKey(nowKST: Date): string {
@@ -153,120 +127,7 @@ async function getLeaderRowsByGroups(
   groupIds: string[],
   includePushPreference = false,
 ): Promise<any[]> {
-  if (groupIds.length === 0) return [];
-
-  const { data: phase2Memberships, error: phase2Error } = await supabase
-    .from("memberships")
-    .select("person_id, group_id, legacy_member_directory_id")
-    .in("group_id", groupIds)
-    .eq("role", "leader")
-    .eq("status", "active");
-
-  if (!phase2Error && (phase2Memberships || []).length > 0) {
-    const personIds = [...new Set((phase2Memberships || []).map((leader: any) => leader.person_id).filter(Boolean))];
-    const memberProfileSelect = includePushPreference
-      ? "person_id, profile_id, member_directory_id, profiles(person_id, push_reminder_enabled)"
-      : "person_id, profile_id, member_directory_id, profiles(person_id)";
-    const { data: memberProfiles, error: profileError } = await supabase
-      .from("member_profiles")
-      .select(memberProfileSelect)
-      .in("person_id", personIds)
-      .not("profile_id", "is", null);
-
-    if (!profileError && (memberProfiles || []).length > 0) {
-      const profilesByPerson = buildProfilesByPerson(memberProfiles || []);
-      const rows: any[] = [];
-      for (const membership of phase2Memberships || []) {
-        for (const profile of matchingProfilesForMembership(membership, profilesByPerson)) {
-          rows.push({
-            profile_id: profile.profile_id,
-            group_id: membership.group_id,
-            profiles: profile.profiles,
-          });
-        }
-      }
-
-      if (rows.length > 0) {
-        return rows;
-      }
-    }
-  }
-
-  const legacySelect = includePushPreference
-    ? "profile_id, group_id, profiles(push_reminder_enabled)"
-    : "profile_id, group_id";
-  const { data: legacyLeaders } = await supabase
-    .from("group_members")
-    .select(legacySelect)
-    .in("group_id", groupIds)
-    .eq("role_in_group", "leader")
-    .eq("is_active", true);
-
-  return legacyLeaders || [];
-}
-
-async function getLeaderDirectoryIdsByGroup(
-  supabase: SupabaseClientLike,
-  groupId: string,
-): Promise<Set<string>> {
-  const { data: phase2Leaders, error: phase2Error } = await supabase
-    .from("memberships")
-    .select("legacy_member_directory_id")
-    .eq("group_id", groupId)
-    .eq("role", "leader")
-    .eq("status", "active")
-    .not("legacy_member_directory_id", "is", null);
-
-  if (!phase2Error && (phase2Leaders || []).length > 0) {
-    return new Set((phase2Leaders || []).map((leader: any) => leader.legacy_member_directory_id).filter(Boolean));
-  }
-
-  const { data: legacyLeaders } = await supabase
-    .from("group_members")
-    .select("member_directory_id")
-    .eq("group_id", groupId)
-    .eq("role_in_group", "leader")
-    .eq("is_active", true);
-
-  const legacyDirectoryIds = [...new Set((legacyLeaders || []).map((leader: any) => leader.member_directory_id).filter(Boolean))];
-  if (legacyDirectoryIds.length === 0) {
-    return new Set();
-  }
-
-  const { data: existingDirectoryRows } = await supabase
-    .from("member_directory")
-    .select("id")
-    .in("id", legacyDirectoryIds);
-
-  return new Set((existingDirectoryRows || []).map((member: any) => member.id).filter(Boolean));
-}
-
-async function getLeaderIdentitySetsByGroup(
-  supabase: SupabaseClientLike,
-  groupId: string,
-): Promise<{ personIds: Set<string>; legacyDirectoryIds: Set<string> }> {
-  const { data: phase2Leaders, error: phase2Error } = await supabase
-    .from("memberships")
-    .select("person_id, legacy_member_directory_id")
-    .eq("group_id", groupId)
-    .eq("role", "leader")
-    .eq("status", "active");
-
-  const personIds = new Set<string>();
-  const legacyDirectoryIds = new Set<string>();
-
-  if (!phase2Error && (phase2Leaders || []).length > 0) {
-    for (const leader of phase2Leaders || []) {
-      if (leader.person_id) personIds.add(leader.person_id);
-      if (leader.legacy_member_directory_id) legacyDirectoryIds.add(leader.legacy_member_directory_id);
-    }
-    return { personIds, legacyDirectoryIds };
-  }
-
-  return {
-    personIds,
-    legacyDirectoryIds: await getLeaderDirectoryIdsByGroup(supabase, groupId),
-  };
+  return getCurrentGroupAccounts(supabase, groupIds, { leadersOnly: true, includePushPreference });
 }
 
 async function getCandidateDisplayNames(
@@ -292,9 +153,9 @@ async function getCandidateDisplayNames(
 
   if (directoryIds.length > 0) {
     const { data: directoryRows } = await supabase
-      .from("member_directory")
-      .select("id, full_name")
-      .in("id", directoryIds);
+      .from("person_department_directory_read")
+      .select("legacy_member_directory_id, full_name")
+      .in("legacy_member_directory_id", directoryIds);
     names.push(...(directoryRows || []).map((member: any) => member.full_name).filter(Boolean));
   }
 
@@ -307,6 +168,30 @@ Deno.serve(async (req: Request) => {
   const force = url.searchParams.get("force") === "true"; // bypass time/day check for manual testing
   const dryRun = url.searchParams.get("dry_run") === "true"; // calculate targets without sending push
   const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
+
+  // Require the private webhook secret even when verify_jwt=false. This keeps
+  // force and dry-run from becoming an unauthenticated service-role oracle.
+  const authorized = await isInternalWebhookRequest(
+    supabase,
+    req.headers.get("x-groo-webhook-secret"),
+    Deno.env.get("NOTIFICATION_WEBHOOK_SECRET"),
+  );
+  if (!authorized) {
+    return new Response(JSON.stringify({ error: "Internal notification authorization required" }), {
+      status: 401,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
+
+  // Development clones may calculate targets, but must never call FCM. Keep
+  // dry-run inspection available for synthetic verification.
+  if (isDevelopmentDeliveryDisabled(SUPABASE_URL, dryRun)) {
+    return new Response(JSON.stringify({ error: "Development delivery is disabled", code: "development_delivery_disabled" }), {
+      status: 503,
+      headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" },
+    });
+  }
+
   const accessToken = dryRun || task === "ensure_current_week" ? "" : await getAccessToken();
 
   const nowKST = new Date(new Date().getTime() + (9 * 60 * 60 * 1000));
@@ -321,7 +206,11 @@ Deno.serve(async (req: Request) => {
   if (!activeDepts?.length) return new Response(JSON.stringify({ log: ["No departments found"] }));
 
   if (task === "all_tasks" || task === "ensure_current_week") {
-    await ensureCurrentWeekRows(supabase, nowKST, force, log);
+    if (dryRun) {
+      log.push("[week_bootstrap] Dry run: skipped ensure_current_week_exists_for_active_churches write");
+    } else {
+      await ensureCurrentWeekRows(supabase, nowKST, force, log);
+    }
   }
 
   if (task === "all_tasks" || task === "leader_reminder") {
@@ -348,21 +237,33 @@ Deno.serve(async (req: Request) => {
 
       if (weeks?.length) {
         const { data: allGroups } = await supabase.from("groups").select("id, name, department_id, church_id").in("department_id", reminderDeptIds);
-        // FIX: attendance table (not attendance_records)
-        const { data: attendedGroups } = await supabase.from("attendance").select("group_id, week_id").in("week_id", weeks.map(w => w.id));
-        const { data: prayedGroups } = await supabase.from("prayer_entries").select("group_id, week_id, status").in("week_id", weeks.map(w => w.id));
+        // group_week_record_submissions is the completion source of truth.
+        // Raw attendance/prayer row existence is insufficient because autosave
+        // can leave only a partial record behind.
+        const { data: submissionRows } = await supabase
+          .from("group_week_record_submissions")
+          .select("group_id, week_id, attendance_submitted_at, prayer_submitted_at, attendance_submission_kind, prayer_submission_kind")
+          .in("week_id", weeks.map(w => w.id));
+        // Prayer rows are retained only to explain a missing submission that
+        // has a draft; they never mark a week complete.
+        const { data: prayerRows } = await supabase
+          .from("prayer_entries")
+          .select("group_id, recorded_group_id, week_id, status")
+          .in("week_id", weeks.map(w => w.id));
 
-        // A group is "complete" only when it has BOTH attendance AND published prayer entries
-        const attendedKeys = new Set((attendedGroups || []).map(g => `${g.group_id}:${g.week_id}`));
-        const publishedPrayerKeys = new Set((prayedGroups || []).filter(g => g.status === 'published').map(g => `${g.group_id}:${g.week_id}`));
-        const draftOnlyKeys = new Set((prayedGroups || []).filter(g => g.status === 'draft').map(g => `${g.group_id}:${g.week_id}`).filter(k => !publishedPrayerKeys.has(k)));
-
-        const incompleteGroups = (allGroups || []).filter(g => {
-          const weekId = weeks.find(w => w.church_id === g.church_id)?.id;
-          if (!weekId) return false;
-          const key = `${g.id}:${weekId}`;
-          return !attendedKeys.has(key) || !publishedPrayerKeys.has(key);
-        });
+        // The submission's group_id is the canonical recorded owner. The
+        // helper also understands recorded_group_id for restored legacy rows.
+        const {
+          attendedKeys,
+          publishedPrayerKeys,
+          draftOnlyKeys,
+          incompleteGroups,
+        } = calculateIncompleteWeeklyGroups(
+          allGroups || [],
+          weeks,
+          submissionRows || [],
+          prayerRows || [],
+        );
 
         log.push(`[leader_reminder] Total groups: ${allGroups?.length || 0}, Attended: ${attendedKeys.size}, Prayed: ${publishedPrayerKeys.size}, Incomplete: ${incompleteGroups.length}`);
         log.push(`[leader_reminder] Incomplete groups: ${incompleteGroups.map(g => g.name).join(', ') || 'none'}`);
@@ -371,11 +272,9 @@ Deno.serve(async (req: Request) => {
           // Build detail per incomplete group: what's missing
           const groupMissing = new Map<string, { name: string; noAttendance: boolean; noPrayer: boolean; hasDraftOnly: boolean }>();
           for (const g of incompleteGroups) {
-            const weekId = weeks.find(w => w.church_id === g.church_id)?.id;
-            if (!weekId) continue;
-            const key = `${g.id}:${weekId}`;
+            const key = `${g.id}:${g.week_id}`;
             groupMissing.set(g.id, {
-              name: g.name,
+              name: g.name || "조",
               noAttendance: !attendedKeys.has(key),
               noPrayer: !publishedPrayerKeys.has(key),
               hasDraftOnly: !publishedPrayerKeys.has(key) && draftOnlyKeys.has(key),
@@ -404,13 +303,14 @@ Deno.serve(async (req: Request) => {
           log.push(`[leader_reminder] Target leaders: ${uniqueLeaderIds.length}`);
 
           if (uniqueLeaderIds.length > 0) {
-            const { data: tokens } = await supabase.from("fcm_tokens").select("token, user_id, device_info").in("user_id", uniqueLeaderIds);
-            // Deduplicate tokens per user+device
-            const seen = new Set();
+            const { data: tokens } = await supabase.from("fcm_tokens").select("token, user_id").in("user_id", uniqueLeaderIds).like("device_info", "native:%");
+            // Keep every current device token. A user can have multiple tokens
+            // for one platform after rotation, and device_info is not a stable
+            // identity for deciding which registration to drop.
+            const seen = new Set<string>();
             const uniqueTokens = (tokens || []).filter(t => {
-              const key = `${t.user_id}:${t.device_info}`;
-              if (seen.has(key)) return false;
-              seen.add(key);
+              if (!t.token || seen.has(t.token)) return false;
+              seen.add(t.token);
               return true;
             });
             log.push(`[leader_reminder] Sending to ${uniqueTokens.length} devices`);
@@ -430,7 +330,15 @@ Deno.serve(async (req: Request) => {
                 const body = `${details.join(", ")} 🙏`;
                 return sendPush(accessToken, t.token, title, body, "grace-note-leader-reminder");
               }));
-              const sent = results.filter(r => r.status === 'fulfilled' && r.value === true).length;
+              const expiredTokens = results.flatMap((result, index) =>
+                result.status === "fulfilled" && result.value.unregistered
+                  ? [uniqueTokens[index].token]
+                  : []
+              );
+              if (expiredTokens.length > 0) {
+                await supabase.from("fcm_tokens").delete().in("token", expiredTokens);
+              }
+              const sent = results.filter(r => r.status === 'fulfilled' && r.value.success).length;
               log.push(`[leader_reminder] Sent: ${sent}/${uniqueTokens.length}`);
             }
           }
@@ -456,7 +364,7 @@ Deno.serve(async (req: Request) => {
 
       const { data: groups } = await supabase
         .from("groups")
-        .select("id, name, climbing_threshold, department_id")
+        .select("id, name, climbing_threshold, department_id, church_id")
         .in("department_id", climbingDeptIds)
         .eq("is_new_member_group", true);
 
@@ -495,27 +403,33 @@ Deno.serve(async (req: Request) => {
 
           if (candidates.length > 0) {
             const memberNames = await getCandidateDisplayNames(supabase, candidates.map(c => c[0]));
-            const leaders = await getLeaderRowsByGroups(supabase, [group.id]);
-            const leaderIds = (leaders || []).map(l => l.profile_id).filter(Boolean);
+            const leaders = await getLeaderRowsByGroups(supabase, [group.id], true);
+            const leaderIds = (leaders || [])
+              .filter((leader) => leader.profiles?.push_reminder_enabled !== false)
+              .map((leader) => leader.profile_id)
+              .filter((id): id is string => Boolean(id));
 
             // Also notify department admins
-            const { data: deptAdmins } = await supabase
-              .from("profiles")
-              .select("id")
-              .eq("department_id", group.department_id)
-              .in("role", ["admin", "system_admin"]);
-            const adminIds = (deptAdmins || []).map(a => a.id);
+            const adminProfiles = await getNotificationAdminProfiles(
+              supabase,
+              group.church_id,
+              group.department_id,
+              { includePushPreference: true },
+            );
+            const adminIds = adminProfiles
+              .filter((profile) => profile.push_reminder_enabled !== false)
+              .map((profile) => profile.id)
+              .filter((id): id is string => Boolean(id));
 
             const allRecipientIds = [...new Set([...leaderIds, ...adminIds])].filter(id => id);
             log.push(`[climbing] Recipients: ${allRecipientIds.length} (leaders: ${leaderIds.length}, admins: ${adminIds.length})`);
 
             if (allRecipientIds.length > 0) {
-              const { data: tokens } = await supabase.from("fcm_tokens").select("token, user_id, device_info").in("user_id", allRecipientIds);
-              const seen = new Set();
+              const { data: tokens } = await supabase.from("fcm_tokens").select("token, user_id").in("user_id", allRecipientIds).like("device_info", "native:%");
+              const seen = new Set<string>();
               const uniqueTokens = (tokens || []).filter(t => {
-                const key = `${t.user_id}:${t.device_info}`;
-                if (seen.has(key)) return false;
-                seen.add(key);
+                if (!t.token || seen.has(t.token)) return false;
+                seen.add(t.token);
                 return true;
               });
               const title = "🧗 등반 예정자 알림";
@@ -525,7 +439,15 @@ Deno.serve(async (req: Request) => {
                 continue;
               }
               const results = await Promise.allSettled(uniqueTokens.map(t => sendPush(accessToken, t.token, title, body, "grace-note-climbing")));
-              const sent = results.filter(r => r.status === 'fulfilled' && r.value === true).length;
+              const expiredTokens = results.flatMap((result, index) =>
+                result.status === "fulfilled" && result.value.unregistered
+                  ? [uniqueTokens[index].token]
+                  : []
+              );
+              if (expiredTokens.length > 0) {
+                await supabase.from("fcm_tokens").delete().in("token", expiredTokens);
+              }
+              const sent = results.filter(r => r.status === 'fulfilled' && r.value.success).length;
               log.push(`[climbing] Sent: ${sent}/${uniqueTokens.length} for candidates: ${memberNames}`);
             }
           }

@@ -1,5 +1,6 @@
 'use client';
 
+import { displayBrandColor } from '@/lib/brandColors';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
@@ -21,7 +22,8 @@ import Link from 'next/link';
 import { cn } from '@/lib/utils';
 import { Modal } from '@/components/Modal';
 import { SeasonBadge } from '@/components/SeasonBadge';
-import { renameMemberDirectoryGroupAssignments } from '@/lib/memberWriteRpc';
+import { updateGroupDetails } from '@/lib/groupWrite';
+import { dialog } from '@/components/DialogProvider';
 
 type ChurchOption = {
     id: string;
@@ -68,7 +70,7 @@ export default function DepartmentsPage() {
     const [assignedDeptId, setAssignedDeptId] = useState<string | null>(null);
 
     const [groupName, setGroupName] = useState('');
-    const [groupColor, setGroupColor] = useState('#4f46e5');
+    const [groupColor, setGroupColor] = useState('#0d9488');
     const [groupActiveFrom, setGroupActiveFrom] = useState('');
     const [groupEndedAt, setGroupEndedAt] = useState('');
     const [isNewMemberGroup, setIsNewMemberGroup] = useState(false);
@@ -85,12 +87,12 @@ export default function DepartmentsPage() {
     const [deleting, setDeleting] = useState(false);
 
     const colorPalette = [
-        { name: 'Indigo', hex: '#4f46e5' },
+        { name: '청록', hex: '#0d9488' },
         { name: 'Emerald', hex: '#10b981' },
         { name: 'Rose', hex: '#f43f5e' },
         { name: 'Amber', hex: '#f59e0b' },
         { name: 'Sky', hex: '#0ea5e9' },
-        { name: 'Violet', hex: '#8b5cf6' },
+        { name: '하늘', hex: '#0284c7' },
         { name: 'Teal', hex: '#14b8a6' },
         { name: 'Slate', hex: '#64748b' }
     ];
@@ -193,7 +195,7 @@ export default function DepartmentsPage() {
                 .from('departments')
                 .select(`
                     *,
-                    groups (*)
+                    groups!groups_department_id_fkey (*)
                 `)
                 .eq('church_id', churchId)
                 .eq('is_active', true);
@@ -291,30 +293,14 @@ export default function DepartmentsPage() {
 
         try {
             if (editingGroup) {
-                // 1. Update the group record
-                const { error } = await supabase
-                    .from('groups')
-                    .update({
-                        name: groupName,
-                        color_hex: groupColor,
-                        active_from: groupActiveFrom || null,
-                        ended_at: groupEndedAt ? `${groupEndedAt}T23:59:59+09:00` : null,
-                        is_new_member_group: isNewMemberGroup,
-                        climbing_threshold: climbingThreshold
-                    })
-                    .eq('id', editingGroup.id);
-                if (error) throw error;
-
-                // 2. Cascade update to members (Sync)
-                // We only need to sync if the name actually changed
-                if (editingGroup.name !== groupName) {
-                    await renameMemberDirectoryGroupAssignments(supabase, {
-                        churchId: currentChurchId,
-                        departmentId: editingGroup.department_id,
-                        oldGroupName: editingGroup.name,
-                        newGroupName: groupName,
-                    });
-                }
+                await updateGroupDetails(supabase, editingGroup.id, {
+                    name: groupName,
+                    color_hex: groupColor,
+                    active_from: groupActiveFrom || null,
+                    ended_at: groupEndedAt ? `${groupEndedAt}T23:59:59+09:00` : null,
+                    is_new_member_group: isNewMemberGroup,
+                    climbing_threshold: climbingThreshold,
+                });
             } else {
                 const { error } = await supabase
                     .from('groups')
@@ -333,13 +319,13 @@ export default function DepartmentsPage() {
             setIsGroupModalOpen(false);
             setEditingGroup(null);
             setGroupName('');
-            setGroupColor('#4f46e5');
+            setGroupColor('#0d9488');
             setGroupActiveFrom('');
             setGroupEndedAt('');
             fetchData(currentChurchId);
         } catch (err: unknown) {
             console.error('Group Submit Error:', err);
-            alert('오류가 발생했습니다: ' + (err instanceof Error ? err.message : '알 수 없는 오류'));
+            await dialog.alert('오류가 발생했습니다: ' + (err instanceof Error ? err.message : '알 수 없는 오류'));
         }
     };
 
@@ -363,7 +349,7 @@ export default function DepartmentsPage() {
             fetchData(currentChurchId!);
             setDeleteTarget(null);
         } catch {
-            alert('부서 종료 중 오류가 발생했습니다.');
+            await dialog.alert('부서 종료 중 오류가 발생했습니다.');
         } finally {
             setDeleting(false);
         }
@@ -387,9 +373,9 @@ export default function DepartmentsPage() {
                         <div className="relative z-50">
                             <button
                                 onClick={() => setIsChurchSelectOpen(!isChurchSelectOpen)}
-                                className="flex items-center gap-3 px-6 py-3.5 bg-white dark:bg-slate-900 border-2 border-slate-100 dark:border-slate-800 rounded-2xl hover:border-indigo-500/50 transition-all shadow-sm group"
+                                className="flex items-center gap-3 px-6 py-3.5 bg-white dark:bg-slate-900 border-2 border-slate-100 dark:border-slate-800 rounded-2xl hover:border-groo-500/50 transition-all shadow-sm group"
                             >
-                                <div className="p-2 rounded-lg bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 dark:text-indigo-400">
+                                <div className="p-2 rounded-lg bg-groo-50 dark:bg-groo-500/10 text-groo-600 dark:text-groo-400">
                                     <Church className="w-5 h-5" />
                                 </div>
                                 <div className="text-left">
@@ -409,7 +395,7 @@ export default function DepartmentsPage() {
                                                 placeholder="교회 검색..."
                                                 value={churchSearch}
                                                 onChange={(e) => setChurchSearch(e.target.value)}
-                                                className="w-full pl-11 pr-4 py-2.5 bg-slate-50 dark:bg-slate-950 border-none rounded-xl focus:ring-2 focus:ring-indigo-500/20 text-sm font-bold"
+                                                className="w-full pl-11 pr-4 py-2.5 bg-slate-50 dark:bg-slate-950 border-none rounded-xl focus:ring-2 focus:ring-teal-500/20 text-sm font-bold"
                                             />
                                         </div>
                                     </div>
@@ -421,7 +407,7 @@ export default function DepartmentsPage() {
                                                 className={cn(
                                                     "w-full flex items-center gap-3 px-4 py-3 rounded-xl text-left transition-colors",
                                                     currentChurchId === church.id
-                                                        ? "bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 dark:text-indigo-400"
+                                                        ? "bg-groo-50 dark:bg-groo-500/10 text-groo-600 dark:text-groo-400"
                                                         : "hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400"
                                                 )}
                                             >
@@ -435,7 +421,7 @@ export default function DepartmentsPage() {
                         </div>
                     ) : (
                         <div className="inline-flex items-center gap-3 px-6 py-4 bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800/60 rounded-2xl">
-                            <Church className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
+                            <Church className="w-5 h-5 text-groo-600 dark:text-groo-400" />
                             <span className="font-black text-slate-900 dark:text-white tracking-tight">{currentChurchName}</span>
                         </div>
                     )}
@@ -444,7 +430,7 @@ export default function DepartmentsPage() {
                 {(isMaster || !assignedDeptId) && (
                     <Link
                         href={`/departments/new/settings${currentChurchId ? `?churchId=${currentChurchId}` : ''}`}
-                        className="w-full lg:w-fit bg-indigo-600 dark:bg-indigo-500 text-white px-6 sm:px-8 py-3.5 sm:py-4 rounded-xl sm:rounded-2xl font-black text-xs sm:text-sm hover:bg-indigo-500 dark:hover:bg-indigo-400 hover:scale-[1.02] transition-all flex items-center justify-center gap-2.5 shadow-xl shadow-indigo-600/10 active:scale-95 border border-indigo-400/20 disabled:opacity-50"
+                        className="w-full lg:w-fit bg-groo-600 dark:bg-groo-500 text-white px-6 sm:px-8 py-3.5 sm:py-4 rounded-xl sm:rounded-2xl font-black text-xs sm:text-sm hover:bg-groo-500 dark:hover:bg-groo-400 hover:scale-[1.02] transition-all flex items-center justify-center gap-2.5 shadow-xl shadow-groo-600/10 active:scale-95 border border-groo-400/20 disabled:opacity-50"
                     >
                         <PlusCircle className="w-4 sm:w-5 h-4 sm:h-5" />
                         신규 부서 추가
@@ -454,7 +440,7 @@ export default function DepartmentsPage() {
 
             {loading ? (
                 <div className="p-32 flex flex-col items-center justify-center gap-6 text-center">
-                    <Loader2 className="w-12 h-12 text-indigo-600 dark:text-indigo-500 animate-spin" />
+                    <Loader2 className="w-12 h-12 text-groo-600 dark:text-groo-500 animate-spin" />
                     <p className="text-slate-400 dark:text-slate-500 font-black uppercase tracking-[0.2em] text-xs">조직 구조를 불러오는 중...</p>
                 </div>
             ) : departments.length === 0 ? (
@@ -470,12 +456,12 @@ export default function DepartmentsPage() {
             ) : (
                 <div className="grid grid-cols-1 gap-6 sm:gap-8">
                     {departments.map((dept) => (
-                        <div key={dept.id} className="bg-white dark:bg-[#111827]/60 border border-slate-200 dark:border-slate-800/80 rounded-2xl sm:rounded-3xl overflow-hidden group hover:border-indigo-300 dark:hover:border-slate-700 transition-all duration-300 shadow-lg dark:shadow-none">
+                        <div key={dept.id} className="bg-white dark:bg-[#111827]/60 border border-slate-200 dark:border-slate-800/80 rounded-2xl sm:rounded-3xl overflow-hidden group hover:border-groo-300 dark:hover:border-slate-700 transition-all duration-300 shadow-lg dark:shadow-none">
                             <div className="p-5 sm:p-8 border-b border-slate-100 dark:border-slate-800/60 bg-slate-50/50 dark:bg-slate-900/40 flex items-center justify-between">
                                 <div className="flex items-center gap-4 sm:gap-6">
                                     <div
                                         className="w-12 sm:w-16 h-12 sm:h-16 rounded-2xl sm:rounded-3xl flex items-center justify-center border"
-                                        style={{ backgroundColor: `${dept.color_hex || '#4f46e5'}15`, color: dept.color_hex || '#4f46e5', borderColor: `${dept.color_hex || '#4f46e5'}30` }}
+                                        style={{ backgroundColor: displayBrandColor(`${dept.color_hex || '#0d9488'}15`), color: displayBrandColor(dept.color_hex || '#0d9488'), borderColor: displayBrandColor(`${dept.color_hex || '#0d9488'}30`) }}
                                     >
                                         <Layers className="w-6 sm:w-8 h-6 sm:h-8" />
                                     </div>
@@ -486,7 +472,7 @@ export default function DepartmentsPage() {
                                                 "text-[8px] sm:text-[10px] font-black uppercase tracking-widest px-2 py-0.5 rounded-md border",
                                                 dept.profile_mode === 'couple'
                                                     ? "bg-rose-500/10 text-rose-600 border-rose-500/20"
-                                                    : "bg-indigo-500/10 text-indigo-600 border-indigo-500/20"
+                                                    : "bg-groo-500/10 text-groo-600 border-groo-500/20"
                                             )}>
                                                 {dept.profile_mode === 'couple' ? '부부/가족형' : '개인별 관리'}
                                             </span>
@@ -504,7 +490,7 @@ export default function DepartmentsPage() {
                                 <div className="flex gap-2 sm:gap-3">
                                     <Link
                                         href={`/departments/${dept.id}/settings`}
-                                        className="w-10 h-10 sm:w-12 sm:h-12 flex items-center justify-center rounded-xl sm:rounded-2xl border border-slate-100 dark:border-slate-800 text-slate-400 dark:text-slate-500 hover:text-indigo-600 dark:hover:text-white hover:bg-slate-50 dark:hover:bg-slate-800 transition-all"
+                                        className="w-10 h-10 sm:w-12 sm:h-12 flex items-center justify-center rounded-xl sm:rounded-2xl border border-slate-100 dark:border-slate-800 text-slate-400 dark:text-slate-500 hover:text-groo-600 dark:hover:text-white hover:bg-slate-50 dark:hover:bg-slate-800 transition-all"
                                         title="부서 및 알림 설정"
                                     >
                                         <Settings className="w-5 h-5" />
@@ -532,7 +518,7 @@ export default function DepartmentsPage() {
                                     </div>
                                     <Link
                                         href={`/regrouping?deptId=${dept.id}${currentChurchId ? `&churchId=${currentChurchId}` : ''}`}
-                                        className="text-[10px] sm:text-[11px] font-black text-indigo-600 dark:text-indigo-400 hover:text-indigo-500 transition-all flex items-center gap-2 uppercase tracking-widest bg-indigo-50 dark:bg-indigo-500/10 px-3 py-1.5 rounded-lg"
+                                        className="text-[10px] sm:text-[11px] font-black text-groo-600 dark:text-groo-400 hover:text-groo-500 transition-all flex items-center gap-2 uppercase tracking-widest bg-groo-50 dark:bg-groo-500/10 px-3 py-1.5 rounded-lg"
                                     >
                                         <Layers className="w-4 h-4" />
                                         조편성 관리
@@ -543,7 +529,7 @@ export default function DepartmentsPage() {
                                         <div key={group.id} className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-3.5 transition-all hover:border-slate-300 hover:shadow-sm dark:border-slate-800 dark:bg-slate-900/40 dark:hover:border-slate-700">
                                             <div className="min-w-0">
                                                 <div className="flex min-w-0 items-center gap-2">
-                                                    <div className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: group.color_hex || dept.color_hex || '#4f46e5' }} />
+                                                    <div className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: displayBrandColor(group.color_hex || dept.color_hex || '#0d9488') }} />
                                                     <span className="truncate text-sm font-black text-slate-800 dark:text-white">{group.name}</span>
                                                 </div>
                                                 {group.is_new_member_group && (
@@ -585,8 +571,8 @@ export default function DepartmentsPage() {
                 <form onSubmit={handleGroupSubmit} className="space-y-8 py-2">
                     <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800/60 p-7 sm:p-8 shadow-sm space-y-8">
                         <div className="flex items-center gap-3.5">
-                            <div className="w-10 h-10 rounded-xl bg-indigo-50 dark:bg-indigo-500/10 flex items-center justify-center">
-                                <Users className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
+                            <div className="w-10 h-10 rounded-xl bg-groo-50 dark:bg-groo-500/10 flex items-center justify-center">
+                                <Users className="w-5 h-5 text-groo-600 dark:text-groo-400" />
                             </div>
                             <h3 className="text-lg font-black text-slate-900 dark:text-white">조 설정</h3>
                         </div>
@@ -600,7 +586,7 @@ export default function DepartmentsPage() {
                                     required
                                     value={groupName}
                                     onChange={(e) => setGroupName(e.target.value)}
-                                    className="w-full px-5 py-3.5 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl focus:outline-none focus:border-indigo-500 text-slate-900 dark:text-white font-black transition-all text-base"
+                                    className="w-full px-5 py-3.5 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl focus:outline-none focus:border-teal-500 text-slate-900 dark:text-white font-black transition-all text-base"
                                     placeholder="예: 1조, 2조 등..."
                                 />
                             </div>
@@ -612,7 +598,7 @@ export default function DepartmentsPage() {
                                         type="date"
                                         value={groupActiveFrom}
                                         onChange={(e) => setGroupActiveFrom(e.target.value)}
-                                        className="w-full px-5 py-3.5 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl focus:outline-none focus:border-indigo-500 text-slate-900 dark:text-white font-black transition-all text-sm"
+                                        className="w-full px-5 py-3.5 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl focus:outline-none focus:border-teal-500 text-slate-900 dark:text-white font-black transition-all text-sm"
                                     />
                                     <p className="text-[10px] font-bold text-slate-400 ml-1">과거 출석/기도 화면에서 이 날짜부터 조가 보입니다.</p>
                                 </div>
@@ -622,7 +608,7 @@ export default function DepartmentsPage() {
                                         type="date"
                                         value={groupEndedAt}
                                         onChange={(e) => setGroupEndedAt(e.target.value)}
-                                        className="w-full px-5 py-3.5 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl focus:outline-none focus:border-indigo-500 text-slate-900 dark:text-white font-black transition-all text-sm"
+                                        className="w-full px-5 py-3.5 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl focus:outline-none focus:border-teal-500 text-slate-900 dark:text-white font-black transition-all text-sm"
                                     />
                                     <p className="text-[10px] font-bold text-slate-400 ml-1">종료일 이후 주차에는 기록이 있을 때만 보입니다.</p>
                                 </div>
@@ -639,7 +625,7 @@ export default function DepartmentsPage() {
                                             onClick={() => setGroupColor(color.hex)}
                                             className={cn(
                                                 "w-10 h-10 rounded-full flex items-center justify-center transition-all hover:scale-110 active:scale-95 border-4",
-                                                groupColor === color.hex ? "border-slate-100 dark:border-slate-800 ring-4 ring-indigo-500/15 shadow-md" : "border-transparent"
+                                                groupColor === color.hex ? "border-slate-100 dark:border-slate-800 ring-4 ring-groo-500/15 shadow-md" : "border-transparent"
                                             )}
                                             style={{ backgroundColor: color.hex }}
                                         >
@@ -651,11 +637,11 @@ export default function DepartmentsPage() {
                                         <button
                                             type="button"
                                             className={cn(
-                                                "w-10 h-10 rounded-full border-2 border-dashed border-slate-300 dark:border-slate-700 flex items-center justify-center transition-all hover:border-indigo-500 active:scale-95 overflow-hidden",
-                                                !colorPalette.some(c => c.hex.toLowerCase() === groupColor.toLowerCase()) && "border-indigo-500 ring-4 ring-indigo-500/10"
+                                                "w-10 h-10 rounded-full border-2 border-dashed border-slate-300 dark:border-slate-700 flex items-center justify-center transition-all hover:border-groo-500 active:scale-95 overflow-hidden",
+                                                !colorPalette.some(c => c.hex.toLowerCase() === groupColor.toLowerCase()) && "border-groo-500 ring-4 ring-groo-500/10"
                                             )}
                                             onClick={() => document.getElementById('group-custom-color-input')?.click()}
-                                            style={{ backgroundColor: !colorPalette.some(c => c.hex.toLowerCase() === groupColor.toLowerCase()) ? groupColor : 'transparent' }}
+                                            style={{ backgroundColor: displayBrandColor(!colorPalette.some(c => c.hex.toLowerCase() === groupColor.toLowerCase()) ? groupColor : 'transparent') }}
                                         >
                                             {!colorPalette.some(c => c.hex.toLowerCase() === groupColor.toLowerCase()) ? (
                                                 <Check className="w-5 h-5 text-white" />
@@ -676,7 +662,7 @@ export default function DepartmentsPage() {
 
                             {/* New Member Group Toggle */}
                             <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-6">
-                                <div className="flex items-center justify-between p-5 bg-indigo-50/30 dark:bg-indigo-500/5 rounded-3xl border border-indigo-100/50 dark:border-indigo-500/10">
+                                <div className="flex items-center justify-between p-5 bg-groo-50/30 dark:bg-groo-500/5 rounded-3xl border border-groo-100/50 dark:border-groo-500/10">
                                     <div className="space-y-0.5">
                                         <h4 className="text-sm font-black text-slate-900 dark:text-white">새가족 조 설정</h4>
                                         <p className="text-[10px] text-slate-500 font-bold">이 조를 새가족을 위한 조로 지정합니다.</p>
@@ -688,7 +674,7 @@ export default function DepartmentsPage() {
                                             checked={isNewMemberGroup}
                                             onChange={(e) => setIsNewMemberGroup(e.target.checked)}
                                         />
-                                        <div className="w-12 h-6.5 bg-slate-200 dark:bg-slate-800 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[4px] after:left-[4px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4.5 after:w-4.5 after:transition-all peer-checked:bg-indigo-600 shadow-inner"></div>
+                                        <div className="w-12 h-6.5 bg-slate-200 dark:bg-slate-800 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[4px] after:left-[4px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4.5 after:w-4.5 after:transition-all peer-checked:bg-groo-600 shadow-inner"></div>
                                     </label>
                                 </div>
 
@@ -703,7 +689,7 @@ export default function DepartmentsPage() {
                                                 required={isNewMemberGroup}
                                                 value={climbingThreshold}
                                                 onChange={(e) => setClimbingThreshold(parseInt(e.target.value))}
-                                                className="w-24 px-5 py-3.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl focus:outline-none focus:border-indigo-500 text-slate-900 dark:text-white font-black transition-all text-sm"
+                                                className="w-24 px-5 py-3.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl focus:outline-none focus:border-teal-500 text-slate-900 dark:text-white font-black transition-all text-sm"
                                             />
                                             <p className="text-xs font-bold text-slate-500">회 출석 시 등반 가능</p>
                                         </div>
@@ -721,9 +707,9 @@ export default function DepartmentsPage() {
                         >
                             취소
                         </button>
-                        <button
+                        <button data-groo-variant="neutralSolid"
                             type="submit"
-                            className="flex-1 py-4 bg-indigo-600 dark:bg-indigo-500 text-white font-black rounded-2xl hover:bg-indigo-500 hover:scale-[1.02] transition-all shadow-xl shadow-indigo-600/10 active:scale-95 text-sm"
+                            className="flex-1 py-4 bg-groo-600 dark:bg-groo-500 text-white font-black rounded-2xl hover:bg-groo-500 hover:scale-[1.02] transition-all shadow-xl shadow-groo-600/10 active:scale-95 text-sm"
                         >
                             {editingGroup ? '수정 완료' : '조 생성완료'}
                         </button>
@@ -770,7 +756,7 @@ export default function DepartmentsPage() {
                                 </div>
                                 <div
                                     className="mt-1 h-10 w-10 shrink-0 rounded-2xl border-4 border-white shadow-sm dark:border-slate-950"
-                                    style={{ backgroundColor: viewingGroup.color_hex || '#4f46e5' }}
+                                    style={{ backgroundColor: displayBrandColor(viewingGroup.color_hex || '#0d9488') }}
                                     aria-label="조 색상"
                                 />
                             </div>
@@ -802,7 +788,7 @@ export default function DepartmentsPage() {
                         <div>
                             <Link
                                 href={`/regrouping?deptId=${viewingGroup.department_id}${currentChurchId ? `&churchId=${currentChurchId}` : ''}`}
-                                className="inline-flex h-12 w-full items-center justify-center rounded-2xl bg-indigo-600 px-5 text-sm font-black text-white transition hover:bg-indigo-500"
+                                className="inline-flex h-12 w-full items-center justify-center rounded-2xl bg-groo-600 px-5 text-sm font-black text-white transition hover:bg-groo-500"
                             >
                                 조편성에서 수정
                             </Link>

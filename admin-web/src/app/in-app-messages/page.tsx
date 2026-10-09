@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
+import { iamMediaObjectPath } from '@/lib/iamMedia';
 import {
     Loader2,
     MonitorSmartphone,
@@ -19,6 +20,7 @@ import {
 } from 'lucide-react';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
+import { dialog } from '@/components/DialogProvider';
 
 function cn(...inputs: ClassValue[]) {
     return twMerge(clsx(inputs));
@@ -27,9 +29,9 @@ function cn(...inputs: ClassValue[]) {
 const TYPE_META: Record<string, { label: string; color: string; bgColor: string; borderColor: string; Icon: any }> = {
     announcement: {
         label: '공지',
-        color: 'text-violet-600 dark:text-violet-400',
-        bgColor: 'bg-violet-50 dark:bg-violet-500/10',
-        borderColor: 'border-violet-200 dark:border-violet-500/20',
+        color: 'text-sky-600 dark:text-sky-400',
+        bgColor: 'bg-sky-50 dark:bg-sky-500/10',
+        borderColor: 'border-sky-200 dark:border-sky-500/20',
         Icon: Bell,
     },
     update: {
@@ -140,15 +142,12 @@ export default function InAppMessagesPage() {
     };
 
     const handleDelete = async (msg: any) => {
-        if (!confirm('메시지를 삭제하시겠습니까? (첨부된 이미지/영상 파일도 스토리지에서 영구 삭제됩니다)')) return;
+        if (!(await dialog.confirm('메시지를 삭제하시겠습니까? 다른 메시지에서 사용 중인 첨부파일은 유지됩니다.', { destructive: true }))) return;
 
         // 삭제할 스토리지 파일 경로 추출
         const pathsToDelete: string[] = [];
-        const extractPath = (url: string | null | undefined) => {
-            if (!url) return null;
-            const match = url.match(/\/iam-images\/(.+)$/);
-            return match ? match[1] : null;
-        };
+        const extractPath = (url: string | null | undefined) =>
+                    iamMediaObjectPath(url, process.env.NEXT_PUBLIC_SUPABASE_URL!);
 
         const p = extractPath(msg.image_url);
         if (p) pathsToDelete.push(p);
@@ -167,7 +166,7 @@ export default function InAppMessagesPage() {
             .eq('id', msg.id);
 
         if (error) {
-            alert(`삭제 실패: ${error.message}`);
+            await dialog.alert(`삭제 실패: ${error.message}`);
             return;
         }
 
@@ -188,7 +187,7 @@ export default function InAppMessagesPage() {
             .update({ is_active: !current })
             .eq('id', id);
         if (error) {
-            alert(`상태 변경 실패: ${error.message}`);
+            await dialog.alert(`상태 변경 실패: ${error.message}`);
             return;
         }
         if (profile) await fetchMessages(profile);
@@ -197,7 +196,7 @@ export default function InAppMessagesPage() {
     if (loading) {
         return (
             <div className="h-[80vh] flex flex-col items-center justify-center gap-4">
-                <Loader2 className="w-10 h-10 text-violet-600 animate-spin" />
+                <Loader2 className="w-10 h-10 text-groo-600 animate-spin" />
                 <p className="text-slate-400 font-bold text-xs uppercase tracking-widest">인앱 메시지 로딩 중...</p>
             </div>
         );
@@ -207,16 +206,16 @@ export default function InAppMessagesPage() {
         <div className="space-y-8 max-w-7xl mx-auto pb-20">
             <header className="flex flex-col md:flex-row md:items-center justify-between gap-6 px-2">
                 <div className="space-y-2">
-                    <div className="inline-flex items-center gap-2 px-3 py-1 bg-violet-50 dark:bg-violet-500/10 border border-violet-100 dark:border-violet-500/20 rounded-full">
-                        <MonitorSmartphone className="w-3.5 h-3.5 text-violet-600 dark:text-violet-400" />
-                        <span className="text-[10px] font-black text-violet-600 dark:text-violet-400 uppercase tracking-widest">앱 내 커뮤니케이션</span>
+                    <div className="inline-flex items-center gap-2 px-3 py-1 bg-groo-50 dark:bg-groo-500/10 border border-groo-100 dark:border-groo-500/20 rounded-full">
+                        <MonitorSmartphone className="w-3.5 h-3.5 text-groo-600 dark:text-groo-400" />
+                        <span className="text-[10px] font-black text-groo-600 dark:text-groo-400 uppercase tracking-widest">앱 내 커뮤니케이션</span>
                     </div>
                     <h1 className="text-3xl sm:text-4xl font-black text-slate-900 dark:text-white tracking-tighter">인앱 메시지 발행</h1>
                     <p className="text-slate-500 font-bold text-xs sm:text-sm tracking-tight">앱 사용자에게 노출되는 공지·업데이트·만족도 조사를 관리합니다.</p>
                 </div>
-                <button
+                <button data-groo-variant="neutralSolid"
                     onClick={() => router.push('/in-app-messages/new')}
-                    className="flex items-center justify-center gap-2 px-6 py-4 bg-violet-600 text-white rounded-2xl font-black text-sm hover:scale-105 active:scale-95 transition-all shadow-xl shadow-violet-500/20"
+                    className="flex items-center justify-center gap-2 px-6 py-4 bg-groo-600 text-white rounded-2xl font-black text-sm hover:scale-105 active:scale-95 transition-all shadow-xl shadow-groo-500/20"
                 >
                     <Plus className="w-5 h-5" />
                     새 메시지 작성
@@ -241,7 +240,7 @@ export default function InAppMessagesPage() {
                                 className={cn(
                                     "group bg-white dark:bg-[#111827]/60 backdrop-blur-xl border rounded-2xl p-5 sm:p-6 transition-all duration-300 shadow-sm",
                                     msg.is_active && !isExpired
-                                        ? "border-slate-200 dark:border-slate-800/60 hover:border-violet-500/40 hover:shadow-xl"
+                                        ? "border-slate-200 dark:border-slate-800/60 hover:border-groo-500/40 hover:shadow-xl"
                                         : "border-slate-100 dark:border-slate-800/30 opacity-60"
                                 )}
                             >
@@ -311,7 +310,7 @@ export default function InAppMessagesPage() {
                                                 {surveyStats[msg.id].count > 0 && (
                                                     <button
                                                         onClick={() => router.push(`/in-app-messages/${msg.id}/responses`)}
-                                                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-violet-50 dark:bg-violet-500/10 border border-violet-200 dark:border-violet-500/20 rounded-xl text-xs font-black text-violet-700 dark:text-violet-400 hover:bg-violet-100 dark:hover:bg-violet-500/20 transition-colors"
+                                                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-groo-50 dark:bg-groo-500/10 border border-groo-200 dark:border-groo-500/20 rounded-xl text-xs font-black text-groo-700 dark:text-groo-400 hover:bg-groo-100 dark:hover:bg-groo-500/20 transition-colors"
                                                     >
                                                         <BarChart3 className="w-3 h-3" />
                                                         응답 보기
@@ -327,13 +326,13 @@ export default function InAppMessagesPage() {
                                         <button
                                             onClick={() => handleToggleActive(msg.id, msg.is_active)}
                                             title={msg.is_active ? '비활성화' : '활성화'}
-                                            className="p-3 bg-slate-50 dark:bg-slate-800 text-slate-400 hover:text-violet-600 dark:hover:text-white hover:bg-violet-50 dark:hover:bg-violet-600/20 rounded-2xl transition-all border border-transparent hover:border-violet-500/30"
+                                            className="p-3 bg-slate-50 dark:bg-slate-800 text-slate-400 hover:text-groo-600 dark:hover:text-white hover:bg-groo-50 dark:hover:bg-groo-600/20 rounded-2xl transition-all border border-transparent hover:border-groo-500/30"
                                         >
                                             {msg.is_active ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
                                         </button>
                                         <button
                                             onClick={() => router.push(`/in-app-messages/${msg.id}/edit`)}
-                                            className="p-3 bg-slate-50 dark:bg-slate-800 text-slate-400 hover:text-indigo-600 dark:hover:text-white hover:bg-indigo-50 dark:hover:bg-indigo-600/20 rounded-2xl transition-all border border-transparent hover:border-indigo-500/30"
+                                            className="p-3 bg-slate-50 dark:bg-slate-800 text-slate-400 hover:text-groo-600 dark:hover:text-white hover:bg-groo-50 dark:hover:bg-groo-600/20 rounded-2xl transition-all border border-transparent hover:border-groo-500/30"
                                         >
                                             <Edit className="w-5 h-5" />
                                         </button>

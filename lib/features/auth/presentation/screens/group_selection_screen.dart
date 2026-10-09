@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:grace_note/features/auth/domain/onboarding_group_identity.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:grace_note/core/theme/app_theme.dart';
 import 'package:grace_note/core/providers/data_providers.dart';
@@ -36,7 +37,6 @@ class _GroupSelectionScreenState extends ConsumerState<GroupSelectionScreen> {
   void initState() {
     super.initState();
     _nameController = TextEditingController(text: widget.prefilledName);
-    debugPrint('GroupSelectionScreen: churchId=${widget.churchId}, matchedData=${widget.matchedData}');
   }
 
   Future<void> _completeOnboarding() async {
@@ -127,19 +127,14 @@ class _GroupSelectionScreenState extends ConsumerState<GroupSelectionScreen> {
               const SizedBox(height: 12),
               groupsAsync.when(
                 data: (groups) {
-                  // 매칭된 그룹명이 있을 경우 자동 선택 시도
                   if (_selectedGroupId == null && widget.matchedData != null) {
-                    final matchedGroupName = widget.matchedData!['group_name'];
-                    if (matchedGroupName != null) {
-                      final matchedGroup = groups.firstWhere(
-                        (g) => g['name'] == matchedGroupName,
-                        orElse: () => <String, dynamic>{},
-                      );
-                      if (matchedGroup.isNotEmpty) {
-                        WidgetsBinding.instance.addPostFrameCallback((_) {
-                          if (mounted) setState(() => _selectedGroupId = matchedGroup['id']);
-                        });
-                      }
+                    final matchedId = resolveOnboardingGroupId(widget.matchedData!, groups);
+                    if (matchedId != null) {
+                      WidgetsBinding.instance.addPostFrameCallback((_) {
+                        if (mounted && _selectedGroupId == null) {
+                          setState(() => _selectedGroupId = matchedId);
+                        }
+                      });
                     }
                   }
 

@@ -1,0 +1,236 @@
+{
+  "status": "local_rehearsal_only_not_release_migration",
+  "baseline": "2026-09-07 prod-full-readonly.dump public/auth/storage restored locally",
+  "allowed_container": "groo-person-replay-20260908-v5",
+  "candidates": [
+    {
+      "path": "supabase/dev-fixtures/disable-local-event-delivery.sql",
+      "scope": "local_fixture_never_production",
+      "order": 1,
+      "sha256": "bf7f24cffaa6a5ca89b94774d6b87e3637b73c28b1e28282545a938884f45514"
+    },
+    {
+      "path": "supabase/migrations/20260907062037_guard_ai_request_quota.sql",
+      "scope": "existing_migration",
+      "order": 2,
+      "sha256": "b1506273e670b54f94b4583d229d5c1f3cfdc1e3c52c884f40c22afe4ca00fe6"
+    },
+    {
+      "order": 3,
+      "path": "supabase/candidates/verified_phone_identity.sql",
+      "sha256": "a25b9cfbd9407b32dc2a33c1b076558ca78f4fe72234d917caa94d3778408776"
+    },
+    {
+      "order": 4,
+      "path": "supabase/candidates/protect_person_write_boundaries.sql",
+      "sha256": "9b082e99fe6a89c456293b9d5630d9832d80463fa3ae2b88d97e800cbc195623"
+    },
+    {
+      "order": 5,
+      "path": "supabase/candidates/attendance_snapshot_authority.sql",
+      "sha256": "44029ac7b01386c11fe1b33ffc96274f92b9c3d94f751691f7cdde8a21df6e97"
+    },
+    {
+      "order": 6,
+      "path": "supabase/candidates/current_season_midweek_member.sql",
+      "sha256": "cd6b4511b329ace9c08e08735b4264015c41d20ff335d8f901d45b6bc90d0fb5"
+    },
+    {
+      "order": 7,
+      "path": "supabase/candidates/restrict_unused_legacy_rpcs.sql",
+      "sha256": "f51de037f41bdbea5fad17d38e0d23715c77b552fbcf0b61539309cc9141fd16"
+    },
+    {
+      "order": 8,
+      "path": "supabase/candidates/document_database_domains.sql",
+      "sha256": "cb1474819e55279de28ad62ec97e5210cdc5b08a981864c56167de5ab0d9aed7"
+    },
+    {
+      "order": 9,
+      "path": "supabase/candidates/preserve_legacy_membership_history.sql",
+      "sha256": "e512324d3b8e3527c874a19645ea9c6829e372bdcd048b2757ed96870d55283a"
+    },
+    {
+      "order": 10,
+      "path": "supabase/candidates/detach_ended_legacy_directory_links.sql",
+      "sha256": "0fab78d8563bf99e2cabbcef49bc5669d180ea8dac9390a5c3b2063237cc5cfb"
+    },
+    {
+      "order": 11,
+      "path": "supabase/candidates/validate_person_references.sql",
+      "sha256": "62494fcc7f073f0e9b14430aca081fc8d283128769b857f06f3b1d05e9c12fb2"
+    },
+    {
+      "order": 12,
+      "path": "supabase/candidates/enforce_single_church_period.sql",
+      "sha256": "c13f2aedf80ce62269aa2eff9f374846f924263b00cfe4fd26575a5e769f3890"
+    },
+    {
+      "order": 13,
+      "path": "supabase/candidates/validate_legacy_directory_reference.sql",
+      "sha256": "6aedafbeb4027ba5d5ecf43660006afa74bf943a2d2de4004b49021b7394aedd"
+    },
+    {
+      "order": 14,
+      "path": "supabase/candidates/protect_profile_person_identity.sql",
+      "sha256": "443afae6262459f3d8adb0252373cc05162bfd871db24dda0f79994e56364dc0"
+    },
+    {
+      "order": 15,
+      "path": "supabase/candidates/scope_person_context_by_church.sql",
+      "sha256": "b88be5b49732e7a0f0cac44c33c37e73d945aa0145f1e5d6be60276d1526345d"
+    },
+    {
+      "order": 16,
+      "path": "supabase/candidates/protect_cross_church_account_claim.sql",
+      "sha256": "7ed6c1b968801f88c5855cd955309ec9bb3eb3da8a5194364baf79c64f6013a1"
+    },
+    {
+      "order": 17,
+      "path": "supabase/candidates/scope_legacy_person_linkage.sql",
+      "sha256": "3c1260f0d5ee6d46cf9d70a7a7cf352659d1364625e0ba85f375779171b0a579"
+    },
+    {
+      "order": 18,
+      "path": "supabase/candidates/decouple_person_church_identity.sql",
+      "sha256": "56f6c9aec7e2feaa7e2f1f9a52d85d917b2d6440a7290b90511dd38b9e4a62a4"
+    },
+    {
+      "order": 19,
+      "path": "supabase/candidates/transfer_person_church.sql",
+      "sha256": "4c79fe51868d01c4b69ff1d3ec2e39cb540c57afafad65fb93a74307cfdfd706"
+    },
+    {
+      "order": 20,
+      "path": "supabase/candidates/retire_legacy_identity_inference.sql",
+      "sha256": "2aa8ea33486a9a17f328439658cda567a1fe0fdff7fae91e1c7f787d656fe037"
+    },
+    {
+      "order": 21,
+      "path": "supabase/candidates/scope_week_creation.sql",
+      "sha256": "8d8bdc264eaa6258893e7392027f47fdb05ef8326ec701fdb312ffb2fbe3a00d"
+    },
+    {
+      "order": 22,
+      "path": "supabase/candidates/preserve_explicit_person_identity.sql",
+      "sha256": "6043f6e737596981a9ad4f2ce42002354838ec9987060d8e2ca27a8fb0dff719"
+    },
+    {
+      "order": 23,
+      "path": "supabase/candidates/require_explicit_person_for_directory_reuse.sql",
+      "sha256": "a322f899e4550c1032be92432753cca5090e922800fe27ff86d8c3011dd6eef0"
+    },
+    {
+      "order": 24,
+      "path": "supabase/candidates/require_verified_account_lookup.sql",
+      "sha256": "5cfb7bf820804d3713accc960e1be1617b1c8ee8393d71b1cb1106fa2e148f6a"
+    },
+    {
+      "order": 25,
+      "path": "supabase/candidates/service_policy_consents.sql",
+      "sha256": "3dd80693a0f9e84414f743830f285c9406e4b3df8485da618254e1fc5437e968"
+    },
+    {
+      "order": 26,
+      "path": "supabase/candidates/require_consents_for_onboarding.sql",
+      "sha256": "5ce6ebe656f6b0b9a4269ca756972268c49fc8acde5ea11231ae2464813c3a78"
+    },
+    {
+      "order": 27,
+      "path": "supabase/candidates/account_deletion_requests.sql",
+      "sha256": "6ce6a7f4b897d1dff252c433459a60f7d9dc805c6e52127d66f35eab1cbfa8fe"
+    },
+    {
+      "order": 28,
+      "path": "supabase/candidates/backfill_explicit_profile_person_links.sql",
+      "sha256": "6ef23304b5746d78f2d084653bcef2aa885d1b6691ee087546c59b2d15471cf7"
+    },
+    {
+      "order": 29,
+      "path": "supabase/candidates/atomic_member_account_link.sql",
+      "sha256": "133070c4a5e37adbe1a86a63f4d14000207947c56a411e4ac8fac4c2aa366a70"
+    },
+    {
+      "order": 30,
+      "path": "supabase/candidates/restrict_trigger_function_execution.sql",
+      "sha256": "22988c8cadae0b5621b262398e0e5e6520a36f077bf02d21470ebdaf574aba57"
+    },
+    {
+      "order": 31,
+      "path": "supabase/candidates/scope_profile_sync_to_current_directories.sql",
+      "sha256": "f37416d796f2daee2061e826b6940a84ebddd212c163e9c1222f54a6d546cd3b"
+    },
+    {
+      "order": 32,
+      "path": "supabase/candidates/resolve_person_write_church.sql",
+      "sha256": "66fdd74e36c0f292a37db28b4be117f06149001fbf584aa49ad9f0f53c5965e1"
+    },
+    {
+      "path": "supabase/candidates/restore_write_rpc_execution_boundaries.sql",
+      "scope": "candidate",
+      "order": 33,
+      "sha256": "b743f4749c4f1bdbf850e5cf39f14eaf5910a9637400b0c1d2a4df106eb443d1"
+    },
+    {
+      "order": 34,
+      "path": "supabase/candidates/canonical_person_edit.sql",
+      "sha256": "a527335fd55ad0411bfc8a068e376a74c31020081ce066c77791b06b4ddee857",
+      "scope": "candidate"
+    },
+    {
+      "order": 35,
+      "path": "supabase/candidates/canonical_person_creation.sql",
+      "sha256": "1c45329ed1eb94a5d92e73a718906f2892eb8c994f8348f3442009f6eafbe1a7",
+      "scope": "candidate"
+    },
+    {
+      "order": 36,
+      "path": "supabase/candidates/atomic_group_rename.sql",
+      "sha256": "522d10deee5f64a6a58b9edfc78cc236953e54173e29e858ab6978d0f6f4d802",
+      "scope": "candidate"
+    },
+    {
+      "order": 37,
+      "path": "supabase/candidates/own_person_prayer_history.sql",
+      "sha256": "7aa076df0511fc19062cf29c65c964cbc7c9f19fbd19755613fe681150c3c668",
+      "scope": "candidate"
+    },
+    {
+      "order": 38,
+      "path": "supabase/candidates/public_lookup_readonly.sql",
+      "sha256": "8708d6bbca379bad84641bcff50a0dbd37a3a361762536a156970829fcf98d90",
+      "scope": "candidate"
+    },
+    {
+      "order": 39,
+      "path": "supabase/candidates/canonical_membership_deactivation.sql",
+      "sha256": "006cdbc237c96abf7deed0524b29a34bb47b61955b4c43aa78f4b1d5c8f0d303",
+      "scope": "candidate"
+    },
+    {
+      "order": 40,
+      "path": "supabase/candidates/person_lifecycle_authority.sql",
+      "sha256": "d8b5c3997699bd44f097365bba1d29b35962efaef12456f3b7e22ed895b25513",
+      "scope": "candidate"
+    },
+    {
+      "order": 41,
+      "path": "supabase/candidates/unambiguous_verified_person_claim.sql",
+      "sha256": "d41460a5cb6f91b62ec6c64e0b69e2b9e67f3593cb78112a85f13c8d45e44993",
+      "scope": "candidate"
+    },
+    {
+      "order": 42,
+      "path": "supabase/candidates/person_based_directory_assignment.sql",
+      "sha256": "8a897bbb2a82d66293198739bf83e9e12fba7032b75a423c942722942358965c",
+      "scope": "candidate"
+    }
+  ],
+  "excluded": {
+    "account_erasure_pipeline.sql": "Independent pipeline; DEV activation approved and applied; excluded from person-only rehearsal",
+    "account-erasure-stages": "Independent erasure deployment; tracked in ACCOUNT_ERASURE_DEPLOYMENT.md",
+    "account_erasure_rollback_before_jobs.sql": "rollback only",
+    "canonical_person_edit_rollback.sql": "Rollback only; validated locally",
+    "canonical_person_creation_rollback.sql": "Rollback only; validated locally"
+  }
+}

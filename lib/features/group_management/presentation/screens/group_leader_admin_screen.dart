@@ -5,6 +5,8 @@ import 'package:grace_note/core/theme/app_theme.dart';
 import 'package:grace_note/core/providers/data_providers.dart';
 import '../../../../core/utils/snack_bar_util.dart';
 import 'package:grace_note/core/widgets/shadcn_spinner.dart';
+import 'package:grace_note/core/widgets/app_dialog.dart';
+import 'package:grace_note/core/widgets/groo_avatar.dart';
 
 class GroupLeaderAdminScreen extends ConsumerStatefulWidget {
   final String groupId;
@@ -17,30 +19,37 @@ class GroupLeaderAdminScreen extends ConsumerStatefulWidget {
   });
 
   @override
-  ConsumerState<GroupLeaderAdminScreen> createState() => _GroupLeaderAdminScreenState();
+  ConsumerState<GroupLeaderAdminScreen> createState() =>
+      _GroupLeaderAdminScreenState();
 }
 
-class _GroupLeaderAdminScreenState extends ConsumerState<GroupLeaderAdminScreen> {
+class _GroupLeaderAdminScreenState
+    extends ConsumerState<GroupLeaderAdminScreen> {
   @override
   Widget build(BuildContext context) {
     final membersAsync = ref.watch(groupMembersProvider(widget.groupId));
-    final profile = ref.watch(userProfileProvider).value;
-    
-    // Fetch group details to check if it's a New Family group
-    final groupsAsync = profile?.departmentId != null 
-        ? ref.watch(departmentGroupsProvider(profile!.departmentId!))
-        : const AsyncValue.data([]);
+    // The active membership feed already contains this group's settings.
+    // Reuse it instead of loading every group in the department for one row.
+    final groupsAsync = ref.watch(userGroupsProvider);
 
     return Scaffold(
       backgroundColor: Colors.white,
       appBar: AppBar(
-        title: const Text('우리 조원 관리', style: TextStyle(fontWeight: FontWeight.w800, color: AppTheme.textMain, fontSize: 17, fontFamily: 'Pretendard', letterSpacing: -0.5)),
+        title: const Text('우리 조원 관리',
+            style: TextStyle(
+                fontWeight: FontWeight.w800,
+                color: AppTheme.textMain,
+                fontSize: 17,
+                fontFamily: 'Pretendard',
+                letterSpacing: -0.5)),
         centerTitle: true,
         backgroundColor: Colors.white,
         elevation: 0,
-        shape: const Border(bottom: BorderSide(color: AppTheme.border, width: 1)),
+        shape:
+            const Border(bottom: BorderSide(color: AppTheme.border, width: 1)),
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new, color: AppTheme.textMain, size: 20),
+          icon: const Icon(Icons.arrow_back_ios_new,
+              color: AppTheme.textMain, size: 20),
           onPressed: () => context.pop(),
         ),
       ),
@@ -51,18 +60,21 @@ class _GroupLeaderAdminScreenState extends ConsumerState<GroupLeaderAdminScreen>
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                   const Icon(Icons.people_outline_rounded, size: 60, color: AppTheme.divider),
-                   const SizedBox(height: 16),
-                   const Text('등록된 조원이 없습니다.', style: TextStyle(color: AppTheme.textSub)),
-                   const SizedBox(height: 24),
-                   ElevatedButton.icon(
-                     onPressed: () => context.push('/more/group-admin/member-edit', extra: {
-                       'groupId': widget.groupId,
-                       'groupName': widget.groupName,
-                     }),
-                     icon: const Icon(Icons.add_rounded),
-                     label: const Text('첫 조원 추가하기'),
-                   ),
+                  const Icon(Icons.people_outline_rounded,
+                      size: 60, color: AppTheme.divider),
+                  const SizedBox(height: 16),
+                  const Text('등록된 조원이 없습니다.',
+                      style: TextStyle(color: AppTheme.textSub)),
+                  const SizedBox(height: 24),
+                  ElevatedButton.icon(
+                    onPressed: () =>
+                        context.push('/more/group-admin/member-edit', extra: {
+                      'groupId': widget.groupId,
+                      'groupName': widget.groupName,
+                    }),
+                    icon: const Icon(Icons.add_rounded),
+                    label: const Text('첫 조원 추가하기'),
+                  ),
                 ],
               ),
             );
@@ -71,17 +83,19 @@ class _GroupLeaderAdminScreenState extends ConsumerState<GroupLeaderAdminScreen>
           // Check New Family Group Status
           bool isNewFamilyGroup = false;
           int climbingThreshold = 4;
-          
-          if (groupsAsync.hasValue && groupsAsync.value != null) {
-            final currentGroup = groupsAsync.value!.cast<Map<String, dynamic>?>().firstWhere(
-              (g) => g?['id'] == widget.groupId,
-              orElse: () => null,
-            );
-            if (currentGroup != null) {
-              isNewFamilyGroup = currentGroup['is_new_member_group'] ?? false;
-              climbingThreshold = currentGroup['climbing_threshold'] ?? 4;
-            }
+
+          final currentGroup = groupsAsync.valueOrNull?.firstWhere(
+            (group) => group['group_id'] == widget.groupId,
+            orElse: () => const <String, dynamic>{},
+          );
+          if (currentGroup != null && currentGroup.isNotEmpty) {
+            isNewFamilyGroup = currentGroup['is_new_member_group'] == true;
+            climbingThreshold =
+                (currentGroup['climbing_threshold'] as num?)?.toInt() ?? 4;
           }
+          final climbingProgressAsync = isNewFamilyGroup
+              ? ref.watch(groupClimbingProgressProvider(widget.groupId))
+              : null;
 
           return Column(
             children: [
@@ -92,7 +106,20 @@ class _GroupLeaderAdminScreenState extends ConsumerState<GroupLeaderAdminScreen>
                   itemCount: members.length,
                   itemBuilder: (context, index) {
                     final member = members[index];
-                    return _buildMemberTile(context, ref, member, isNewFamilyGroup, climbingThreshold);
+                    final progressReady =
+                        climbingProgressAsync?.hasValue == true &&
+                            climbingProgressAsync?.isLoading != true;
+                    final progressCount = climbingProgressAsync
+                            ?.valueOrNull?[member['id']?.toString()] ??
+                        0;
+                    return _buildMemberTile(
+                      context,
+                      member,
+                      isNewFamilyGroup,
+                      climbingThreshold,
+                      progressReady,
+                      progressCount,
+                    );
                   },
                 ),
               ),
@@ -107,9 +134,10 @@ class _GroupLeaderAdminScreenState extends ConsumerState<GroupLeaderAdminScreen>
           'groupId': widget.groupId,
           'groupName': widget.groupName,
         }),
-        backgroundColor: AppTheme.primaryViolet,
+        backgroundColor: AppTheme.brandInk,
         icon: const Icon(Icons.add_rounded, color: Colors.white),
-        label: const Text('조원 추가', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+        label: const Text('조원 추가',
+            style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
       ),
     );
   }
@@ -123,8 +151,8 @@ class _GroupLeaderAdminScreenState extends ConsumerState<GroupLeaderAdminScreen>
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: [
-            Color(0xFF8B5CF6),
-            Color(0xFF6366F1),
+            AppTheme.chartAccent,
+            AppTheme.brandPressed,
           ],
         ),
         borderRadius: BorderRadius.circular(24),
@@ -151,15 +179,27 @@ class _GroupLeaderAdminScreenState extends ConsumerState<GroupLeaderAdminScreen>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(widget.groupName, style: const TextStyle(color: Colors.white70, fontSize: 13, fontWeight: FontWeight.w600, fontFamily: 'Pretendard')),
+                  Text(widget.groupName,
+                      style: const TextStyle(
+                          color: Colors.white70,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          fontFamily: 'Pretendard')),
                   const SizedBox(height: 4),
-                  const Text('조원 명단 관리', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w900, fontFamily: 'Pretendard', letterSpacing: -0.5)),
+                  const Text('조원 명단 관리',
+                      style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 22,
+                          fontWeight: FontWeight.w900,
+                          fontFamily: 'Pretendard',
+                          letterSpacing: -0.5)),
                   const SizedBox(height: 20),
                   Row(
                     children: [
                       _buildSimpleStat('총원', '${members.length}명'),
                       const SizedBox(width: 12),
-                      _buildSimpleStat('앱 연결', '${members.where((m) => m['profile_id'] != null).length}명'),
+                      _buildSimpleStat('앱 연결',
+                          '${members.where((m) => m['profile_id'] != null).length}명'),
                     ],
                   ),
                 ],
@@ -182,18 +222,37 @@ class _GroupLeaderAdminScreenState extends ConsumerState<GroupLeaderAdminScreen>
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(label, style: const TextStyle(color: Colors.white70, fontSize: 11, fontFamily: 'Pretendard')),
+          Text(label,
+              style: const TextStyle(
+                  color: Colors.white70,
+                  fontSize: 11,
+                  fontFamily: 'Pretendard')),
           const SizedBox(width: 6),
-          Text(value, style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w800, fontFamily: 'Pretendard')),
+          Text(value,
+              style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                  fontFamily: 'Pretendard')),
         ],
       ),
     );
   }
 
-  Widget _buildMemberTile(BuildContext context, WidgetRef ref, Map<String, dynamic> member, bool isNewFamilyGroup, int threshold) {
+  Widget _buildMemberTile(
+    BuildContext context,
+    Map<String, dynamic> member,
+    bool isNewFamilyGroup,
+    int threshold,
+    bool progressReady,
+    int progressCount,
+  ) {
     final bool isLinked = member['profile_id'] != null;
     final bool isLeader = member['role_in_group'] == 'leader';
-    
+    final profile = member['profiles'];
+    final avatarUrl = member['avatar_url']?.toString() ??
+        (profile is Map ? profile['avatar_url']?.toString() : null);
+
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
@@ -202,109 +261,112 @@ class _GroupLeaderAdminScreenState extends ConsumerState<GroupLeaderAdminScreen>
         border: Border.all(color: AppTheme.divider),
       ),
       child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8), 
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
         leading: Stack(
           children: [
-            CircleAvatar(
-              backgroundColor: AppTheme.primaryViolet.withOpacity(0.1),
-              child: Text(member['full_name'][0], style: const TextStyle(color: AppTheme.primaryViolet, fontWeight: FontWeight.bold)),
+            GrooAvatar(
+              imageUrl: avatarUrl,
+              radius: 20,
+              backgroundColor: AppTheme.brandInk.withOpacity(0.1),
             ),
-            if (isNewFamilyGroup && !isLeader)
+            if (isNewFamilyGroup &&
+                !isLeader &&
+                progressReady &&
+                progressCount >= threshold)
               Positioned(
                 right: -2,
                 bottom: -2,
-                child: Consumer(
-                  builder: (context, ref, _) {
-                    final progressAsync = ref.watch(memberClimbingProgressProvider('${member['id']}:${widget.groupId}'));
-                    return progressAsync.when(
-                      data: (count) {
-                        if (count >= threshold) {
-                          return Container(
-                            padding: const EdgeInsets.all(2),
-                            decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
-                            child: const Icon(Icons.check_circle, color: Colors.green, size: 16),
-                          );
-                        }
-                        return const SizedBox.shrink();
-                      },
-                      loading: () => const SizedBox.shrink(),
-                      error: (_,__) => const SizedBox.shrink(),
-                    );
-                  }
+                child: Container(
+                  padding: const EdgeInsets.all(2),
+                  decoration: const BoxDecoration(
+                      color: Colors.white, shape: BoxShape.circle),
+                  child: const Icon(Icons.check_circle,
+                      color: Colors.green, size: 16),
                 ),
               ),
           ],
         ),
         title: Row(
           children: [
-            Text(member['full_name'], style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+            Text(member['full_name'],
+                style:
+                    const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
             const SizedBox(width: 8),
             if (isLinked)
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(color: Colors.green.withOpacity(0.1), borderRadius: BorderRadius.circular(8)),
-                child: const Text('연결됨', style: TextStyle(color: Colors.green, fontSize: 10, fontWeight: FontWeight.bold)),
+                decoration: BoxDecoration(
+                    color: Colors.green.withOpacity(0.1),
+                    borderRadius: BorderRadius.circular(8)),
+                child: const Text('연결됨',
+                    style: TextStyle(
+                        color: Colors.green,
+                        fontSize: 10,
+                        fontWeight: FontWeight.bold)),
               ),
           ],
         ),
         subtitle: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(member['phone'] ?? '연락처 없음', style: const TextStyle(fontSize: 12, color: AppTheme.textSub)),
-            if (isNewFamilyGroup && !isLeader) ...[
+            Text(member['phone'] ?? '연락처 없음',
+                style: const TextStyle(fontSize: 12, color: AppTheme.textSub)),
+            if (isNewFamilyGroup && !isLeader && progressReady) ...[
               const SizedBox(height: 6),
-              Consumer(
-                builder: (context, ref, _) {
-                  final progressAsync = ref.watch(memberClimbingProgressProvider('${member['id']}:${widget.groupId}'));
-                  return progressAsync.when(
-                    data: (count) {
-                      final isComplete = count >= threshold;
-                      return Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: isComplete ? AppTheme.primaryViolet.withOpacity(0.1) : Colors.amber.withOpacity(0.1),
-                              borderRadius: BorderRadius.circular(6),
-                              border: Border.all(
-                                color: isComplete ? AppTheme.primaryViolet.withOpacity(0.5) : Colors.amber.withOpacity(0.5),
-                                width: 0.5,
-                              ),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  isComplete ? Icons.check_circle_rounded : Icons.trending_up, 
-                                  size: 11, 
-                                  color: isComplete ? AppTheme.primaryViolet : Colors.amber.shade800
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  isComplete ? '등반 완료' : '등반 $count / $threshold',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w700,
-                                    color: isComplete ? AppTheme.primaryViolet : Colors.amber.shade800,
-                                  ),
-                                ),
-                              ],
-                            ),
+              Row(
+                children: [
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: progressCount >= threshold
+                          ? AppTheme.brandInk.withOpacity(0.1)
+                          : Colors.amber.withOpacity(0.1),
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(
+                        color: progressCount >= threshold
+                            ? AppTheme.brandInk.withOpacity(0.5)
+                            : Colors.amber.withOpacity(0.5),
+                        width: 0.5,
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                            progressCount >= threshold
+                                ? Icons.check_circle_rounded
+                                : Icons.trending_up,
+                            size: 11,
+                            color: progressCount >= threshold
+                                ? AppTheme.brandInk
+                                : Colors.amber.shade800),
+                        const SizedBox(width: 4),
+                        Text(
+                          progressCount >= threshold
+                              ? '등반 완료'
+                              : '등반 $progressCount / $threshold',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: progressCount >= threshold
+                                ? AppTheme.brandInk
+                                : Colors.amber.shade800,
                           ),
-                        ],
-                      );
-                    },
-                    loading: () => const SizedBox.shrink(),
-                    error: (_,__) => const SizedBox.shrink(),
-                  );
-                },
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
             ],
           ],
         ),
         trailing: IconButton(
-          icon: const Icon(Icons.edit_outlined, size: 20, color: AppTheme.textSub),
-          onPressed: () => context.push('/more/group-admin/member-edit', extra: {
+          icon: const Icon(Icons.edit_outlined,
+              size: 20, color: AppTheme.textSub),
+          onPressed: () =>
+              context.push('/more/group-admin/member-edit', extra: {
             'groupId': widget.groupId,
             'groupName': widget.groupName,
             'member': member,
@@ -316,18 +378,21 @@ class _GroupLeaderAdminScreenState extends ConsumerState<GroupLeaderAdminScreen>
   }
 
   // _confirmDelete method remains same
-  Future<void> _confirmDelete(BuildContext context, WidgetRef ref, Map<String, dynamic> member) async {
-    final confirm = await showDialog<bool>(
+  Future<void> _confirmDelete(
+      BuildContext context, WidgetRef ref, Map<String, dynamic> member) async {
+    final confirm = await showAppDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => AppAlertDialog(
         title: const Text('조원 삭제'),
-        content: Text('${member['full_name']}님을 우리 조 명단에서 삭제하시겠습니까? (기존 기록은 보존됩니다)'),
+        content:
+            Text('${member['full_name']}님을 우리 조 명단에서 삭제하시겠습니까? (기존 기록은 보존됩니다)'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('취소')),
           TextButton(
-            onPressed: () => Navigator.pop(context, true), 
-            child: const Text('삭제', style: TextStyle(color: Colors.red))
-          ),
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('취소')),
+          TextButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('삭제', style: TextStyle(color: Colors.red))),
         ],
       ),
     );
@@ -336,7 +401,8 @@ class _GroupLeaderAdminScreenState extends ConsumerState<GroupLeaderAdminScreen>
       try {
         await ref.read(repositoryProvider).deleteDirectoryMember(member['id']);
         ref.invalidate(groupMembersProvider(widget.groupId));
-        if (context.mounted) SnackBarUtil.showSnackBar(context, message: '삭제되었습니다.');
+        if (context.mounted)
+          SnackBarUtil.showSnackBar(context, message: '삭제되었습니다.');
       } catch (e) {
         if (context.mounted) {
           SnackBarUtil.showSnackBar(

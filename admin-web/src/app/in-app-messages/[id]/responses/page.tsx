@@ -5,11 +5,12 @@ import { useRouter, useParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import {
   Loader2, ArrowLeft, Star, Users,
-  MonitorSmartphone, ChevronRight, X,
+  MonitorSmartphone, ChevronRight,
 } from 'lucide-react';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import type { SurveyQuestion } from '../../SurveyBuilder';
+import { Modal } from '@/components/Modal';
 
 function cn(...inputs: ClassValue[]) { return twMerge(clsx(inputs)); }
 
@@ -153,7 +154,7 @@ function AggregateCard({ q, responses }: { q: SurveyQuestion; responses: SurveyR
                 <span className="text-slate-400">{count}명 ({pct}%)</span>
               </div>
               <div className="h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
-                <div className="h-full bg-violet-500 rounded-full transition-all duration-500" style={{ width: `${pct}%` }} />
+                <div className="h-full bg-sky-500 rounded-full transition-all duration-500" style={{ width: `${pct}%` }} />
               </div>
             </div>
           ))}
@@ -210,7 +211,7 @@ function ResponseSlideOver({
       return (
         <div className="flex flex-wrap gap-1">
           {(val as string[]).map((v, i) => (
-            <span key={i} className="text-xs bg-violet-100 dark:bg-violet-900/30 text-violet-700 dark:text-violet-300 px-2 py-0.5 rounded-full font-bold">
+            <span key={i} className="text-xs bg-groo-100 dark:bg-groo-900/30 text-groo-700 dark:text-groo-300 px-2 py-0.5 rounded-full font-bold">
               {v}
             </span>
           ))}
@@ -221,24 +222,14 @@ function ResponseSlideOver({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end">
-      <div className="absolute inset-0 bg-black/40" onClick={onClose} />
-      <div className="relative w-full max-w-md bg-white dark:bg-slate-900 h-full overflow-y-auto shadow-2xl p-6 space-y-5">
-        <div className="flex items-center justify-between">
-          <div>
-            <p className="font-black text-slate-800 dark:text-white">
-              {response.user?.full_name ?? '알 수 없음'}
-            </p>
-            <p className="text-xs text-slate-400 mt-0.5">{formatDate(response.created_at)}</p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-2 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-white transition-colors"
-          >
-            <X size={18} />
-          </button>
-        </div>
+    <Modal
+      isOpen
+      onClose={onClose}
+      title={response.user?.full_name ?? '알 수 없음'}
+      subtitle={formatDate(response.created_at)}
+      maxWidth="md"
+      contentClassName="p-6"
+    >
         <div className="space-y-4">
           {questions.map((q, i) => (
             <div key={q.id} className="space-y-1.5">
@@ -247,8 +238,7 @@ function ResponseSlideOver({
             </div>
           ))}
         </div>
-      </div>
-    </div>
+    </Modal>
   );
 }
 
@@ -314,7 +304,7 @@ export default function SurveyResponsesPage() {
   if (loading) {
     return (
       <div className="h-[80vh] flex flex-col items-center justify-center gap-4">
-        <Loader2 className="w-10 h-10 text-violet-600 animate-spin" />
+        <Loader2 className="w-10 h-10 text-groo-600 animate-spin" />
         <p className="text-slate-400 font-bold text-xs uppercase tracking-widest">응답 불러오는 중...</p>
       </div>
     );
@@ -389,10 +379,10 @@ export default function SurveyResponsesPage() {
                   key={r.id}
                   type="button"
                   onClick={() => setSelectedResponse(r)}
-                  className="w-full flex items-center gap-4 p-4 bg-white dark:bg-[#111827]/60 border border-slate-200 dark:border-slate-800/60 rounded-2xl hover:border-violet-300 dark:hover:border-violet-700 transition-all text-left"
+                  className="w-full flex items-center gap-4 p-4 bg-white dark:bg-[#111827]/60 border border-slate-200 dark:border-slate-800/60 rounded-2xl hover:border-groo-300 dark:hover:border-groo-700 transition-all text-left"
                 >
-                  <div className="w-9 h-9 rounded-full bg-violet-100 dark:bg-violet-900/30 flex items-center justify-center shrink-0">
-                    <span className="text-xs font-black text-violet-600 dark:text-violet-300">
+                  <div className="w-9 h-9 rounded-full bg-groo-100 dark:bg-groo-900/30 flex items-center justify-center shrink-0">
+                    <span className="text-xs font-black text-groo-600 dark:text-groo-300">
                       {r.user?.full_name?.[0] ?? '?'}
                     </span>
                   </div>

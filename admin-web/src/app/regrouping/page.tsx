@@ -52,16 +52,15 @@ import {
     isUnassignedPlaceholderPairedWithRemovedMembership,
     buildRegroupingSuppressedHistoricalTargetKeys,
 } from '@/lib/regroupingSeasonUiState';
-import { assertPhase2MemberDirectorySync } from '@/lib/phase2WriteGuards';
-import { saveRegroupingMemberships } from '@/lib/memberWriteRpc';
 import {
-    applyRegroupingSeason,
-    createRegroupingSeason,
-    deletePendingRegroupingSeason,
-    registerCurrentRegroupingSeason,
-    saveRegroupingSeasonDraft,
-    updateCurrentRegroupingGroupPeriods,
-    updateRegroupingSeason,
+  applyRegroupingSeason,
+  createRegroupingSeason,
+  deletePendingRegroupingSeason,
+  registerCurrentRegroupingSeason,
+  saveCanonicalRegroupingMemberships,
+  saveRegroupingSeasonDraft,
+  updateCurrentRegroupingGroupPeriods,
+  updateRegroupingSeason,
 } from '@/lib/regroupingSeasonsRpc';
 import {
     buildRegroupingSeasonAssignmentsPayload,
@@ -70,6 +69,14 @@ import {
     mapRegroupingSeasonDraftToBoard,
     mergeAppliedSeasonMemberWithLiveMembership,
 } from '@/lib/regroupingSeasonPayloads';
+import {
+    mapCanonicalRegroupingMember,
+    selectCanonicalRegroupingAssignmentRow,
+} from '@/lib/regroupingCanonicalMembers';
+import {
+    PERSON_DEPARTMENT_DIRECTORY_DETAIL_SELECT,
+    type CanonicalDirectoryRow,
+} from '@/lib/personDepartmentDirectoryDetail';
 import { applyBulkMemberPeriods, clampPeriodUpdate } from '@/lib/regroupingPeriodBulk';
 import {
     shouldFetchLiveRegroupingBoardForDepartment,
@@ -77,6 +84,7 @@ import {
 } from '@/lib/regroupingNavigationState';
 import { canApplyRegroupingSeason, canDeletePendingRegroupingSeason } from '@/lib/regroupingSeasonActions';
 import { SeasonChangeHistoryPanel } from './SeasonChangeHistoryPanel';
+import { dialog } from '@/components/DialogProvider';
 
 const toDateInputValue = (date: Date) => {
     const year = date.getFullYear();
@@ -228,7 +236,7 @@ const getSeasonStatusMeta = (season: any, todayInputValue: string) => {
             label: '적용 대기',
             description: '적용 주차 전까지 앱과 출석/기도에는 반영되지 않습니다.',
             icon: Clock3,
-            className: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+            className: 'bg-teal-50 text-teal-700 border-teal-200',
         };
     }
 
@@ -241,8 +249,9 @@ const getSeasonStatusMeta = (season: any, todayInputValue: string) => {
 };
 
 const getRegroupingIdentityKey = (member: any) => {
-    const normalizedPhone = (member.phone || '').replace(/[^0-9]/g, '');
-    return member.phase2_person_id || member.person_id || `${member.full_name}|${normalizedPhone}`;
+    // Canonical person identity is required. Display name/phone matching can
+    // merge two different people and is not a valid regrouping identity.
+    return member.person_id || member.phase2_person_id || member.membership_id || member.phase2_membership_id || '';
 };
 
 const isRegroupingRemovedMembershipRow = (member: any) => {
@@ -290,16 +299,9 @@ const getRegroupingStableMembershipKey = (member: any) => {
     const membershipId = member.phase2_membership_id || member.membership_id || member.source_membership_id;
     if (membershipId) return `membership:${membershipId}`;
 
-    const memberId = String(member.id || '');
-    const sourceDirectoryId = member.source_member_directory_id ||
-        (
-            memberId &&
-            !memberId.startsWith('season-') &&
-            !memberId.startsWith('temp-') &&
-            !memberId.startsWith('removed-')
-                ? memberId
-                : null
-        );
+    // The legacy directory id is an explicit nullable pointer. A board row
+    // id (especially a temporary id) must never be reinterpreted as one.
+    const sourceDirectoryId = member.source_member_directory_id || null;
     const sourceGroupKey =
         member.previous_source_group_id ||
         member.source_membership_group_id ||
@@ -594,7 +596,7 @@ export default function RegroupingPage() {
     return (
         <Suspense fallback={
             <div className="h-96 flex flex-col items-center justify-center gap-4">
-                <Loader2 className="w-10 h-10 text-indigo-600 animate-spin" />
+                <Loader2 className="w-10 h-10 text-groo-600 animate-spin" />
                 <p className="text-slate-400 font-black text-xs uppercase tracking-widest">데이터 로딩 중...</p>
             </div>
         }>
@@ -648,22 +650,22 @@ function RegroupingPageInner() {
     const [currentRegistrationStartWeek, setCurrentRegistrationStartWeek] = useState(getCurrentSundayInputValue);
     const [currentRegistrationEndWeek, setCurrentRegistrationEndWeek] = useState(() => addWeeksToDateInput(getCurrentSundayInputValue(), 24));
     const [deletingSeasonId, setDeletingSeasonId] = useState<string | null>(null);
-    const [, setPhase2RegroupingCheck] = useState<{
+    const [, setCanonicalRegroupingCheck] = useState<{
         status: 'idle' | 'ok' | 'warning' | 'unavailable';
-        legacyActiveCount: number;
-        phase2ActiveCount: number;
-        legacyActivePersonCount: number;
-        phase2ActivePersonCount: number;
+        loadedCount: number;
+        canonicalCount: number;
+        loadedPersonCount: number;
+        canonicalPersonCount: number;
         issueCount: number;
         message: string;
     }>({
         status: 'idle',
-        legacyActiveCount: 0,
-        phase2ActiveCount: 0,
-        legacyActivePersonCount: 0,
-        phase2ActivePersonCount: 0,
+        loadedCount: 0,
+        canonicalCount: 0,
+        loadedPersonCount: 0,
+        canonicalPersonCount: 0,
         issueCount: 0,
-        message: 'Phase 2 진단 대기 중'
+        message: '정본 연결 진단 대기 중'
     });
 
     const [hasChanges, setHasChanges] = useState(false);
@@ -1002,51 +1004,6 @@ function RegroupingPageInner() {
         setBoardBaselineArchivedGroups([]);
     };
 
-    const fetchPhase2PersonMap = async (directoryIds: string[]) => {
-        if (directoryIds.length === 0) return new Map<string, string>();
-
-        const { data, error } = await supabase
-            .from('member_profiles')
-            .select('person_id, member_directory_id')
-            .in('member_directory_id', directoryIds);
-
-        if (error) throw error;
-
-        return new Map(
-            (data || [])
-                .filter(profile => profile.member_directory_id && profile.person_id)
-                .map(profile => [profile.member_directory_id as string, profile.person_id as string])
-        );
-    };
-
-    const fetchPhase2ActiveMembershipMap = async (directoryIds: string[], churchId: string, deptId: string) => {
-        if (directoryIds.length === 0) return new Map<string, any>();
-
-        const { data, error } = await supabase
-            .from('memberships')
-            .select('id, person_id, legacy_member_directory_id, group_id, role, starts_at, ends_at, updated_at')
-            .eq('church_id', churchId)
-            .eq('department_id', deptId)
-            .eq('status', 'active')
-            .in('legacy_member_directory_id', directoryIds)
-            .or(`starts_at.is.null,starts_at.lt.${addWeeksToDateInput(getCurrentSundayInputValue(), 1)}`)
-            .or(`ends_at.is.null,ends_at.gte.${getCurrentSundayInputValue()}`)
-            .order('starts_at', { ascending: false })
-            .order('updated_at', { ascending: false });
-
-        if (error) throw error;
-
-        const membershipByDirectoryId = new Map<string, any>();
-        for (const membership of data || []) {
-            if (!membership.legacy_member_directory_id) continue;
-            const directoryId = membership.legacy_member_directory_id as string;
-            if (!membershipByDirectoryId.has(directoryId)) {
-                membershipByDirectoryId.set(directoryId, membership);
-            }
-        }
-        return membershipByDirectoryId;
-    };
-
     const fetchLiveMembersForCurrentSeasonPlan = async (
         season: { church_id: string; department_id: string; status: string; effective_week_date: string; end_week_date?: string | null },
         planGroups: any[]
@@ -1057,63 +1014,32 @@ function RegroupingPageInner() {
         if (season.effective_week_date > currentWeek) return [];
         if (season.end_week_date && season.end_week_date < currentWeek) return [];
 
-        const { data: directoryRows, error: directoryError } = await supabase
-            .from('member_directory')
-            .select('*')
+        const { data: rawCanonicalRows, error: canonicalError } = await supabase
+            .from('person_department_directory_read')
+            .select(PERSON_DEPARTMENT_DIRECTORY_DETAIL_SELECT)
             .eq('church_id', season.church_id)
             .eq('department_id', season.department_id)
-            .neq('is_active', false);
+            .eq('membership_state', 'current')
+            .eq('is_active', true)
+            .order('display_name', { ascending: true });
 
-        if (directoryError) throw directoryError;
+        if (canonicalError) throw canonicalError;
+        const canonicalRows = (rawCanonicalRows || []) as CanonicalDirectoryRow[];
 
-        const directoryIds = (directoryRows || []).map(member => member.id).filter(Boolean);
-        if (directoryIds.length === 0) return [];
-
-        const [{ data: membershipRows, error: membershipsError }, phase2PersonMap] = await Promise.all([
-            supabase
-                .from('memberships')
-                .select('id, person_id, legacy_member_directory_id, group_id, role, starts_at, ends_at, updated_at, group:group_id(name)')
-                .eq('church_id', season.church_id)
-                .eq('department_id', season.department_id)
-                .eq('status', 'active')
-                .in('legacy_member_directory_id', directoryIds)
-                .or(`starts_at.is.null,starts_at.lt.${addWeeksToDateInput(currentWeek, 1)}`)
-                .or(`ends_at.is.null,ends_at.gte.${currentWeek}`)
-                .order('starts_at', { ascending: false })
-                .order('updated_at', { ascending: false }),
-            fetchPhase2PersonMap(directoryIds),
-        ]);
-
-        if (membershipsError) throw membershipsError;
-
-        const membershipsByDirectoryId = new Map<string, NonNullable<typeof membershipRows>[number][]>();
-        for (const membership of membershipRows || []) {
-            if (!membership.legacy_member_directory_id) continue;
-            const directoryId = membership.legacy_member_directory_id as string;
-            const rows = membershipsByDirectoryId.get(directoryId) || [];
-            rows.push(membership);
-            membershipsByDirectoryId.set(directoryId, rows);
-        }
         const planGroupIdBySourceGroupId = new Map(
             planGroups
                 .filter(group => group.source_group_id)
                 .map(group => [group.source_group_id, group.id])
         );
 
-        return applyCanonicalFamilyInfo((directoryRows || []).flatMap(member => {
-            const memberships = membershipsByDirectoryId.get(member.id) || [];
-            const memberRows = memberships.length > 0 ? memberships : [null];
-
-            return memberRows.map(membership => {
-                const liveGroupId = membership?.group_id || null;
-                const liveGroup = membership?.group && !Array.isArray(membership.group)
-                    ? membership.group as { name?: string | null }
-                    : null;
-                const startsDate = typeof membership?.starts_at === 'string'
-                    ? membership.starts_at.slice(0, 10)
+        return applyCanonicalFamilyInfo((canonicalRows || [])
+            .map(row => {
+                const liveGroupId = row.group_id || null;
+                const startsDate = typeof row.starts_at === 'string'
+                    ? row.starts_at.slice(0, 10)
                     : season.effective_week_date;
-                const endsDate = typeof membership?.ends_at === 'string'
-                    ? membership.ends_at.slice(0, 10)
+                const endsDate = typeof row.ends_at === 'string'
+                    ? row.ends_at.slice(0, 10)
                     : season.end_week_date || null;
                 const startsWeekDate = maxDateInput(snapDateInputToSunday(startsDate), season.effective_week_date);
                 const rawEndsWeekDate = endsDate ? snapDateInputToSunday(endsDate) : season.end_week_date || null;
@@ -1121,22 +1047,17 @@ function RegroupingPageInner() {
                     ? minDateInput(rawEndsWeekDate, season.end_week_date)
                     : rawEndsWeekDate;
 
-                return {
-                    ...member,
-                    id: membership?.id ? `live-membership-${membership.id}` : member.id,
-                    group_id: liveGroupId ? planGroupIdBySourceGroupId.get(liveGroupId) || null : null,
-                    group_name: liveGroup?.name || member.group_name || null,
-                    role_in_group: membership?.role || member.role_in_group || 'member',
-                    phase2_membership_id: membership?.id || null,
-                    phase2_person_id: membership?.person_id || phase2PersonMap.get(member.id) || null,
-                    source_membership_group_id: liveGroupId,
-                    source_membership_group_name: liveGroup?.name || member.group_name || null,
-                    source_member_directory_id: member.id,
-                    starts_week_date: startsWeekDate,
-                    ends_week_date: endsWeekDate,
-                };
-            });
-        }));
+                return mapCanonicalRegroupingMember(row as CanonicalDirectoryRow, {
+                    id: `live-membership-${row.membership_id}`,
+                    groupId: liveGroupId ? planGroupIdBySourceGroupId.get(liveGroupId) || null : null,
+                    groupName: row.group_name || null,
+                    sourceGroupId: liveGroupId,
+                    sourceGroupName: row.group_name || null,
+                    startsWeekDate,
+                    endsWeekDate,
+                });
+            })
+            .filter((member): member is NonNullable<typeof member> => Boolean(member)));
     };
 
     const fetchPeriodMembersForSeasonPlan = async (
@@ -1153,7 +1074,7 @@ function RegroupingPageInner() {
 
         const { data: membershipRows, error: membershipsError } = await supabase
             .from('memberships')
-            .select('id, person_id, legacy_member_directory_id, group_id, role, starts_at, ends_at, status, group:group_id(name)')
+            .select('id, person_id, group_id, role, starts_at, ends_at, status, group:groups!memberships_group_id_fkey(name)')
             .eq('church_id', season.church_id)
             .eq('department_id', season.department_id)
             .in('group_id', sourceGroupIds)
@@ -1163,25 +1084,23 @@ function RegroupingPageInner() {
         if (membershipsError) throw membershipsError;
         if (!membershipRows || membershipRows.length === 0) return [];
 
-        const directoryIds = Array.from(new Set(
-            membershipRows
-                .map(membership => membership.legacy_member_directory_id)
-                .filter((id): id is string => typeof id === 'string' && Boolean(id))
-        ));
-        if (directoryIds.length === 0) return [];
+        const membershipIds = membershipRows
+            .map(membership => membership.id)
+            .filter((id): id is string => typeof id === 'string' && Boolean(id));
+        if (membershipIds.length === 0) return [];
 
-        const [{ data: directoryRows, error: directoryError }, phase2PersonMap] = await Promise.all([
-            supabase
-                .from('member_directory')
-                .select('*')
-                .in('id', directoryIds),
-            fetchPhase2PersonMap(directoryIds),
-        ]);
+        const { data: rawCanonicalRows, error: canonicalError } = await supabase
+            .from('person_department_directory_read')
+            .select(PERSON_DEPARTMENT_DIRECTORY_DETAIL_SELECT)
+            .eq('church_id', season.church_id)
+            .eq('department_id', season.department_id)
+            .in('membership_id', membershipIds);
 
-        if (directoryError) throw directoryError;
+        if (canonicalError) throw canonicalError;
+        const canonicalRows = (rawCanonicalRows || []) as CanonicalDirectoryRow[];
 
-        const directoryById = new Map(
-            (directoryRows || []).map(member => [member.id as string, member])
+        const canonicalByMembershipId = new Map(
+            canonicalRows.map(row => [row.membership_id as string, row])
         );
         const planGroupIdBySourceGroupId = new Map(
             planGroups
@@ -1191,10 +1110,8 @@ function RegroupingPageInner() {
 
         return applyCanonicalFamilyInfo((membershipRows || [])
             .map(membership => {
-                const directoryMemberId = membership.legacy_member_directory_id as string | null;
-                if (!directoryMemberId) return null;
-                const directoryMember = directoryById.get(directoryMemberId);
-                if (!directoryMember) return null;
+                const canonicalMember = canonicalByMembershipId.get(membership.id as string);
+                if (!canonicalMember) return null;
                 const planGroupId = membership.group_id
                     ? planGroupIdBySourceGroupId.get(membership.group_id as string) || null
                     : null;
@@ -1215,54 +1132,40 @@ function RegroupingPageInner() {
                     ? minDateInput(rawEndsWeekDate, season.end_week_date)
                     : rawEndsWeekDate;
 
-                return {
-                    ...directoryMember,
+                return mapCanonicalRegroupingMember(canonicalMember, {
                     id: `season-period-${membership.id}`,
-                    group_id: planGroupId,
-                    group_name: liveGroup?.name || directoryMember.group_name || null,
-                    role_in_group: membership.role || directoryMember.role_in_group || 'member',
-                    phase2_membership_id: membership.id || null,
-                    phase2_person_id: membership.person_id || phase2PersonMap.get(directoryMemberId) || null,
-                    source_membership_group_id: membership.group_id || null,
-                    source_membership_group_name: liveGroup?.name || directoryMember.group_name || null,
-                    source_member_directory_id: directoryMemberId,
-                    starts_week_date: startsWeekDate,
-                    ends_week_date: endsWeekDate,
-                };
+                    groupId: planGroupId,
+                    groupName: canonicalMember.group_name || liveGroup?.name || null,
+                    sourceGroupId: membership.group_id || canonicalMember.group_id || null,
+                    sourceGroupName: canonicalMember.group_name || liveGroup?.name || null,
+                    startsWeekDate,
+                    endsWeekDate,
+                });
             })
             .filter((member): member is NonNullable<typeof member> => Boolean(member)));
     };
 
     const fetchMembers = async (churchId: string, deptId: string) => {
         setLoading(true);
-        const { data } = await supabase
-            .from('member_directory')
-            .select('*')
+        const { data, error } = await supabase
+            .from('person_department_directory_read')
+            .select(PERSON_DEPARTMENT_DIRECTORY_DETAIL_SELECT)
             .eq('church_id', churchId)
             .eq('department_id', deptId)
-            .neq('is_active', false);
+            .eq('membership_state', 'current')
+            .eq('is_active', true)
+            .order('display_name', { ascending: true });
 
-        // Match members with their group_id for Kanban
-        const { data: groupData } = await supabase
-            .from('groups')
-            .select('id, name')
-            .eq('department_id', deptId)
-            .eq('is_active', true);
+        if (error) throw error;
 
-        const directoryIds = (data || []).map(m => m.id);
-        const [phase2PersonMap, phase2MembershipMap] = await Promise.all([
-            fetchPhase2PersonMap(directoryIds),
-            fetchPhase2ActiveMembershipMap(directoryIds, churchId, deptId)
-        ]);
-        const membersWithGroupId = applyCanonicalFamilyInfo((data || []).map(m => ({
-            ...m,
-            group_id: phase2MembershipMap.get(m.id)?.group_id || groupData?.find(g => g.name === m.group_name)?.id || null,
-            role_in_group: phase2MembershipMap.get(m.id)?.role || m.role_in_group,
-            phase2_membership_id: phase2MembershipMap.get(m.id)?.id || null,
-            phase2_person_id: phase2MembershipMap.get(m.id)?.person_id || phase2PersonMap.get(m.id) || null
-        })));
+        const canonicalRows = (data || []) as CanonicalDirectoryRow[];
+        const membersWithGroupId = applyCanonicalFamilyInfo(canonicalRows
+            .map(row => mapCanonicalRegroupingMember(row, {
+                id: `membership-${row.membership_id}`,
+            }))
+            .filter((member): member is NonNullable<typeof member> => Boolean(member)));
 
-        await refreshPhase2RegroupingCheck(membersWithGroupId, churchId, deptId);
+        refreshCanonicalRegroupingCheck(membersWithGroupId);
         setMembers(membersWithGroupId);
         setLocalMembers(JSON.parse(JSON.stringify(membersWithGroupId)));
         setBoardBaselineMembers(JSON.parse(JSON.stringify(membersWithGroupId)));
@@ -1270,100 +1173,25 @@ function RegroupingPageInner() {
         setLoading(false);
     };
 
-    const refreshPhase2RegroupingCheck = async (loadedMembers: any[], churchId: string, deptId: string) => {
-        // '미정'(unassigned)은 아직 조에 배정되지 않은 대기 상태 — Phase 2 group membership이 없어도 정상이므로 진단에서 제외
-        const activeLegacyMembers = loadedMembers.filter(member =>
-            member.is_active !== false &&
-            Boolean(member.group_name) &&
-            member.group_name !== '미정'
+    const refreshCanonicalRegroupingCheck = (loadedMembers: any[]) => {
+        const canonicalMembers = loadedMembers.filter(member =>
+            member.is_active !== false && Boolean(member.person_id) && Boolean(member.membership_id)
         );
-        const activeLegacyDirectoryIds = new Set(activeLegacyMembers.map(member => member.id));
-        const activeLegacyPersonIds = new Set(activeLegacyMembers.map(getRegroupingIdentityKey));
-        const directoryIds = loadedMembers.map(member => member.id).filter(Boolean);
+        const missingCanonicalIdentityCount = loadedMembers.filter(member =>
+            member.is_active !== false && (!member.person_id || !member.membership_id)
+        ).length;
 
-        if (directoryIds.length === 0) {
-            setPhase2RegroupingCheck({
-                status: 'ok',
-                legacyActiveCount: 0,
-                phase2ActiveCount: 0,
-                legacyActivePersonCount: 0,
-                phase2ActivePersonCount: 0,
-                issueCount: 0,
-                message: '확인할 명부 row가 없습니다.'
-            });
-            return;
-        }
-
-        try {
-            const { data: memberProfiles, error: memberProfilesError } = await supabase
-                .from('member_profiles')
-                .select('person_id, member_directory_id')
-                .in('member_directory_id', directoryIds);
-
-            if (memberProfilesError) throw memberProfilesError;
-
-            const personIds = Array.from(new Set((memberProfiles || []).map(profile => profile.person_id).filter(Boolean)));
-            if (personIds.length === 0) {
-                setPhase2RegroupingCheck({
-                    status: activeLegacyMembers.length === 0 ? 'ok' : 'warning',
-                    legacyActiveCount: activeLegacyMembers.length,
-                    phase2ActiveCount: 0,
-                    legacyActivePersonCount: activeLegacyPersonIds.size,
-                    phase2ActivePersonCount: 0,
-                    issueCount: activeLegacyMembers.length,
-                    message: activeLegacyMembers.length === 0
-                        ? 'Phase 2 비교 대상이 없습니다.'
-                        : 'Phase 2 member_profiles 연결이 없는 active 명부가 있습니다.'
-                });
-                return;
-            }
-
-            const { data: memberships, error: membershipsError } = await supabase
-                .from('memberships')
-                .select('id, person_id, status, department_id, legacy_member_directory_id')
-                .in('person_id', personIds)
-                .eq('church_id', churchId)
-                .eq('department_id', deptId)
-                .eq('status', 'active');
-
-            if (membershipsError) throw membershipsError;
-
-            const activeMemberships = memberships || [];
-            const phase2ActivePersonIds = new Set(activeMemberships.map(membership => membership.person_id).filter(Boolean));
-            const phase2ActiveDirectoryIds = new Set(
-                activeMemberships
-                    .map(membership => membership.legacy_member_directory_id)
-                    .filter(Boolean)
-            );
-            const missingPhase2Count = activeLegacyMembers.filter(member => !phase2ActiveDirectoryIds.has(member.id)).length;
-            const extraPhase2Count = activeMemberships.filter(membership => (
-                !membership.legacy_member_directory_id || !activeLegacyDirectoryIds.has(membership.legacy_member_directory_id)
-            )).length;
-            const issueCount = missingPhase2Count + extraPhase2Count;
-
-            setPhase2RegroupingCheck({
-                status: issueCount === 0 ? 'ok' : 'warning',
-                legacyActiveCount: activeLegacyMembers.length,
-                phase2ActiveCount: activeMemberships.length,
-                legacyActivePersonCount: activeLegacyPersonIds.size,
-                phase2ActivePersonCount: phase2ActivePersonIds.size,
-                issueCount,
-                message: issueCount === 0
-                    ? '선택 부서의 조편성 active 사람/소속이 Phase 2와 일치합니다.'
-                    : `누락 ${missingPhase2Count}건 / 추가 확인 ${extraPhase2Count}건`
-            });
-        } catch (error) {
-            console.warn('Phase 2 regrouping diagnostic unavailable:', error);
-            setPhase2RegroupingCheck({
-                status: 'unavailable',
-                legacyActiveCount: activeLegacyMembers.length,
-                phase2ActiveCount: 0,
-                legacyActivePersonCount: activeLegacyPersonIds.size,
-                phase2ActivePersonCount: 0,
-                issueCount: 0,
-                message: 'Phase 2 조편성 진단을 불러오지 못했습니다.'
-            });
-        }
+        setCanonicalRegroupingCheck({
+            status: missingCanonicalIdentityCount === 0 ? 'ok' : 'warning',
+            loadedCount: loadedMembers.filter(member => member.is_active !== false).length,
+            canonicalCount: canonicalMembers.length,
+            loadedPersonCount: new Set(loadedMembers.map(getRegroupingIdentityKey).filter(Boolean)).size,
+            canonicalPersonCount: new Set(canonicalMembers.map(member => member.person_id)).size,
+            issueCount: missingCanonicalIdentityCount,
+            message: missingCanonicalIdentityCount === 0
+                ? '선택 부서의 정본 사람·소속 연결을 확인했습니다.'
+                : `정본 사람·소속 연결 누락 ${missingCanonicalIdentityCount}건`,
+        });
     };
 
     const getMemberIdentityKey = useCallback((member: any) => {
@@ -1612,7 +1440,7 @@ function RegroupingPageInner() {
         ];
     }, [buildRemovedMembershipRow, buildUnassignedDepartmentRow, groups, isSelectedCurrentAppliedSeason, regroupingMode, seasonEffectiveWeekDate, seasonEndWeekDate]);
 
-    const handleReorderMembers = useMemo(() => (ids: string[], targetGroupId: string | null) => {
+    const handleReorderMembers = useMemo(() => async (ids: string[], targetGroupId: string | null) => {
         const currentBoardMembers = getRegroupingBoardDisplayMembers(localMembers);
         const targetGroup = targetGroupId ? groups.find(group => group.id === targetGroupId) : null;
         const targetGroupPeriod = targetGroupId
@@ -1627,7 +1455,7 @@ function RegroupingPageInner() {
             const duplicateMovingNames = findDuplicateIdentityNames(movingMembers);
 
             if (duplicateMovingNames.length > 0) {
-                alert(`같은 사람의 여러 소속 카드를 한 조에 동시에 넣을 수 없습니다: ${Array.from(new Set(duplicateMovingNames)).join(', ')}`);
+                await dialog.alert(`같은 사람의 여러 소속 카드를 한 조에 동시에 넣을 수 없습니다: ${Array.from(new Set(duplicateMovingNames)).join(', ')}`);
                 return;
             }
         }
@@ -1647,7 +1475,7 @@ function RegroupingPageInner() {
 
             if (duplicates.length > 0) {
                 const duplicateNames = duplicates.map(id => currentBoardMembers.find(m => m.id === id)?.full_name).join(', ');
-                alert(`${duplicateNames} 성도님은 이미 해당 조에 편성되어 있습니다.`);
+                await dialog.alert(`${duplicateNames} 성도님은 이미 해당 조에 편성되어 있습니다.`);
                 return;
             }
         }
@@ -1695,7 +1523,7 @@ function RegroupingPageInner() {
         setHasChanges(true);
     }, [buildMemberRowsForGroupMove, findDuplicateIdentityNames, groups, hydrateMemberWithRemovedSource, localMembers, seasonEffectiveWeekDate, seasonEndWeekDate]); // Needs localMembers for duplicate check
 
-    const handleMoveMembers = (ids: string[], targetGroupId: string | null, isCopy: boolean = false, targetIndex?: number) => {
+    const handleMoveMembers = async (ids: string[], targetGroupId: string | null, isCopy: boolean = false, targetIndex?: number) => {
         let finalIdsToMove = [...ids];
         const currentBoardMembers = getRegroupingBoardDisplayMembers(localMembers);
         const currentBoardMemberById = new Map(currentBoardMembers.map(member => [member.id, member]));
@@ -1708,7 +1536,7 @@ function RegroupingPageInner() {
             : {};
 
         if (isCopy && !canCopyRegroupingMemberToTargetGroup(targetGroupId)) {
-            alert('미편성에는 복사할 수 없습니다. 미편성으로 옮기려면 Shift 없이 드래그하세요.');
+            await dialog.alert('미편성에는 복사할 수 없습니다. 미편성으로 옮기려면 Shift 없이 드래그하세요.');
             setSelectedMemberIds([]);
             return;
         }
@@ -1737,7 +1565,7 @@ function RegroupingPageInner() {
             const duplicateMovingNames = findDuplicateIdentityNames(movingMembers);
 
             if (duplicateMovingNames.length > 0) {
-                alert(`같은 사람의 여러 소속 카드를 한 조에 동시에 넣을 수 없습니다: ${Array.from(new Set(duplicateMovingNames)).join(', ')}`);
+                await dialog.alert(`같은 사람의 여러 소속 카드를 한 조에 동시에 넣을 수 없습니다: ${Array.from(new Set(duplicateMovingNames)).join(', ')}`);
                 setSelectedMemberIds([]);
                 return;
             }
@@ -1775,7 +1603,7 @@ function RegroupingPageInner() {
 
             if (duplicates.length > 0) {
                 const duplicateNames = duplicates.map(id => currentBoardMemberById.get(id)?.full_name).join(', ');
-                alert(`${duplicateNames} 성도님은 이미 해당 조에 편성되어 있습니다.`);
+                await dialog.alert(`${duplicateNames} 성도님은 이미 해당 조에 편성되어 있습니다.`);
 
                 // Filter out duplicates from moves
                 finalIdsToMove = finalIdsToMove.filter(id => !duplicates.includes(id));
@@ -1798,7 +1626,7 @@ function RegroupingPageInner() {
                 phase2_membership_id: null,
                 membership_id: null,
                 source_membership_id: null,
-                source_member_directory_id: m.source_member_directory_id || (String(m.id || '').match(/^[0-9a-f-]{36}$/i) ? m.id : null),
+                source_member_directory_id: m.source_member_directory_id || null,
                 source_membership_group_id: targetSourceGroupId,
                 source_membership_group_name: targetGroup?.name || null,
                 plan_change_type: 'added',
@@ -1908,7 +1736,7 @@ function RegroupingPageInner() {
         } else if (currentPersonAssignmentCount > 1) {
             // If the member is duplicated (exists in other groups), we only remove this instance
             // This is effectively "de-assigning" from THIS group.
-            if (confirm(`${member.full_name} 성도님을 이 조에서 제외하시겠습니까? (다른 조에 등록된 정보는 유지됩니다.)`)) {
+            if (await dialog.confirm(`${member.full_name} 성도님을 이 조에서 제외하시겠습니까? (다른 조에 등록된 정보는 유지됩니다.)`, { destructive: true })) {
                 if (!shouldCreateHistoricalUnassignedRows) {
                     setLocalMembers(prev => prev.filter(m => m.id !== id));
                     setHasChanges(true);
@@ -1938,7 +1766,7 @@ function RegroupingPageInner() {
             }
         } else {
             // 단일 소속은 기존 조 membership을 종료하고, 부서 안에는 미편성 row를 별도로 남긴다.
-            if (confirm(`${member.full_name} 성도님을 미편성으로 이동하시겠습니까?\n부서 소속은 유지되고 조 소속만 선택 주차부터 비워집니다.`)) {
+            if (await dialog.confirm(`${member.full_name} 성도님을 미편성으로 이동하시겠습니까?\n부서 소속은 유지되고 조 소속만 선택 주차부터 비워집니다.`, { destructive: true })) {
                 if (!shouldCreateHistoricalUnassignedRows) {
                     setLocalMembers(prev => prev.map(m => (
                         m.id === id
@@ -2177,7 +2005,7 @@ function RegroupingPageInner() {
             link.click();
         } catch (error) {
             console.error('Image export failed:', error);
-            alert('이미지 추출 중 오류가 발생했습니다.');
+            await dialog.alert('이미지 추출 중 오류가 발생했습니다.');
         } finally {
             setIsExporting(false);
         }
@@ -2191,7 +2019,7 @@ function RegroupingPageInner() {
         }
     };
 
-    const handleMemberModalSuccess = (memberData: any) => {
+    const handleMemberModalSuccess = async (memberData: any) => {
         const normalizedNewPhone = (memberData.phone || '').replace(/[^0-9]/g, '');
 
         if (memberToEdit) {
@@ -2214,7 +2042,7 @@ function RegroupingPageInner() {
             );
 
             if (isDuplicate) {
-                alert(`${memberData.full_name} 성도님은 이미 이 조에 편성되어 있습니다.`);
+                await dialog.alert(`${memberData.full_name} 성도님은 이미 이 조에 편성되어 있습니다.`);
                 return;
             }
 
@@ -2240,7 +2068,7 @@ function RegroupingPageInner() {
         const newGroup = {
             id: `temp-${Date.now()}`,
             name: name,
-            color_hex: color || '#4f46e5',
+            color_hex: color || '#0d9488',
             is_new_member_group: Boolean(meta?.is_new_member_group),
             climbing_threshold: meta?.climbing_threshold ?? null,
             department_id: selectedDeptId,
@@ -2457,15 +2285,15 @@ function RegroupingPageInner() {
             const duplicateAssignments = new Map<string, string[]>();
             localMembers.forEach(member => {
                 const targetGroup = member.group_id ? groups.find(group => group.id === member.group_id) : null;
-                const targetGroupName = targetGroup?.name || null;
-                if (!targetGroupName) return;
+                const targetGroupId = targetGroup?.id || null;
+                const personId = getRegroupingIdentityKey(member);
+                if (!targetGroupId || !personId) return;
 
                 const key = [
                     currentChurchId,
                     selectedDeptId,
-                    targetGroupName,
-                    member.full_name,
-                    member.phone || ''
+                    targetGroupId,
+                    personId,
                 ].join('|');
                 const labels = duplicateAssignments.get(key) || [];
                 labels.push(member.full_name);
@@ -2477,14 +2305,14 @@ function RegroupingPageInner() {
                 .flat();
 
             if (duplicateAssignmentNames.length > 0) {
-                throw new Error(`같은 조에 같은 이름/전화번호의 성도가 중복 편성되어 있습니다: ${Array.from(new Set(duplicateAssignmentNames)).join(', ')}`);
+                throw new Error(`같은 조에 같은 성도가 중복 편성되어 있습니다: ${Array.from(new Set(duplicateAssignmentNames)).join(', ')}`);
             }
 
             const membersToSave = autoMoveCouples
                 ? expandCoupleMovesBeforeSave(localMembers, members)
                 : localMembers;
 
-            const savedDirectoryIds = await saveRegroupingMemberships(supabase, {
+            await saveCanonicalRegroupingMemberships(supabase, {
                 churchId: currentChurchId,
                 departmentId: selectedDeptId,
                 groups: groups.map(group => ({
@@ -2495,7 +2323,7 @@ function RegroupingPageInner() {
                     climbing_threshold: group.is_new_member_group ? group.climbing_threshold || 4 : null,
                 })),
                 assignments: membersToSave.map(member => ({
-                    id: member.id,
+                    id: member.source_member_directory_id || null,
                     full_name: member.full_name,
                     phone: member.phone || '',
                     group_id: member.group_id || null,
@@ -2509,24 +2337,20 @@ function RegroupingPageInner() {
                     avatar_url: member.avatar_url || null,
                     person_id: member.person_id || null,
                     phase2_person_id: member.phase2_person_id || null,
+                    source_membership_id: member.phase2_membership_id || member.membership_id || null,
+                    phase2_membership_id: member.phase2_membership_id || member.membership_id || null,
                     profile_id: member.profile_id || null,
                 })),
                 effectiveWeekDate,
             });
 
-            await assertPhase2MemberDirectorySync(
-                supabase,
-                savedDirectoryIds,
-                '조편성 저장'
-            );
-
             // 3. Refresh State
             await fetchData();
             setHasChanges(false);
-            alert(`변경 사항이 ${formatRegroupingWeekLabel(effectiveWeekDate)} 기준으로 저장되었습니다.`);
+            await dialog.alert(`변경 사항이 ${formatRegroupingWeekLabel(effectiveWeekDate)} 기준으로 저장되었습니다.`);
         } catch (err: any) {
             console.error('Save failed:', err);
-            alert(`저장 중 오류가 발생했습니다: ${err.message || '알 수 없는 오류'}`);
+            await dialog.alert(`저장 중 오류가 발생했습니다: ${err.message || '알 수 없는 오류'}`);
         } finally {
             setSaving(false);
         }
@@ -2534,17 +2358,17 @@ function RegroupingPageInner() {
 
     const handleSaveSeasonDraft = async () => {
         if (!selectedChurch || !selectedDepartment) {
-            alert('교회와 부서를 먼저 선택하세요.');
+            await dialog.alert('교회와 부서를 먼저 선택하세요.');
             return;
         }
 
         if (isSeasonPeriodInvalid) {
-            alert('종료 주차는 시작 주차보다 빠를 수 없습니다.');
+            await dialog.alert('종료 주차는 시작 주차보다 빠를 수 없습니다.');
             return;
         }
 
         if (isSeasonPeriodOverlapping) {
-            alert('다른 조편성 시즌과 기간이 겹칩니다. 시작/종료 주차를 조정해 주세요.');
+            await dialog.alert('다른 조편성 시즌과 기간이 겹칩니다. 시작/종료 주차를 조정해 주세요.');
             return;
         }
 
@@ -2554,7 +2378,7 @@ function RegroupingPageInner() {
             const title = seasonTitle.trim() || `${selectedDepartment.name} ${formatRegroupingWeekLabel(seasonEffectiveWeekDate)} 조편성`;
             if (shouldSaveSelectedAppliedSeasonShellOnly) {
                 if (!selectedSeasonId) {
-                    alert('수정할 시즌을 먼저 선택하세요.');
+                    await dialog.alert('수정할 시즌을 먼저 선택하세요.');
                     return;
                 }
 
@@ -2567,7 +2391,7 @@ function RegroupingPageInner() {
                 await fetchRegroupingSeasons(selectedChurch.id, selectedDepartment.id);
                 setSeasonTitle(title);
                 setHasChanges(false);
-                alert('시즌 기간을 저장했습니다. 조/성도 편성 내용은 변경하지 않았습니다.');
+                await dialog.alert('시즌 기간을 저장했습니다. 조/성도 편성 내용은 변경하지 않았습니다.');
                 return;
             }
 
@@ -2658,7 +2482,7 @@ function RegroupingPageInner() {
                     ])
                 );
 
-                const savedDirectoryIds = await saveRegroupingMemberships(supabase, {
+                await saveCanonicalRegroupingMemberships(supabase, {
                     churchId: selectedChurch.id,
                     departmentId: selectedDepartment.id,
                     groups: [
@@ -2686,7 +2510,7 @@ function RegroupingPageInner() {
                     assignments: liveMembersToSave.map(member => ({
                         id: member.plan_change_type === 'added' && String(member.id || '').startsWith('temp-copy-')
                             ? member.id
-                            : member.source_member_directory_id || member.id,
+                            : member.source_member_directory_id || null,
                         full_name: member.full_name,
                         phone: member.phone || '',
                         group_id: member.group_id
@@ -2710,12 +2534,6 @@ function RegroupingPageInner() {
                     })),
                     effectiveWeekDate: getCurrentSundayInputValue(),
                 });
-
-                await assertPhase2MemberDirectorySync(
-                    supabase,
-                    savedDirectoryIds,
-                    '현재 시즌 조편성 저장'
-                );
 
                 const { data: savedLiveGroups, error: savedLiveGroupsError } = await supabase
                     .from('groups')
@@ -2773,7 +2591,7 @@ function RegroupingPageInner() {
                 setBoardBaselineArchivedGroups(JSON.parse(JSON.stringify(reloaded.endedGroups)));
                 setBoardBaselineMembers(JSON.parse(JSON.stringify(reloaded.members)));
                 await fetchRegroupingSeasons(selectedChurch.id, selectedDepartment.id);
-                alert('현재 시즌 조편성을 저장했습니다.');
+                await dialog.alert('현재 시즌 조편성을 저장했습니다.');
                 return;
             }
 
@@ -2793,10 +2611,10 @@ function RegroupingPageInner() {
             setBoardBaselineArchivedGroups(JSON.parse(JSON.stringify(reloaded.endedGroups)));
             setBoardBaselineMembers(JSON.parse(JSON.stringify(reloaded.members)));
             await fetchRegroupingSeasons(selectedChurch.id, selectedDepartment.id);
-            alert(`시즌 초안이 저장되었습니다. 조 ${result.planGroupCount}개, 소속 ${result.assignmentCount}개`);
+            await dialog.alert(`시즌 초안이 저장되었습니다. 조 ${result.planGroupCount}개, 소속 ${result.assignmentCount}개`);
         } catch (error) {
             console.error('Save regrouping season draft error:', error);
-            alert(error instanceof Error ? error.message : '시즌 초안 저장 중 오류가 발생했습니다.');
+            await dialog.alert(error instanceof Error ? error.message : '시즌 초안 저장 중 오류가 발생했습니다.');
         } finally {
             setSaving(false);
         }
@@ -2810,7 +2628,7 @@ function RegroupingPageInner() {
         const season = regroupingSeasons.find(item => item.id === seasonId);
         if (!season) return;
 
-        if (hasChanges && !window.confirm('현재 화면의 저장되지 않은 변경 사항을 버리고 선택한 시즌 초안을 불러올까요?')) {
+        if (hasChanges && !(await dialog.confirm('현재 화면의 저장되지 않은 변경 사항을 버리고 선택한 시즌 초안을 불러올까요?'))) {
             return;
         }
 
@@ -2901,7 +2719,7 @@ function RegroupingPageInner() {
             }
         } catch (error) {
             console.error('Load regrouping season draft error:', error);
-            alert(error instanceof Error ? error.message : '시즌 초안을 불러오는 중 오류가 발생했습니다.');
+            await dialog.alert(error instanceof Error ? error.message : '시즌 초안을 불러오는 중 오류가 발생했습니다.');
         } finally {
             setSaving(false);
         }
@@ -2943,28 +2761,32 @@ function RegroupingPageInner() {
             pendingSeasonUrlSyncId: pendingSeasonUrlSyncIdRef.current,
         })) return;
 
-        if (hasChanges && !window.confirm('저장되지 않은 변경 사항을 버리고 시즌 목록으로 돌아갈까요?')) {
-            pendingSeasonUrlSyncIdRef.current = selectedSeasonId;
-            router.replace(buildRegroupingPageHref({
-                churchId: currentChurchId,
-                deptId: selectedDeptId,
-                seasonId: selectedSeasonId,
-            }));
-            return;
-        }
+        const returnToSeasonList = async () => {
+            if (hasChanges && !(await dialog.confirm('저장되지 않은 변경 사항을 버리고 시즌 목록으로 돌아갈까요?'))) {
+                pendingSeasonUrlSyncIdRef.current = selectedSeasonId;
+                router.replace(buildRegroupingPageHref({
+                    churchId: currentChurchId,
+                    deptId: selectedDeptId,
+                    seasonId: selectedSeasonId,
+                }));
+                return;
+            }
 
-        loadedQuerySeasonIdRef.current = null;
-        setRegroupingView('list');
-        setRegroupingMode('season');
-        setSelectedSeasonId(null);
-        setSeasonTitle('');
-        setSeasonEffectiveWeekDate(getCurrentSundayInputValue());
-        setSeasonEndWeekDate(addWeeksToDateInput(getCurrentSundayInputValue(), 24));
-        setSeasonArchivedGroups([]);
-        setHasChanges(false);
-        if (currentChurchId && selectedDeptId) {
-            void fetchData();
-        }
+            loadedQuerySeasonIdRef.current = null;
+            setRegroupingView('list');
+            setRegroupingMode('season');
+            setSelectedSeasonId(null);
+            setSeasonTitle('');
+            setSeasonEffectiveWeekDate(getCurrentSundayInputValue());
+            setSeasonEndWeekDate(addWeeksToDateInput(getCurrentSundayInputValue(), 24));
+            setSeasonArchivedGroups([]);
+            setHasChanges(false);
+            if (currentChurchId && selectedDeptId) {
+                await fetchData();
+            }
+        };
+
+        void returnToSeasonList();
     }, [
         currentChurchId,
         hasChanges,
@@ -2977,26 +2799,26 @@ function RegroupingPageInner() {
 
     const handleApplySeason = async () => {
         if (!selectedSeasonId) {
-            alert('먼저 시즌 초안을 저장하세요.');
+            await dialog.alert('먼저 시즌 초안을 저장하세요.');
             return;
         }
 
         if (isSelectedSeasonApplied) {
-            alert('이미 실제 소속에 적용된 시즌입니다.');
+            await dialog.alert('이미 실제 소속에 적용된 시즌입니다.');
             return;
         }
 
         if (isSeasonEffectiveFuture) {
-            alert('적용 주차가 아직 도래하지 않았습니다. 미래 조편성은 초안으로만 보관됩니다.');
+            await dialog.alert('적용 주차가 아직 도래하지 않았습니다. 미래 조편성은 초안으로만 보관됩니다.');
             return;
         }
 
         if (hasChanges) {
-            alert('저장되지 않은 변경 사항이 있습니다. 먼저 초안 저장을 눌러 현재 화면을 저장한 뒤 실제 소속에 적용해 주세요.');
+            await dialog.alert('저장되지 않은 변경 사항이 있습니다. 먼저 초안 저장을 눌러 현재 화면을 저장한 뒤 실제 소속에 적용해 주세요.');
             return;
         }
 
-        if (!window.confirm('이 조편성 계획을 실제 소속으로 적용할까요? 적용 후에는 앱과 출석/기도 화면에 반영됩니다.')) {
+        if (!(await dialog.confirm('이 조편성 계획을 실제 소속으로 적용할까요? 적용 후에는 앱과 출석/기도 화면에 반영됩니다.'))) {
             return;
         }
 
@@ -3016,10 +2838,10 @@ function RegroupingPageInner() {
                 await fetchRegroupingSeasons(selectedChurch.id, selectedDepartment.id);
             }
             setHasChanges(false);
-            alert('조편성 계획이 실제 소속으로 적용되었습니다.');
+            await dialog.alert('조편성 계획이 실제 소속으로 적용되었습니다.');
         } catch (error) {
             console.error('Apply regrouping season error:', error);
-            alert(error instanceof Error ? error.message : '조편성 계획 적용 중 오류가 발생했습니다.');
+            await dialog.alert(error instanceof Error ? error.message : '조편성 계획 적용 중 오류가 발생했습니다.');
         } finally {
             setSaving(false);
         }
@@ -3031,11 +2853,11 @@ function RegroupingPageInner() {
 
         const canDeleteThisSeason = canDeletePendingRegroupingSeason(season);
         if (!canDeleteThisSeason) {
-            alert('아직 실제 소속에 적용되지 않은 초안만 삭제할 수 있습니다.');
+            await dialog.alert('아직 실제 소속에 적용되지 않은 초안만 삭제할 수 있습니다.');
             return;
         }
 
-        if (!window.confirm(`"${season.title}" 조편성 초안을 삭제할까요?\n\n초안 기록만 삭제되며 실제 성도, 현재 조, 출석/기도 기록은 삭제되지 않습니다.`)) {
+        if (!(await dialog.confirm(`"${season.title}" 조편성 초안을 삭제할까요?\n\n초안 기록만 삭제되며 실제 성도, 현재 조, 출석/기도 기록은 삭제되지 않습니다.`, { destructive: true }))) {
             return;
         }
 
@@ -3053,7 +2875,7 @@ function RegroupingPageInner() {
             }
         } catch (error) {
             console.error('Delete pending regrouping season error:', error);
-            alert(error instanceof Error ? error.message : '적용 대기 조편성 계획 삭제 중 오류가 발생했습니다.');
+            await dialog.alert(error instanceof Error ? error.message : '적용 대기 조편성 계획 삭제 중 오류가 발생했습니다.');
         } finally {
             setDeletingSeasonId(null);
         }
@@ -3072,7 +2894,7 @@ function RegroupingPageInner() {
                 .maybeSingle(),
             supabase
                 .from('regrouping_plan_groups')
-                .select('id, source_group_id, name, color_hex, sort_order, leader_person_id, starts_week_date, ends_week_date, plan_status, is_new_member_group, climbing_threshold, source_group:source_group_id(is_new_member_group, climbing_threshold)')
+                .select('id, source_group_id, name, color_hex, sort_order, leader_person_id, starts_week_date, ends_week_date, plan_status, is_new_member_group, climbing_threshold, source_group:groups!regrouping_plan_groups_source_group_id_fkey(is_new_member_group, climbing_threshold)')
                 .eq('season_id', seasonId)
                 .order('sort_order', { ascending: true })
                 .order('name', { ascending: true }),
@@ -3086,15 +2908,14 @@ function RegroupingPageInner() {
                     sort_order,
                     change_type,
                     previous_source_group_id,
-                    previous_source_group:previous_source_group_id(name),
+                    previous_source_group:groups!regrouping_plan_assignments_previous_source_group_id_fkey(name),
                     previous_group_name,
                     source_membership_id,
-                    source_membership:source_membership_id(group_id, legacy_member_directory_id, group:group_id(name)),
+                    source_membership:memberships!regrouping_plan_assignments_source_membership_id_fkey(group_id, legacy_member_directory_id, group:groups!memberships_group_id_fkey(name)),
                     source_member_directory_id,
                     starts_week_date,
                     ends_week_date,
-                    people:person_id(display_name, normalized_phone),
-                    member_directory:source_member_directory_id(full_name, phone, group_name, family_name, spouse_name, children_info, birth_date, wedding_anniversary, notes, avatar_url, profile_id, is_active, left_at)
+                    people:people!regrouping_plan_assignments_person_id_fkey(display_name, normalized_phone)
                 `)
                 .eq('season_id', seasonId)
                 .order('sort_order', { ascending: true }),
@@ -3104,9 +2925,34 @@ function RegroupingPageInner() {
         if (groupsError) throw groupsError;
         if (assignmentsError) throw assignmentsError;
 
+        const assignmentPersonIds = Array.from(new Set(
+            (assignments || [])
+                .map(assignment => assignment.person_id)
+                .filter((personId): personId is string => typeof personId === 'string' && isUuid(personId))
+        ));
+        let canonicalAssignmentRows: CanonicalDirectoryRow[] = [];
+        if (season && assignmentPersonIds.length > 0) {
+            const { data: canonicalRows, error: canonicalError } = await supabase
+                .from('person_department_directory_read')
+                .select(PERSON_DEPARTMENT_DIRECTORY_DETAIL_SELECT)
+                .eq('church_id', season.church_id)
+                .eq('department_id', season.department_id)
+                .in('person_id', assignmentPersonIds);
+
+            if (canonicalError) throw canonicalError;
+            canonicalAssignmentRows = (canonicalRows || []) as CanonicalDirectoryRow[];
+        }
+
+        const assignmentsWithCanonicalMembers = (assignments || []).map(assignment => ({
+            ...assignment,
+            canonical_member: selectCanonicalRegroupingAssignmentRow(
+                canonicalAssignmentRows,
+                assignment,
+            ),
+        }));
         const mapped = mapRegroupingSeasonDraftToBoard({
             planGroups: planGroups || [],
-            assignments: assignments || [],
+            assignments: assignmentsWithCanonicalMembers,
         });
         const isSeasonCurrentForToday = Boolean(
             season &&
@@ -3246,7 +3092,7 @@ function RegroupingPageInner() {
     };
 
     const handleStartBlankSeason = async () => {
-        if (hasChanges && !window.confirm('현재 화면의 저장되지 않은 변경 사항을 버리고 새 조편성을 시작할까요?')) {
+        if (hasChanges && !(await dialog.confirm('현재 화면의 저장되지 않은 변경 사항을 버리고 새 조편성을 시작할까요?'))) {
             return;
         }
 
@@ -3273,7 +3119,7 @@ function RegroupingPageInner() {
 
     const handleRegisterCurrentSeason = async () => {
         if (!selectedChurch || !selectedDepartment) {
-            alert('교회와 부서를 먼저 선택하세요.');
+            await dialog.alert('교회와 부서를 먼저 선택하세요.');
             return;
         }
 
@@ -3283,12 +3129,12 @@ function RegroupingPageInner() {
         }
 
         if (isCurrentRegistrationPeriodInvalid) {
-            alert('현재 조편성 시즌 종료 주차는 시작 주차보다 빠를 수 없습니다.');
+            await dialog.alert('현재 조편성 시즌 종료 주차는 시작 주차보다 빠를 수 없습니다.');
             return;
         }
 
         const title = `${selectedDepartment.name} 현재 조편성`;
-        if (!window.confirm(`${title}을(를) 시즌으로 등록할까요? 실제 조/성도 소속은 다시 저장하지 않고, 현재 상태를 시즌 기록으로만 남깁니다.`)) {
+        if (!(await dialog.confirm(`${title}을(를) 시즌으로 등록할까요? 실제 조/성도 소속은 다시 저장하지 않고, 현재 상태를 시즌 기록으로만 남깁니다.`))) {
             return;
         }
 
@@ -3303,17 +3149,17 @@ function RegroupingPageInner() {
                 endWeekDate: currentRegistrationEndWeek,
             });
             await fetchRegroupingSeasons(selectedChurch.id, selectedDepartment.id);
-            alert('현재 조편성을 시즌으로 등록했습니다.');
+            await dialog.alert('현재 조편성을 시즌으로 등록했습니다.');
         } catch (error) {
             console.error('Register current regrouping season error:', error);
-            alert(error instanceof Error ? error.message : '현재 조편성 시즌 등록 중 오류가 발생했습니다.');
+            await dialog.alert(error instanceof Error ? error.message : '현재 조편성 시즌 등록 중 오류가 발생했습니다.');
         } finally {
             setSaving(false);
         }
     };
 
     const handleLoadCurrentBoardIntoSeason = async () => {
-        if (!window.confirm('현재 조편성을 이 시즌 초안의 시작점으로 불러올까요? 지금 편집 중인 배치는 현재 소속 기준으로 덮어씁니다.')) {
+        if (!(await dialog.confirm('현재 조편성을 이 시즌 초안의 시작점으로 불러올까요? 지금 편집 중인 배치는 현재 소속 기준으로 덮어씁니다.'))) {
             return;
         }
 
@@ -3326,7 +3172,7 @@ function RegroupingPageInner() {
     };
 
     const handleBackToSeasonList = async () => {
-        if (hasChanges && !window.confirm('저장되지 않은 변경 사항을 버리고 시즌 목록으로 돌아갈까요?')) {
+        if (hasChanges && !(await dialog.confirm('저장되지 않은 변경 사항을 버리고 시즌 목록으로 돌아갈까요?'))) {
             return;
         }
 
@@ -3349,8 +3195,8 @@ function RegroupingPageInner() {
         }
     };
 
-    const handleReset = () => {
-        if (confirm('모든 변경 사항을 취소하고 초기화하시겠습니까?')) {
+    const handleReset = async () => {
+        if (await dialog.confirm('모든 변경 사항을 취소하고 초기화하시겠습니까?', { destructive: true })) {
             setGroups(JSON.parse(JSON.stringify(boardBaselineGroups)));
             setSeasonArchivedGroups(JSON.parse(JSON.stringify(boardBaselineArchivedGroups)));
             setLocalMembers(JSON.parse(JSON.stringify(boardBaselineMembers)));
@@ -3783,7 +3629,7 @@ function RegroupingPageInner() {
     if (loading) {
         return (
             <div className="h-96 flex flex-col items-center justify-center gap-4">
-                <Loader2 className="w-10 h-10 text-indigo-600 animate-spin" />
+                <Loader2 className="w-10 h-10 text-groo-600 animate-spin" />
                 <p className="text-slate-400 font-black text-xs uppercase tracking-widest">데이터 로딩 중...</p>
             </div>
         );
@@ -3836,7 +3682,7 @@ function RegroupingPageInner() {
                 <div className="flex items-center gap-3 px-2">
                     <div className="relative group">
                         <div className="absolute left-4 top-1/2 -translate-y-1/2">
-                            <Church className="w-4 h-4 text-slate-400 group-focus-within:text-indigo-500 transition-colors" />
+                            <Church className="w-4 h-4 text-slate-400 group-focus-within:text-teal-500 transition-colors" />
                         </div>
                         <select
                             value={currentChurchId || ''}
@@ -4447,7 +4293,7 @@ function RegroupingPageInner() {
 
                     <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
                         <div className="relative max-w-md flex-1 group">
-                            <Search className="absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400 transition group-focus-within:text-indigo-500" />
+                            <Search className="absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400 transition group-focus-within:text-teal-500" />
                             <input
                                 type="text"
                                 placeholder="성도 이름으로 검색..."
@@ -4467,7 +4313,7 @@ function RegroupingPageInner() {
                                             checked={autoMoveCouples}
                                             onChange={(e) => setAutoMoveCouples(e.target.checked)}
                                         />
-                                        <div className={cn("h-5 w-9 rounded-full transition", autoMoveCouples ? "bg-indigo-600" : "bg-slate-300 dark:bg-slate-700")} />
+                                        <div className={cn("h-5 w-9 rounded-full transition", autoMoveCouples ? "bg-groo-600" : "bg-slate-300 dark:bg-slate-700")} />
                                         <div className={cn("absolute left-1 top-1 h-3 w-3 rounded-full bg-white transition", autoMoveCouples && "translate-x-4")} />
                                     </div>
                                     <Tooltip content="같은 조에 함께 있는 배우자만 같이 이동합니다. 다른 조에 떨어져 있는 배우자는 자동으로 끌고 오지 않습니다.">
@@ -4505,7 +4351,7 @@ function RegroupingPageInner() {
                                             disabled={isExporting}
                                             className="flex w-full items-center gap-3 px-5 py-3 text-left text-xs font-bold text-slate-600 transition hover:bg-slate-50 disabled:opacity-50 dark:text-slate-300 dark:hover:bg-slate-800"
                                         >
-                                            <ImageIcon className="h-4 w-4 text-indigo-500" />
+                                            <ImageIcon className="h-4 w-4 text-groo-500" />
                                             {isExporting ? '추출 중...' : '이미지 파일로 저장'}
                                         </button>
                                     </div>
@@ -4547,7 +4393,7 @@ function RegroupingPageInner() {
                                                 <kbd className="flex h-7 min-w-[40px] items-center justify-center rounded-lg border border-slate-200 bg-white px-2 text-[10px] font-black text-slate-700 shadow-sm dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">Drag</kbd>
                                             </div>
                                             <div className="flex flex-col">
-                                                <span className="text-[10px] font-black uppercase tracking-widest text-indigo-500">다른 조로 복사</span>
+                                                <span className="text-[10px] font-black uppercase tracking-widest text-groo-500">다른 조로 복사</span>
                                                 <span className="mt-0.5 rounded-md bg-white px-1.5 py-0.5 text-[9px] font-bold text-slate-400 dark:bg-slate-800 dark:text-slate-400">Shift를 먼저 누른 채 드래그</span>
                                             </div>
                                         </div>

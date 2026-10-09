@@ -81,8 +81,8 @@ export const MemberBadge: React.FC<MemberBadgeProps> = ({
                 "group relative flex items-center gap-3 p-3 rounded-2xl border transition-all duration-300 cursor-pointer select-none",
                 "bg-white dark:bg-slate-900 shadow-sm",
                 isSelected
-                    ? "border-indigo-500 ring-2 ring-indigo-500/10 bg-indigo-50/30 dark:bg-indigo-500/5"
-                    : "border-slate-200 dark:border-slate-800 hover:border-indigo-300 dark:hover:border-slate-700 hover:shadow-md",
+                    ? "border-groo-500 ring-2 ring-groo-500/10 bg-groo-50/30 dark:bg-groo-500/5"
+                    : "border-slate-200 dark:border-slate-800 hover:border-groo-300 dark:hover:border-slate-700 hover:shadow-md",
                 className
             )}
         >
@@ -137,9 +137,9 @@ export const MemberBadge: React.FC<MemberBadgeProps> = ({
                                 className={cn(
                                     "rounded-md border px-1.5 py-0.5 text-[9px] font-black transition",
                                     hasEditedPeriod
-                                        ? "border-indigo-200 bg-indigo-50 text-indigo-700 shadow-sm shadow-indigo-500/10 dark:border-indigo-500/25 dark:bg-indigo-500/10 dark:text-indigo-200"
+                                        ? "border-groo-200 bg-groo-50 text-groo-700 shadow-sm shadow-groo-500/10 dark:border-groo-500/25 dark:bg-groo-500/10 dark:text-groo-200"
                                         : "border-amber-100 bg-amber-50 text-amber-700 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-300",
-                                    onUpdateMemberPeriod && "cursor-pointer hover:ring-4 hover:ring-indigo-500/10"
+                                    onUpdateMemberPeriod && "cursor-pointer hover:ring-4 hover:ring-groo-500/10"
                                 )}
                                 title={onUpdateMemberPeriod ? "더블클릭해서 이 소속 기간을 수정합니다." : undefined}
                             >
@@ -205,7 +205,7 @@ export const MemberBadge: React.FC<MemberBadgeProps> = ({
 
             {/* Selection Indicator */}
             {isSelected && (
-                <div className="absolute top-2 right-2 w-2 h-2 rounded-full bg-indigo-500 animate-pulse" />
+                <div className="absolute top-2 right-2 w-2 h-2 rounded-full bg-groo-500 animate-pulse" />
             )}
         </div>
     );

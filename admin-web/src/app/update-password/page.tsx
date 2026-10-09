@@ -73,9 +73,9 @@ export default function UpdatePasswordPage() {
                         비밀번호가 성공적으로 변경되었습니다.<br />
                         잠시 후 로그인 페이지로 이동합니다.
                     </p>
-                    <button
+                    <button data-groo-variant="neutralSolid"
                         onClick={() => router.push('/login')}
-                        className="w-full mt-6 bg-indigo-600 text-white py-4 rounded-xl font-bold hover:bg-indigo-500 transition-colors"
+                        className="w-full mt-6 bg-groo-600 text-white py-4 rounded-xl font-bold hover:bg-groo-500 transition-colors"
                     >
                         로그인 페이지로 이동
                     </button>
@@ -109,13 +109,13 @@ export default function UpdatePasswordPage() {
                                     required
                                     value={password}
                                     onChange={(e) => setPassword(e.target.value)}
-                                    className="w-full pl-12 pr-12 py-3.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/50"
+                                    className="w-full pl-12 pr-12 py-3.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-teal-500/50"
                                     placeholder="••••••••"
                                 />
                                 <button
                                     type="button"
                                     onClick={() => setShowPassword(!showPassword)}
-                                    className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-indigo-500 transition-colors"
+                                    className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-groo-500 transition-colors"
                                 >
                                     {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                                 </button>
@@ -131,17 +131,17 @@ export default function UpdatePasswordPage() {
                                     required
                                     value={confirmPassword}
                                     onChange={(e) => setConfirmPassword(e.target.value)}
-                                    className="w-full pl-12 pr-4 py-3.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/50"
+                                    className="w-full pl-12 pr-4 py-3.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-teal-500/50"
                                     placeholder="••••••••"
                                 />
                             </div>
                         </div>
                     </div>
 
-                    <button
+                    <button data-groo-variant="neutralSolid"
                         type="submit"
                         disabled={loading}
-                        className="w-full bg-indigo-600 hover:bg-indigo-500 text-white py-4 rounded-xl font-black text-sm flex items-center justify-center gap-2 transition-all shadow-lg shadow-indigo-600/20 disabled:opacity-50 disabled:cursor-not-allowed"
+                        className="w-full bg-groo-600 hover:bg-groo-500 text-white py-4 rounded-xl font-black text-sm flex items-center justify-center gap-2 transition-all shadow-lg shadow-groo-600/20 disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                         {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : '비밀번호 변경'}
                     </button>

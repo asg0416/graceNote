@@ -1,0 +1,18 @@
+-- Keep one relation per target while retaining church integrity and API names.
+BEGIN;
+ALTER TABLE public.weekly_joint_groups
+ DROP CONSTRAINT weekly_joint_groups_acting_group_id_fkey,
+ DROP CONSTRAINT weekly_joint_groups_source_group_id_fkey,
+ DROP CONSTRAINT weekly_joint_groups_department_id_fkey,
+ DROP CONSTRAINT weekly_joint_groups_pair_once;
+ALTER TABLE public.weekly_joint_groups RENAME CONSTRAINT weekly_joint_groups_acting_group_church_fkey TO weekly_joint_groups_acting_group_id_fkey;
+ALTER TABLE public.weekly_joint_groups RENAME CONSTRAINT weekly_joint_groups_source_group_church_fkey TO weekly_joint_groups_source_group_id_fkey;
+ALTER TABLE public.weekly_joint_groups RENAME CONSTRAINT weekly_joint_groups_department_church_fkey TO weekly_joint_groups_department_id_fkey;
+ALTER TABLE public.department_transfers
+ DROP CONSTRAINT department_transfers_source_department_id_fkey,
+ DROP CONSTRAINT department_transfers_handoff_source_same_church,
+ ADD CONSTRAINT department_transfers_source_department_id_fkey
+ FOREIGN KEY(source_department_id,church_id) REFERENCES public.departments(id,church_id)
+ ON DELETE RESTRICT DEFERRABLE INITIALLY DEFERRED;
+NOTIFY pgrst, 'reload schema';
+COMMIT;

@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Modal } from '@/components/Modal';
+import { dialog } from '@/components/DialogProvider';
 
 type ChurchRow = {
     id: string;
@@ -132,12 +133,12 @@ export default function ChurchesPage() {
             setNewChurchLocation('');
             fetchChurches();
         } catch (err) {
-            alert('오류가 발생했습니다.');
+            await dialog.alert('오류가 발생했습니다.');
         }
     };
 
-    const handleDelete = () => {
-        alert('교회는 최상위 데이터 공간이라 운영 화면에서 영구 삭제할 수 없습니다. 교회 종료/보관 기능은 별도 안전 절차로 처리해야 합니다.');
+    const handleDelete = async () => {
+        await dialog.alert('교회는 최상위 데이터 공간이라 운영 화면에서 영구 삭제할 수 없습니다. 교회 종료/보관 기능은 별도 안전 절차로 처리해야 합니다.');
     };
 
     const filteredChurches = churches.filter(c =>
@@ -152,14 +153,14 @@ export default function ChurchesPage() {
                     <h1 className="text-3xl sm:text-4xl font-black text-slate-900 dark:text-white tracking-tighter">전체 교회 관리</h1>
                     <p className="text-slate-500 dark:text-slate-500 font-bold text-xs sm:text-sm tracking-tight max-w-xl">시스템에 등록된 모든 교회를 통합 관리하고 데이터를 분석합니다.</p>
                 </div>
-                <button
+                <button data-groo-variant="neutralSolid"
                     onClick={() => {
                         setEditingChurch(null);
                         setNewChurchName('');
                         setNewChurchLocation('');
                         setIsModalOpen(true);
                     }}
-                    className="w-full sm:w-fit bg-indigo-600 text-white px-8 py-4 rounded-2xl sm:rounded-2xl font-black text-sm hover:bg-indigo-500 hover:scale-105 transition-all flex items-center justify-center gap-2.5 shadow-xl shadow-indigo-600/20 active:scale-95 border border-indigo-400/20"
+                    className="w-full sm:w-fit bg-groo-600 text-white px-8 py-4 rounded-2xl sm:rounded-2xl font-black text-sm hover:bg-groo-500 hover:scale-105 transition-all flex items-center justify-center gap-2.5 shadow-xl shadow-groo-600/20 active:scale-95 border border-groo-400/20"
                 >
                     <PlusCircle className="w-5 h-5" />
                     신규 교회 등록
@@ -176,13 +177,13 @@ export default function ChurchesPage() {
             {/* Search and Filters */}
             <div className="group">
                 <div className="relative">
-                    <Search className="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 dark:text-slate-50 group-focus-within:text-indigo-600 dark:group-focus-within:text-indigo-400 transition-colors" />
+                    <Search className="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 dark:text-slate-50 group-focus-within:text-teal-600 dark:group-focus-within:text-teal-400 transition-colors" />
                     <input
                         type="text"
                         placeholder="교회 이름 또는 주소로 검색..."
                         value={searchTerm}
                         onChange={(e) => setSearchTerm(e.target.value)}
-                        className="w-full pl-14 pr-6 py-4 bg-white dark:bg-[#111827]/60 backdrop-blur-xl border border-slate-200 dark:border-slate-800/80 rounded-2xl focus:outline-none focus:border-indigo-500/50 text-slate-900 dark:text-white font-bold placeholder:text-slate-400 dark:placeholder:text-slate-600 transition-all shadow-lg dark:shadow-none"
+                        className="w-full pl-14 pr-6 py-4 bg-white dark:bg-[#111827]/60 backdrop-blur-xl border border-slate-200 dark:border-slate-800/80 rounded-2xl focus:outline-none focus:border-teal-500/50 text-slate-900 dark:text-white font-bold placeholder:text-slate-400 dark:placeholder:text-slate-600 transition-all shadow-lg dark:shadow-none"
                     />
                 </div>
             </div>
@@ -191,7 +192,7 @@ export default function ChurchesPage() {
             <div className="bg-white dark:bg-[#111827]/60 backdrop-blur-xl rounded-2xl sm:rounded-3xl border border-slate-200 dark:border-slate-800/80 overflow-hidden shadow-xl dark:shadow-2xl">
                 {loading ? (
                     <div className="p-32 flex flex-col items-center justify-center gap-6 text-center">
-                        <Loader2 className="w-12 h-12 text-indigo-600 dark:text-indigo-500 animate-spin" />
+                        <Loader2 className="w-12 h-12 text-groo-600 dark:text-groo-500 animate-spin" />
                         <p className="text-slate-400 dark:text-slate-500 font-black uppercase tracking-[0.2em] text-xs">Loading Databases...</p>
                     </div>
                 ) : (
@@ -207,10 +208,10 @@ export default function ChurchesPage() {
                             </thead>
                             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/40">
                                 {filteredChurches.map((church) => (
-                                    <tr key={church.id} className="hover:bg-indigo-50 dark:hover:bg-indigo-500/[0.02] transition-colors group">
+                                    <tr key={church.id} className="hover:bg-groo-50 dark:hover:bg-groo-500/[0.02] transition-colors group">
                                         <td className="px-6 sm:px-8 py-6 sm:py-7">
                                             <div className="flex items-center gap-4 sm:gap-5">
-                                                <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-xl sm:rounded-2xl bg-indigo-50 dark:bg-indigo-500/10 border border-indigo-100 dark:border-indigo-500/20 flex items-center justify-center text-indigo-600 dark:text-indigo-400 group-hover:scale-110 group-hover:bg-indigo-100 dark:group-hover:bg-indigo-500/20 transition-all duration-300">
+                                                <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-xl sm:rounded-2xl bg-groo-50 dark:bg-groo-500/10 border border-groo-100 dark:border-groo-500/20 flex items-center justify-center text-groo-600 dark:text-groo-400 group-hover:scale-110 group-hover:bg-groo-100 dark:group-hover:bg-groo-500/20 transition-all duration-300">
                                                     <Church className="w-6 sm:w-7 h-6 sm:h-7" />
                                                 </div>
                                                 <div>
@@ -228,7 +229,7 @@ export default function ChurchesPage() {
                                                     <MapPin className="w-3.5 h-3.5" />
                                                     <span className="text-xs font-bold truncate max-w-[180px]">{church.address || '주소 미등록'}</span>
                                                 </div>
-                                                <div className="flex items-center gap-2 text-indigo-600 dark:text-indigo-400">
+                                                <div className="flex items-center gap-2 text-groo-600 dark:text-groo-400">
                                                     <UserCheck className="w-3.5 h-3.5" />
                                                     <span className="text-[10px] font-black uppercase tracking-tight">{church.adminName}</span>
                                                 </div>
@@ -256,7 +257,7 @@ export default function ChurchesPage() {
                                                         setNewChurchLocation(church.address || '');
                                                         setIsModalOpen(true);
                                                     }}
-                                                    className="w-10 h-10 flex items-center justify-center text-slate-400 dark:text-slate-500 hover:text-indigo-600 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800/80 rounded-xl transition-all border border-transparent hover:border-slate-200 dark:hover:border-slate-700"
+                                                    className="w-10 h-10 flex items-center justify-center text-slate-400 dark:text-slate-500 hover:text-groo-600 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800/80 rounded-xl transition-all border border-transparent hover:border-slate-200 dark:hover:border-slate-700"
                                                 >
                                                     <Edit2 className="w-4 h-4" />
                                                 </button>
@@ -292,7 +293,7 @@ export default function ChurchesPage() {
                             required
                             value={newChurchName}
                             onChange={(e) => setNewChurchName(e.target.value)}
-                            className="w-full px-6 py-4 bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800 rounded-2xl focus:outline-none focus:border-indigo-500/50 text-slate-900 dark:text-white font-bold transition-all"
+                            className="w-full px-6 py-4 bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800 rounded-2xl focus:outline-none focus:border-teal-500/50 text-slate-900 dark:text-white font-bold transition-all"
                             placeholder="은혜로운 교회"
                         />
                     </div>
@@ -303,7 +304,7 @@ export default function ChurchesPage() {
                             type="text"
                             value={newChurchLocation}
                             onChange={(e) => setNewChurchLocation(e.target.value)}
-                            className="w-full px-6 py-4 bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800 rounded-2xl focus:outline-none focus:border-indigo-500/50 text-slate-900 dark:text-white font-bold transition-all"
+                            className="w-full px-6 py-4 bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800 rounded-2xl focus:outline-none focus:border-teal-500/50 text-slate-900 dark:text-white font-bold transition-all"
                             placeholder="서울특별시 강남구..."
                         />
                     </div>
@@ -316,9 +317,9 @@ export default function ChurchesPage() {
                         >
                             취소
                         </button>
-                        <button
+                        <button data-groo-variant="neutralSolid"
                             type="submit"
-                            className="w-full sm:flex-1 py-4 bg-indigo-600 text-white font-black rounded-2xl sm:rounded-3xl hover:bg-indigo-500 transition-all shadow-xl shadow-indigo-600/10 border border-indigo-400/20 active:scale-95 order-1 sm:order-2"
+                            className="w-full sm:flex-1 py-4 bg-groo-600 text-white font-black rounded-2xl sm:rounded-3xl hover:bg-groo-500 transition-all shadow-xl shadow-groo-600/10 border border-groo-400/20 active:scale-95 order-1 sm:order-2"
                         >
                             {editingChurch ? '정보 업데이트' : '신규 등록 완료'}
                         </button>
@@ -343,12 +344,12 @@ function StatsSummaryCard({ title, value, unit, isPrimary, icon: Icon }: StatsSu
         <div className={cn(
             "p-6 sm:p-8 rounded-2xl sm:rounded-3xl border relative overflow-hidden group transition-all duration-300 shadow-lg dark:shadow-none",
             isPrimary
-                ? "bg-gradient-to-br from-indigo-600 to-indigo-800 border-indigo-400/20 shadow-indigo-600/10"
-                : "bg-white dark:bg-[#111827]/60 backdrop-blur-xl border-slate-200 dark:border-slate-800/80 hover:border-indigo-200 dark:hover:border-slate-700"
+                ? "bg-gradient-to-br from-groo-600 to-groo-800 border-groo-400/20 shadow-groo-600/10"
+                : "bg-white dark:bg-[#111827]/60 backdrop-blur-xl border-slate-200 dark:border-slate-800/80 hover:border-groo-200 dark:hover:border-slate-700"
         )}>
             <div className="flex flex-col h-full justify-between gap-4">
                 <div className="flex items-center justify-between">
-                    <p className={cn("text-[10px] font-black uppercase tracking-[0.2em]", isPrimary ? "text-indigo-100/60" : "text-slate-400 dark:text-slate-500")}>
+                    <p className={cn("text-[10px] font-black uppercase tracking-[0.2em]", isPrimary ? "text-groo-100/60" : "text-slate-400 dark:text-slate-500")}>
                         {title}
                     </p>
                     <div className={cn("p-2 rounded-lg", isPrimary ? "bg-white/10 text-white" : "bg-slate-50 dark:bg-slate-800 text-slate-400 dark:text-slate-500")}>
@@ -357,7 +358,7 @@ function StatsSummaryCard({ title, value, unit, isPrimary, icon: Icon }: StatsSu
                 </div>
                 <div className="flex items-baseline gap-2">
                     <h4 className={cn("text-3xl sm:text-4xl font-black tracking-tighter", isPrimary ? "text-white" : "text-slate-900 dark:text-white")}>{value}</h4>
-                    <span className={cn("text-sm font-bold", isPrimary ? "text-indigo-200" : "text-slate-400 dark:text-slate-500")}>{unit}</span>
+                    <span className={cn("text-sm font-bold", isPrimary ? "text-groo-200" : "text-slate-400 dark:text-slate-500")}>{unit}</span>
                 </div>
             </div>
         </div>

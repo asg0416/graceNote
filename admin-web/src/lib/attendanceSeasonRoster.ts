@@ -25,7 +25,6 @@ export type SeasonPlanDirectoryMember = {
   person_id?: string | null;
   group_id?: string | null;
   group_name?: string | null;
-  group_member_id?: string | null;
   role_in_group?: string | null;
   family_name?: string | null;
   spouse_name?: string | null;
@@ -133,7 +132,6 @@ export const buildSeasonPlanAttendanceRoster = ({
         group_id: groupId,
         group_name: planGroup.name || sourceDirectory.group_name || null,
         role_in_group: assignment.role || sourceDirectory.role_in_group || 'member',
-        group_member_id: null,
         starts_at: startsAt,
         ends_at: endsAt,
         membership_status: 'active',

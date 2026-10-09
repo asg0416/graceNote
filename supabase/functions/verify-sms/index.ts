@@ -1,6 +1,6 @@
-// @ts-nocheck
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2"
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.89.0"
+import { needsPersonReview, toOnboardingMemberships } from './person-match.ts';
 
 const corsHeaders = {
     'Access-Control-Allow-Origin': '*',
@@ -11,6 +11,7 @@ interface RequestBody {
     phone: string;
     code: string;
     fullName?: string;
+    purpose?: 'admin_upgrade';
 }
 
 serve(async (req) => {
@@ -24,170 +25,72 @@ serve(async (req) => {
             Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
         )
 
-        const body: RequestBody = await req.json()
-        const { phone, code, fullName } = body
-        const cleanPhone = phone.replace(/-/g, '').trim()
+        if (req.method !== 'POST') {
+            return new Response(JSON.stringify({ error: 'method_not_allowed' }), { status: 405, headers: corsHeaders });
+        }
+        const token = req.headers.get('Authorization')?.match(/^Bearer (.+)$/i)?.[1];
+        const { data: authData, error: authError } = token
+            ? await supabase.auth.getUser(token)
+            : { data: { user: null }, error: null };
+        if (authError || !authData.user) {
+            return new Response(JSON.stringify({ error: 'authentication_required' }), { status: 401, headers: corsHeaders });
+        }
+        const body: RequestBody = await req.json();
+        const { phone, code, fullName } = body;
+        const cleanPhone = typeof phone === 'string' ? phone.replace(/[^0-9]/g, '') : '';
+        if (!/^01[0-9]{8,9}$/.test(cleanPhone) || typeof code !== 'string' || !/^[0-9]{6}$/.test(code)
+            || (fullName !== undefined && (typeof fullName !== 'string' || fullName.length > 100))) {
+            throw new Error('올바른 전화번호와 인증번호를 입력해 주세요.');
+        }
+        // Consume the code once and retain a short-lived, server-only ownership proof.
+        const { data: verified, error: verificationError } = await supabase.rpc('consume_phone_verification', {
+            p_user_id: authData.user.id, p_phone: cleanPhone, p_code: code,
+        });
+        if (verificationError) throw new Error('인증 처리에 실패했습니다. 잠시 후 다시 시도해 주세요.');
+        if (!verified) throw new Error('인증번호가 잘못되었거나 만료되었습니다. 다시 요청해 주세요.');
 
-        // 1. Verify Code
-        const { data: verification } = await supabase
-            .from('phone_verifications')
-            .select('*')
-            .eq('phone', cleanPhone)
-            .maybeSingle()
-
-        if (!verification) {
-            throw new Error('Verification request not found')
+        // Only a successfully verified phone owner may receive account hints.
+        if (body.purpose !== 'admin_upgrade') {
+            const { data: duplicateRows, error: duplicateError } = await supabase.rpc('check_phone_exists', {
+                p_phone: cleanPhone, p_user_id: authData.user.id,
+            });
+            if (duplicateError) throw new Error('계정 확인에 실패했습니다. 잠시 후 다시 시도해 주세요.');
+            const duplicate = duplicateRows?.[0];
+            if (duplicate?.p_exists) {
+                return new Response(JSON.stringify({
+                    error: 'account_exists', message: '이미 가입된 계정이 있습니다. 기존 계정으로 로그인해 주세요.',
+                    masked_email: duplicate.p_masked_email, full_name: duplicate.p_full_name,
+                }), { status: 409, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+            }
         }
 
-        if (verification.code !== code) {
-            throw new Error('Invalid verification code')
-        }
-
-        if (new Date(verification.expires_at) < new Date()) {
-            throw new Error('Verification code expired')
-        }
-
-        // 2. Clear verification on success
-        await supabase.from('phone_verifications').delete().eq('id', verification.id)
-
-        // 3. Find Match in Member Directory
-        // Match by both phone AND name if provided, then project the result
-        // through current person memberships so historical legacy rows do not
-        // appear in the onboarding confirmation dialog.
-        let query = supabase
-            .from('member_directory')
-            .select(`
-                id, 
-                person_id,
-                full_name, 
-                church_id, 
-                department_id, 
-                group_name, 
-                role_in_group,
-                family_name,
-                spouse_name,
-                children_info,
-                wedding_anniversary,
-                is_active,
-                departments:department_id (name)
-            `)
-            .eq('phone', cleanPhone);
-
+        // Verify uniqueness against people before selecting current affiliations.
+        // Historical identities must not be silently merged by a shared phone.
+        let personQuery = supabase.from('people')
+            .select('id').eq('normalized_phone', cleanPhone);
         if (fullName && fullName.trim().length > 0) {
-            query = query.eq('full_name', fullName.trim());
+            personQuery = personQuery.eq('display_name', fullName.trim());
         }
-
-        const { data: rawMemberMatches, error: matchError } = await query.limit(50);
-
-        if (matchError) throw matchError;
-
-        const now = new Date();
-        const isEffective = (startsAt?: string | null, endsAt?: string | null) => {
-            const startsOk = !startsAt || new Date(startsAt) <= now;
-            const endsOk = !endsAt || new Date(endsAt) >= now;
-            return startsOk && endsOk;
-        };
-
-        const rawMatches = rawMemberMatches ?? [];
-        const directoryById = new Map(rawMatches.map((row: any) => [row.id, row]));
-        const directoryByPerson = new Map<string, any[]>();
-        for (const row of rawMatches) {
-            if (!row.person_id) continue;
-            const rows = directoryByPerson.get(row.person_id) ?? [];
-            rows.push(row);
-            directoryByPerson.set(row.person_id, rows);
+        const { data: people, error: personError } = await personQuery.limit(51);
+        if (personError) throw personError;
+        if (needsPersonReview((people ?? []).map(person => ({ person_id: person.id })))) {
+            return new Response(JSON.stringify({
+                error: 'ambiguous_person',
+                message: '일치하는 성도 정보가 여러 개이거나 확인이 필요합니다. 교회 관리자에게 계정 연결을 요청해 주세요.',
+            }), { status: 409, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
         }
-
-        const personIds = [...new Set(rawMatches.map((row: any) => row.person_id).filter(Boolean))];
-        let membershipMatches: any[] = [];
-
-        if (personIds.length > 0) {
-            const { data: memberships, error: membershipError } = await supabase
-                .from('memberships')
-                .select(`
-                    id,
-                    person_id,
-                    role,
-                    status,
-                    starts_at,
-                    ends_at,
-                    legacy_member_directory_id,
-                    groups:group_id (
-                        id,
-                        name,
-                        church_id,
-                        department_id,
-                        is_active,
-                        active_from,
-                        ended_at,
-                        departments:department_id (name)
-                    )
-                `)
-                .in('person_id', personIds)
-                .eq('status', 'active')
-                .not('group_id', 'is', null);
-
-            if (membershipError) throw membershipError;
-
-            membershipMatches = (memberships ?? [])
-                .filter((membership: any) => {
-                    const group = membership.groups;
-                    if (!group || group.is_active === false) return false;
-                    return isEffective(membership.starts_at, membership.ends_at) &&
-                        isEffective(group.active_from, group.ended_at);
-                })
-                .map((membership: any) => {
-                    const group = membership.groups;
-                    const sourceDirectory = directoryById.get(membership.legacy_member_directory_id) ??
-                        (directoryByPerson.get(membership.person_id) ?? [])
-                            .find((row: any) => row.church_id === group.church_id && row.department_id === group.department_id) ??
-                        (directoryByPerson.get(membership.person_id) ?? [])[0];
-
-                    return {
-                        id: sourceDirectory?.id ?? membership.legacy_member_directory_id ?? membership.id,
-                        person_id: membership.person_id,
-                        full_name: sourceDirectory?.full_name ?? fullName,
-                        church_id: group.church_id,
-                        department_id: group.department_id,
-                        group_id: group.id,
-                        group_name: group.name,
-                        role_in_group: membership.role ?? sourceDirectory?.role_in_group ?? 'member',
-                        family_name: sourceDirectory?.family_name,
-                        spouse_name: sourceDirectory?.spouse_name,
-                        children_info: sourceDirectory?.children_info,
-                        wedding_anniversary: sourceDirectory?.wedding_anniversary,
-                        departments: group.departments,
-                    };
-                });
+        let memberMatches: ReturnType<typeof toOnboardingMemberships> = [];
+        if (people?.length) {
+            const { data: affiliations, error: affiliationError } = await supabase
+                .from('person_department_directory_read')
+                .select('membership_id,legacy_member_directory_id,person_id,full_name,church_id,department_id,department_name,group_id,group_name,role_in_group,membership_state')
+                .in('person_id', people.map(person => person.id))
+                .eq('membership_state', 'current');
+            if (affiliationError) throw affiliationError;
+            // Only onboarding context is returned; department notes and family
+            // details are never copied into the account setup response.
+            memberMatches = toOnboardingMemberships(affiliations ?? []);
         }
-
-        const fallbackMatches = rawMatches.filter((row: any) => row.is_active === true);
-        const sourceMatches = membershipMatches.length > 0 ? membershipMatches : fallbackMatches;
-        const hasAssignedGroup = sourceMatches.some((row: any) => !!String(row.group_name ?? '').trim());
-        const visibleMatches = hasAssignedGroup
-            ? sourceMatches.filter((row: any) => !!String(row.group_name ?? '').trim())
-            : sourceMatches;
-
-        const deduped = new Map<string, any>();
-        for (const row of visibleMatches) {
-            const key = [
-                row.person_id ?? '',
-                row.church_id ?? '',
-                row.department_id ?? '',
-                row.group_id ?? '',
-                row.group_name ?? '',
-                row.role_in_group ?? '',
-            ].join('|');
-            if (!deduped.has(key)) deduped.set(key, row);
-        }
-
-        const memberMatches = [...deduped.values()]
-            .sort((a: any, b: any) => {
-                if (a.role_in_group === 'leader' && b.role_in_group !== 'leader') return -1;
-                if (a.role_in_group !== 'leader' && b.role_in_group === 'leader') return 1;
-                return String(a.group_name ?? '').localeCompare(String(b.group_name ?? ''), 'ko');
-            })
-            .slice(0, 10);
 
         // 4. Return Success + Match Data
         return new Response(

@@ -1,9 +1,23 @@
 'use client';
 
+import { fetchPersonPrayerHistory } from '@/lib/personPrayerHistory';
+import { isMembershipCurrent } from '@/lib/currentMembership';
+import {
+    mapCanonicalDirectoryRow,
+    mapCanonicalMembershipRow,
+    PERSON_DEPARTMENT_DIRECTORY_DETAIL_SELECT,
+    routeIdentityForCanonicalRow,
+    selectCanonicalDirectoryRow,
+    selectCanonicalMembershipRow,
+    type CanonicalDirectoryRow,
+    type DirectoryRouteIdentity,
+} from '@/lib/personDepartmentDirectoryDetail';
+
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
-import { useEffect, useState, use } from 'react';
-import { useRouter } from 'next/navigation';
+import { displayBrandColor } from '@/lib/brandColors';
+import { useEffect, useState, use, Suspense } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import {
     ArrowLeft,
@@ -24,8 +38,9 @@ import {
     Archive
 } from 'lucide-react';
 import RichTextEditor from '@/components/RichTextEditor';
+import PersonChurchTransferDialog from '@/components/PersonChurchTransferDialog';
+import { dialog } from '@/components/DialogProvider';
 import {
-    setMemberDirectoryActiveStatus,
     setPersonDepartmentActiveStatus,
     upsertMemberPersonMembership,
 } from '@/lib/memberWriteRpc';
@@ -98,20 +113,7 @@ const clampMembershipToGroupPeriod = (membership: any) => {
     };
 };
 
-const isMembershipActiveToday = (membership: any) => {
-    if (membership.status !== 'active') return false;
-
-    const today = new Date();
-    const todayText = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-    const effective = clampMembershipToGroupPeriod(membership);
-    if (!effective) return false;
-
-    const startsAt = effective.starts_at;
-    const endsAt = effective.ends_at;
-    if (startsAt && isAfterDate(startsAt, todayText)) return false;
-    if (endsAt && isAfterDate(todayText, endsAt)) return false;
-    return true;
-};
+const isMembershipActiveToday = (membership: any) => isMembershipCurrent(membership);
 
 const getMembershipHistoryKey = (membership: any) => [
     membership.departments?.name || '부서 없음',
@@ -176,9 +178,48 @@ const consolidateHistoricalMemberships = (memberships: any[]) => {
         });
 };
 
-export default function MemberDetailPage({ params }: { params: Promise<{ id: string }> }) {
+const mergeSavedMember = (currentMember: any, savedMember: any) => ({
+    ...currentMember,
+    ...savedMember,
+    // Keep the URL/list compatibility key for either explicit route while
+    // retaining the canonical membership_id returned by the writer.
+    ...(currentMember?.route_identity
+        ? {
+            id: currentMember.id,
+            membership_id: savedMember.membership_id || currentMember.membership_id || (
+                currentMember.route_identity === 'membership' ? currentMember.id : null
+            ),
+            route_identity: currentMember.route_identity,
+            legacy_member_directory_id: currentMember.legacy_member_directory_id || null,
+        }
+        : {}),
+});
+
+type MemberDetailPageProps = { params: Promise<{ id: string }> };
+
+export default function MemberDetailPage(props: MemberDetailPageProps) {
+    return (
+        <Suspense fallback={
+            <div className="min-h-[60vh] flex flex-col items-center justify-center gap-6">
+                <Loader2 className="w-12 h-12 text-groo-600 animate-spin" />
+                <p className="text-slate-400 font-black uppercase tracking-widest text-xs">성도 정보 불러오는 중...</p>
+            </div>
+        }>
+            <MemberDetailPageContent {...props} />
+        </Suspense>
+    );
+}
+
+function MemberDetailPageContent({ params }: MemberDetailPageProps) {
     const { id } = use(params);
+    const searchParams = useSearchParams();
+    const routeIdentityParam = searchParams.get('identity');
+    const routeIdentity: DirectoryRouteIdentity | null = routeIdentityParam === null || routeIdentityParam === 'legacy'
+        ? 'legacy'
+        : routeIdentityParam === 'membership' ? 'membership' : null;
     const [loading, setLoading] = useState(true);
+    const [isMaster, setIsMaster] = useState(false);
+    const [showTransfer, setShowTransfer] = useState(false);
     const [member, setMember] = useState<any>(null);
     const [profile, setProfile] = useState<any>(null);
     const [prayers, setPrayers] = useState<any[]>([]);
@@ -192,8 +233,6 @@ export default function MemberDetailPage({ params }: { params: Promise<{ id: str
     const [hasMorePrayers, setHasMorePrayers] = useState(true);
     const [page, setPage] = useState(0);
     const PAGE_SIZE = 10;
-    const [directoryIds, setDirectoryIds] = useState<string[]>([]);
-    const [profileIds, setProfileIds] = useState<string[]>([]);
     const [phase2Data, setPhase2Data] = useState<any>(null);
     const [phase2Error, setPhase2Error] = useState<string | null>(null);
 
@@ -221,20 +260,37 @@ export default function MemberDetailPage({ params }: { params: Promise<{ id: str
                     return;
                 }
 
-                // 1. Fetch current directory info
-                const { data: memberData, error: memberError } = await supabase
-                    .from('member_directory')
-                    .select(`
-                        *,
-                        departments!department_id (name, color_hex)
-                    `)
-                    .eq('id', id)
-                    .single();
+                setIsMaster(Boolean(currentProfile.is_master));
+
+                // The identity query parameter is explicit. A legacy URL
+                // remains unchanged; membership routes must opt into the
+                // canonical key and are never guessed from the value shape.
+                if (!routeIdentity) {
+                    setMember(null);
+                    setPhase2Data(null);
+                    setPhase2Error(null);
+                    return;
+                }
+                const { data: canonicalRows, error: memberError } = await supabase
+                    .from('person_department_directory_read')
+                    .select(PERSON_DEPARTMENT_DIRECTORY_DETAIL_SELECT)
+                    .eq(routeIdentity === 'membership' ? 'membership_id' : 'legacy_member_directory_id', id);
 
                 if (memberError) throw memberError;
+                const selectedCanonical = routeIdentity === 'membership'
+                    ? selectCanonicalMembershipRow(canonicalRows || [], id)
+                    : selectCanonicalDirectoryRow(canonicalRows || [], id);
+                if (!selectedCanonical) {
+                    setMember(null);
+                    setPhase2Data(null);
+                    setPhase2Error(null);
+                    return;
+                }
 
-                // Restrict Church Admin to their own church
-                if (memberData && !currentProfile.is_master && memberData.church_id !== currentProfile.church_id) {
+                const memberData = mapCanonicalDirectoryRow(selectedCanonical, { routeIdentity });
+
+                // Restrict Church Admin to their own church.
+                if (!currentProfile.is_master && memberData.church_id !== currentProfile.church_id) {
                     console.error('Redirecting due to church_id mismatch:', {
                         memberChurchId: memberData.church_id,
                         adminChurchId: currentProfile.church_id
@@ -243,161 +299,65 @@ export default function MemberDetailPage({ params }: { params: Promise<{ id: str
                     return;
                 }
 
-                // 2. Fetch all affiliations for the same person (using person_id or fallback to name+phone)
-                let relatedQuery = supabase
-                    .from('member_directory')
-                    .select('id, profile_id, group_name, phone, role_in_group, is_active, spouse_name, children_info, wedding_anniversary, departments!department_id(name, color_hex)')
-                    .eq('church_id', memberData.church_id);
-
-                if (memberData.person_id) {
-                    relatedQuery = relatedQuery.eq('person_id', memberData.person_id);
-                } else {
-                    relatedQuery = relatedQuery
-                        .eq('full_name', memberData.full_name)
-                        .eq('phone', memberData.phone);
-                }
-
-                const { data: allAffiliations, error: affiliationError } = await relatedQuery;
+                const personId = memberData.person_id;
+                const { data: canonicalAffiliations, error: affiliationError } = personId
+                    ? await supabase
+                        .from('person_department_directory_read')
+                        .select(PERSON_DEPARTMENT_DIRECTORY_DETAIL_SELECT)
+                        .eq('church_id', memberData.church_id)
+                        .eq('person_id', personId)
+                        .order('starts_at', { ascending: false })
+                    : { data: [selectedCanonical], error: null };
                 if (affiliationError) console.error('Error fetching affiliations:', affiliationError);
+                const affiliationRows = (canonicalAffiliations || [selectedCanonical]) as CanonicalDirectoryRow[];
 
-                const familyRows = [memberData, ...(allAffiliations || [])];
-                const familySource = {
-                    spouse_name: familyRows.find(row => row.spouse_name)?.spouse_name || memberData.spouse_name,
-                    children_info: familyRows.find(row => row.children_info)?.children_info || memberData.children_info,
-                    wedding_anniversary: familyRows.find(row => row.wedding_anniversary)?.wedding_anniversary || memberData.wedding_anniversary
-                };
-                memberData.spouse_name = memberData.spouse_name || familySource.spouse_name || null;
-                memberData.children_info = memberData.children_info || familySource.children_info || null;
-                memberData.wedding_anniversary = memberData.wedding_anniversary || familySource.wedding_anniversary || null;
-
-                const legacyDirectoryIds = allAffiliations?.map(m => m.id) || [id];
-                const rawProfileIds = Array.from(new Set([
-                    memberData.profile_id,
-                    ...(allAffiliations?.map(m => m.profile_id) || [])
-                ])).filter(Boolean);
-                let profileIds: string[] = [];
-
-                if (rawProfileIds.length > 0) {
-                    const { data: scopedProfiles, error: scopedProfilesError } = await supabase
-                        .from('profiles')
-                        .select('id')
-                        .in('id', rawProfileIds)
-                        .eq('church_id', memberData.church_id);
-
-                    if (scopedProfilesError) throw scopedProfilesError;
-                    profileIds = (scopedProfiles || []).map(profile => profile.id);
-                }
-
-                let resolvedDirectoryIds = legacyDirectoryIds;
-                let resolvedProfileIds = profileIds;
+                const allAffiliations = affiliationRows
+                    .map(row => mapCanonicalDirectoryRow(row, {
+                        routeIdentity: routeIdentityForCanonicalRow(row),
+                    }));
+                // Department details are scoped to the selected department;
+                // never borrow family notes from another department history.
+                const sameDepartmentAffiliations = allAffiliations.filter(affiliation =>
+                    affiliation.department_id === memberData.department_id
+                );
+                const familySource = sameDepartmentAffiliations.find(row => row.spouse_name || row.children_info || row.wedding_anniversary);
+                memberData.spouse_name = memberData.spouse_name || familySource?.spouse_name || null;
+                memberData.children_info = memberData.children_info || familySource?.children_info || null;
+                memberData.wedding_anniversary = memberData.wedding_anniversary || familySource?.wedding_anniversary || null;
 
                 setPhase2Data(null);
                 setPhase2Error(null);
                 try {
-                    const { data: phase2MemberProfile, error: mpError } = await supabase
-                        .from('member_profiles')
-                        .select('id, person_id')
-                        .eq('member_directory_id', id)
-                        .maybeSingle();
-
-                    if (mpError) throw mpError;
-
-                    if (phase2MemberProfile?.person_id) {
-                        const personId = phase2MemberProfile.person_id;
-                        const [
-                            personResult,
-                            identifierResult,
-                            memberProfileResult,
-                            membershipResult
-                        ] = await Promise.all([
-                            supabase
-                                .from('people')
-                                .select('id, display_name, normalized_phone, primary_profile_id, updated_at')
-                                .eq('id', personId)
-                                .maybeSingle(),
-                            supabase
-                                .from('person_identifiers')
-                                .select('kind, value, source_table, source_id, is_primary')
-                                .eq('person_id', personId)
-                                .order('kind', { ascending: true }),
-                            supabase
-                                .from('member_profiles')
-                                .select('id, profile_id, member_directory_id, full_name, phone, family_name')
-                                .eq('person_id', personId)
-                                .order('created_at', { ascending: true }),
-                            supabase
-                                .from('memberships')
-                                .select('id, role, status, starts_at, ends_at, legacy_group_member_id, legacy_member_directory_id, departments!department_id(name, color_hex), groups!group_id(name, color_hex, active_from, ended_at, is_active)')
-                                .eq('person_id', personId)
-                                .eq('church_id', memberData.church_id)
-                                .order('starts_at', { ascending: false })
-                        ]);
-
-                        if (personResult.error) throw personResult.error;
-                        if (identifierResult.error) throw identifierResult.error;
-                        if (memberProfileResult.error) throw memberProfileResult.error;
-                        if (membershipResult.error) throw membershipResult.error;
-
-                        const phase2MemberProfiles = memberProfileResult.data || [];
-                        const phase2Memberships = membershipResult.data || [];
-                        let scopedPhase2MemberProfiles = phase2MemberProfiles;
-                        const candidateDirectoryIds = Array.from(new Set([
-                            ...phase2MemberProfiles.map(profile => profile.member_directory_id),
-                            ...phase2Memberships.map(membership => membership.legacy_member_directory_id)
-                        ].filter(Boolean)));
-
-                        if (candidateDirectoryIds.length > 0) {
-                            const { data: scopedDirectoryRows, error: scopedDirectoryError } = await supabase
-                                .from('member_directory')
-                                .select('id, profile_id')
-                                .in('id', candidateDirectoryIds)
-                                .eq('church_id', memberData.church_id);
-
-                            if (scopedDirectoryError) throw scopedDirectoryError;
-
-                            resolvedDirectoryIds = (scopedDirectoryRows || []).map(row => row.id);
-                            const phase2ProfileIds = Array.from(new Set([
-                                phase2MemberProfiles.map(profile => profile.profile_id),
-                                scopedDirectoryRows?.map(row => row.profile_id)
-                            ].flat().filter(Boolean)));
-
-                            if (phase2ProfileIds.length > 0) {
-                                const { data: scopedPhase2Profiles, error: scopedPhase2ProfilesError } = await supabase
-                                    .from('profiles')
-                                    .select('id')
-                                    .in('id', phase2ProfileIds)
-                                    .eq('church_id', memberData.church_id);
-
-                                if (scopedPhase2ProfilesError) throw scopedPhase2ProfilesError;
-                                resolvedProfileIds = (scopedPhase2Profiles || []).map(profile => profile.id);
-                            } else {
-                                resolvedProfileIds = [];
-                            }
-
-                            const scopedDirectoryIdSet = new Set(resolvedDirectoryIds);
-                            const scopedProfileIdSet = new Set(resolvedProfileIds);
-                            scopedPhase2MemberProfiles = phase2MemberProfiles.filter(profile => (
-                                (profile.member_directory_id && scopedDirectoryIdSet.has(profile.member_directory_id)) ||
-                                (profile.profile_id && scopedProfileIdSet.has(profile.profile_id))
-                            ));
-                        }
-
+                    if (personId) {
+                        const phase2Memberships = affiliationRows
+                            .map(row => mapCanonicalMembershipRow(row));
+                        const phase2MemberProfiles = affiliationRows
+                            .map(row => ({
+                                membership_id: row.membership_id,
+                                member_directory_id: row.legacy_member_directory_id,
+                                profile_id: row.profile_id,
+                            }));
                         setPhase2Data({
-                            person: personResult.data,
-                            identifiers: identifierResult.data || [],
-                            memberProfiles: scopedPhase2MemberProfiles,
-                            memberships: phase2Memberships
+                            person: {
+                                id: personId,
+                                display_name: memberData.display_name,
+                                normalized_phone: memberData.normalized_phone,
+                                primary_profile_id: memberData.profile_id,
+                                updated_at: memberData.updated_at,
+                            },
+                            memberProfiles: phase2MemberProfiles,
+                            memberships: phase2Memberships,
                         });
                     } else {
-                        setPhase2Error('Phase 2 member_profiles 연결을 찾지 못했습니다.');
+                        setPhase2Error('성도에 연결된 사람 정보를 찾지 못했습니다.');
                     }
                 } catch (phase2Err: any) {
                     console.warn('Phase 2 read-only panel unavailable:', phase2Err);
                     setPhase2Error(phase2Err?.message || 'Phase 2 데이터를 불러오지 못했습니다.');
                 }
 
-                // Attach affiliations to member object
-                (memberData as any)._affiliations = allAffiliations || [];
+                // Attach canonical affiliations to the existing display shape.
+                (memberData as any)._affiliations = allAffiliations;
 
                 setMember(memberData);
                 setNote(memberData.notes || '');
@@ -410,10 +370,19 @@ export default function MemberDetailPage({ params }: { params: Promise<{ id: str
                         .eq('church_id', memberData.church_id)
                         .maybeSingle();
                     if (data) setProfile(data);
+                } else if (memberData.phone) {
+                    // Suggestions are not identity proof and never link automatically.
+                    const { data: candidates, error: candidateError } = await supabase
+                        .from('profiles').select('id,full_name,phone,email,person_id')
+                        .eq('church_id', memberData.church_id).eq('full_name', memberData.full_name);
+                    if (candidateError) throw candidateError;
+                    const phone = String(memberData.phone).replace(/\D/g, '');
+                    const matches = (candidates || []).filter(candidate => String(candidate.phone || '').replace(/\D/g, '') === phone);
+                    setProfile(matches.length === 1 ? matches[0] : null);
+                } else {
+                    setProfile(null);
                 }
 
-                setDirectoryIds(resolvedDirectoryIds);
-                setProfileIds(resolvedProfileIds);
                 setPage(0);
                 setPrayers([]);
                 setHasMorePrayers(true);
@@ -426,46 +395,17 @@ export default function MemberDetailPage({ params }: { params: Promise<{ id: str
         };
 
         fetchMemberData();
-    }, [id, router]);
+    }, [id, routeIdentity, router]);
 
     useEffect(() => {
-        if (directoryIds.length === 0 && profileIds.length === 0) return;
+        if (!member?.id || !member.church_id) return;
 
         const fetchPrayers = async () => {
             setIsPrayersLoading(true);
             try {
-                const fetchWithJoin = async (targetId: string, isDirectory: boolean) => {
-                    const { data, error } = await supabase
-                        .from('prayer_entries')
-                        .select('*, weeks(week_date), groups!group_id(name)')
-                        .eq(isDirectory ? 'directory_member_id' : 'member_id', targetId)
-                        .eq('status', 'published')
-                        .order('first_published_at', { ascending: false })
-                        .range(page * PAGE_SIZE, (page + 1) * PAGE_SIZE - 1);
-
-                    if (error) {
-                        console.warn(`Join query failed for ${isDirectory ? 'Directory' : 'Profile'} ID ${targetId}:`, error.message);
-                        return supabase
-                            .from('prayer_entries')
-                            .select('*')
-                            .eq(isDirectory ? 'directory_member_id' : 'member_id', targetId)
-                            .eq('status', 'published')
-                            .order('first_published_at', { ascending: false })
-                            .range(page * PAGE_SIZE, (page + 1) * PAGE_SIZE - 1);
-                    }
-                    return { data, error };
-                };
-
-                const results = await Promise.all([
-                    ...directoryIds.map(dId => fetchWithJoin(dId, true)),
-                    ...profileIds.map(pId => fetchWithJoin(pId, false))
-                ]);
-
-                const newPrayers = results.flatMap(r => r.data || []);
-                if (newPrayers.length < PAGE_SIZE && directoryIds.length + profileIds.length === 1) {
-                    // This logic is slightly flawed for multiple IDs but works for single common cases
-                    // A better way is to compare to PAGE_SIZE total
-                }
+                const newPrayers = await fetchPersonPrayerHistory(
+                    supabase, member, page, PAGE_SIZE,
+                );
 
                 setPrayers(prev => {
                     const combined = [...prev, ...newPrayers];
@@ -491,20 +431,41 @@ export default function MemberDetailPage({ params }: { params: Promise<{ id: str
         };
 
         fetchPrayers();
-    }, [page, directoryIds, profileIds]);
+    }, [page, member?.id, member?.person_id, member?.church_id]);
 
     const handleSaveDetail = async (field: string, value: any) => {
         setIsSaving(true);
         try {
+            const membershipId = member.membership_id || (
+                routeIdentity === 'membership' ? id : null
+            );
+            if (!membershipId) {
+                throw new Error('canonical 소속 정보를 확인할 수 없습니다. 화면을 새로고침해 주세요.');
+            }
+
+            const isPersonBasicField = new Set([
+                'full_name', 'phone', 'birth_date', 'wedding_anniversary', 'avatar_url',
+            ]).has(field);
             const updatedMember = await upsertMemberPersonMembership(supabase, {
                 ...member,
-                id,
+                id: null,
+                membership_id: membershipId,
+                legacy_member_directory_id: member.legacy_member_directory_id || null,
+                ...(member.group_id !== undefined ? { group_id: member.group_id } : {}),
+                person_id: member.person_id || null,
+                church_id: member.church_id || null,
+                department_id: member.department_id || null,
+                is_active: null,
                 [field]: value,
+                // The detail page starts from the full canonical snapshot;
+                // only the edited nullable section is opted into.
+                update_person_basics: isPersonBasicField,
+                update_department_details: !isPersonBasicField,
             });
-            setMember({ ...member, ...updatedMember });
+            setMember(mergeSavedMember(member, updatedMember));
         } catch (err: any) {
             console.error('Error saving detail:', err);
-            alert('정보 저장 중 오류가 발생했습니다: ' + (err.message || '알 수 없는 오류'));
+            await dialog.alert('정보 저장 중 오류가 발생했습니다: ' + (err.message || '알 수 없는 오류'));
         } finally {
             setIsSaving(false);
         }
@@ -512,18 +473,24 @@ export default function MemberDetailPage({ params }: { params: Promise<{ id: str
 
     const handleLinkAccount = async () => {
         if (!member || !profile) return;
+        const personId = member.person_id || null;
+        if (!personId) {
+            await dialog.alert('성도 정보를 확인할 수 없습니다. 화면을 새로고침해 주세요.');
+            return;
+        }
+        if (!(await dialog.confirm(`${profile.full_name} (${profile.email || '이메일 미등록'}) 계정을 이 성도와 연결할까요? 기존 계정에 별도 인물 이력이 있으면 자동으로 합치지 않습니다.`))) return;
         setIsSaving(true);
         try {
-            const updatedMember = await upsertMemberPersonMembership(supabase, {
-                ...member,
-                id: member.id,
-                profile_id: profile.id,
+            const { error } = await supabase.rpc('link_person_account', {
+                p_person_id: personId,
+                p_profile_id: profile.id,
             });
-            setMember({ ...member, ...updatedMember });
-            alert('계정 연동이 성공적으로 완료되었습니다.');
+            if (error) throw error;
+            setMember({ ...member, profile_id: profile.id, is_linked: true });
+            await dialog.alert('계정 연동이 성공적으로 완료되었습니다.');
         } catch (err: any) {
             console.error('Error linking account:', err);
-            alert('계정 연동 중 오류가 발생했습니다: ' + (err.message || '알 수 없는 오류'));
+            await dialog.alert('계정 연동 중 오류가 발생했습니다: ' + (err.message || '알 수 없는 오류'));
         } finally {
             setIsSaving(false);
         }
@@ -532,6 +499,12 @@ export default function MemberDetailPage({ params }: { params: Promise<{ id: str
     const handleUpdateMember = async (section: 'profile' | 'family') => {
         setIsSaving(true);
         try {
+            const membershipId = member.membership_id || (
+                routeIdentity === 'membership' ? id : null
+            );
+            if (!membershipId) {
+                throw new Error('canonical 소속 정보를 확인할 수 없습니다. 화면을 새로고침해 주세요.');
+            }
             const updateData: any = {};
             if (section === 'profile') {
                 updateData.full_name = editingMember.full_name;
@@ -545,53 +518,70 @@ export default function MemberDetailPage({ params }: { params: Promise<{ id: str
 
             const updatedMember = await upsertMemberPersonMembership(supabase, {
                 ...member,
+                ...editingMember,
                 ...updateData,
-                id,
+                id: null,
+                membership_id: membershipId,
+                legacy_member_directory_id: member.legacy_member_directory_id || null,
+                ...(member.group_id !== undefined ? { group_id: member.group_id } : {}),
+                person_id: member.person_id || null,
+                church_id: member.church_id || null,
+                department_id: member.department_id || null,
+                is_active: null,
+                update_person_basics: section === 'profile',
+                update_department_details: section === 'family',
             });
-            setMember({ ...member, ...updatedMember });
+            setMember(mergeSavedMember(member, updatedMember));
             if (section === 'profile') setIsEditingProfile(false);
             if (section === 'family') setIsEditingFamily(false);
-            alert('정보가 수정되었습니다.');
+            await dialog.alert('정보가 수정되었습니다.');
         } catch (err: any) {
             console.error(err);
-            alert('수정 중 오류가 발생했습니다: ' + (err.message || '알 수 없는 오류'));
+            await dialog.alert('수정 중 오류가 발생했습니다: ' + (err.message || '알 수 없는 오류'));
         } finally {
             setIsSaving(false);
         }
     };
 
     const handleToggleActive = async () => {
+        if (!routeIdentity) {
+            await dialog.alert('잘못된 명부 식별 방식입니다.');
+            return;
+        }
         const newStatus = member.is_active === false;
-        if (!confirm(`이 성도의 현재 소속을 ${newStatus ? '활성화' : '비활성화'} 하시겠습니까?`)) return;
+        if (!(await dialog.confirm(`이 성도의 현재 소속을 ${newStatus ? '활성화' : '비활성화'} 하시겠습니까?`, { destructive: !newStatus }))) return;
 
         setIsSaving(true);
         try {
-            if (phase2Data?.person?.id && member.church_id && member.department_id) {
-                await setPersonDepartmentActiveStatus(supabase, {
-                    personId: phase2Data.person.id,
-                    churchId: member.church_id,
-                    departmentId: member.department_id,
-                    isActive: newStatus,
-                });
-            } else {
-                await setMemberDirectoryActiveStatus(supabase, id, newStatus);
+            const personId = member.person_id || phase2Data?.person?.id;
+            if (!personId || !member.church_id || !member.department_id) {
+                throw new Error('성도의 소속 정보를 확인할 수 없습니다. 화면을 새로고침해 주세요.');
             }
+            await setPersonDepartmentActiveStatus(supabase, {
+                personId,
+                churchId: member.church_id,
+                departmentId: member.department_id,
+                isActive: newStatus,
+            });
 
-            const { data: refreshedMember, error: refreshError } = await supabase
-                .from('member_directory')
-                .select(`
-                    *,
-                    departments!department_id (name, color_hex)
-                `)
-                .eq('id', id)
-                .single();
+            const { data: refreshedRows, error: refreshError } = await supabase
+                .from('person_department_directory_read')
+                .select(PERSON_DEPARTMENT_DIRECTORY_DETAIL_SELECT)
+                .eq(routeIdentity === 'membership' ? 'membership_id' : 'legacy_member_directory_id', id)
+                .eq('church_id', member.church_id);
             if (refreshError) throw refreshError;
 
+            const refreshedCanonical = routeIdentity === 'membership'
+                ? selectCanonicalMembershipRow(refreshedRows || [], id)
+                : selectCanonicalDirectoryRow(refreshedRows || [], id);
+            if (!refreshedCanonical) throw new Error('현재 소속 정보를 찾을 수 없습니다.');
+            const refreshedMember = mapCanonicalDirectoryRow(refreshedCanonical, { routeIdentity });
+            (refreshedMember as any)._affiliations = member._affiliations || [refreshedMember];
             setMember(refreshedMember);
-            alert(`현재 부서 소속이 ${newStatus ? '활성화' : '비활성화'} 되었습니다.`);
+            await dialog.alert(`현재 부서 소속이 ${newStatus ? '활성화' : '비활성화'} 되었습니다.`);
             window.location.reload();
         } catch {
-            alert('오류 발생');
+            await dialog.alert('오류 발생');
         } finally {
             setIsSaving(false);
         }
@@ -600,7 +590,7 @@ export default function MemberDetailPage({ params }: { params: Promise<{ id: str
     if (loading) {
         return (
             <div className="min-h-[60vh] flex flex-col items-center justify-center gap-6">
-                <Loader2 className="w-12 h-12 text-indigo-600 animate-spin" />
+                <Loader2 className="w-12 h-12 text-groo-600 animate-spin" />
                 <p className="text-slate-400 font-black uppercase tracking-widest text-xs">성도 정보 불러오는 중...</p>
             </div>
         );
@@ -610,7 +600,7 @@ export default function MemberDetailPage({ params }: { params: Promise<{ id: str
         return (
             <div className="p-20 text-center space-y-4">
                 <p className="text-slate-500 font-bold">성도 정보를 찾을 수 없습니다.</p>
-                <button onClick={() => router.back()} className="text-indigo-600 font-black flex items-center gap-2 mx-auto">
+                <button onClick={() => router.back()} className="text-groo-600 font-black flex items-center gap-2 mx-auto">
                     <ArrowLeft className="w-4 h-4" /> 뒤로 가기
                 </button>
             </div>
@@ -633,23 +623,30 @@ export default function MemberDetailPage({ params }: { params: Promise<{ id: str
 
     return (
         <div className="max-w-5xl mx-auto space-y-8 pb-20">
+            {showTransfer && isMaster && member.person_id && <PersonChurchTransferDialog
+                personId={member.person_id} name={member.full_name} churchId={member.church_id}
+                onClose={() => setShowTransfer(false)}
+                onTransferred={membershipId => { setShowTransfer(false); router.push(`/members/${membershipId}?identity=membership`); }}
+            />}
             {/* Header / Navigation */}
             <div className="flex items-center justify-between">
                 <button
                     onClick={() => router.back()}
-                    className="flex items-center gap-2 text-slate-500 hover:text-indigo-600 transition-colors font-black text-sm group"
+                    className="flex items-center gap-2 text-slate-500 hover:text-groo-600 transition-colors font-black text-sm group"
                 >
-                    <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center group-hover:bg-indigo-50 dark:group-hover:bg-indigo-500/10 transition-all">
+                    <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center group-hover:bg-groo-50 dark:group-hover:bg-groo-500/10 transition-all">
                         <ArrowLeft className="w-5 h-5" />
                     </div>
                     뒤로 가기
                 </button>
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center gap-3">
+                    {isMaster && member.person_id && <button type="button" aria-haspopup="dialog" aria-expanded={showTransfer}
+                        onClick={() => setShowTransfer(true)} className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold dark:border-slate-600">교회 이동</button>}
                     {member.is_active === false ? (
-                        <button
+                        <button data-groo-variant="brandSolid"
                             onClick={handleToggleActive}
                             disabled={isSaving}
-                            className="px-4 py-2 bg-emerald-600 text-white text-[10px] font-black rounded-2xl hover:bg-emerald-500 transition-all uppercase tracking-widest flex items-center gap-2 shadow-lg shadow-emerald-600/20"
+                            className="px-4 py-2 text-[10px] font-black rounded-2xl transition-all uppercase tracking-widest flex items-center gap-2 shadow-sm"
                         >
                             <CheckCircle2 className="w-3.5 h-3.5" /> 소속 다시 활성화
                         </button>
@@ -664,7 +661,7 @@ export default function MemberDetailPage({ params }: { params: Promise<{ id: str
                     )}
                     <div className="w-px h-6 bg-slate-200 dark:bg-slate-800 mx-1" />
                     {member.is_linked ? (
-                        <span className="px-4 py-2 bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-[10px] font-black rounded-2xl border border-emerald-100 dark:border-emerald-500/20 uppercase tracking-widest flex items-center gap-2">
+                        <span className="px-4 py-2 bg-[var(--groo-seed-bg-positive-weak)] dark:bg-[var(--groo-seed-bg-positive-weak)] text-[var(--groo-seed-fg-positive)] dark:text-[var(--groo-seed-fg-positive)] text-[10px] font-black rounded-2xl border border-[var(--groo-seed-stroke-positive-weak)] dark:border-[var(--groo-seed-stroke-positive-weak)] uppercase tracking-widest flex items-center gap-2">
                             <CheckCircle2 className="w-4 h-4" /> 연동 완료
                         </span>
                     ) : (
@@ -673,13 +670,13 @@ export default function MemberDetailPage({ params }: { params: Promise<{ id: str
                                 앱 미사용
                             </span>
                             {profile && (
-                                <button
+                                <button data-groo-variant="brandSolid"
                                     onClick={handleLinkAccount}
                                     disabled={isSaving}
-                                    className="px-4 py-2 bg-indigo-600 text-white text-[10px] font-black rounded-2xl hover:bg-indigo-500 transition-all uppercase tracking-widest flex items-center gap-2 shadow-lg shadow-indigo-600/20"
+                                    className="px-4 py-2 text-[10px] font-black rounded-2xl transition-all uppercase tracking-widest flex items-center gap-2 shadow-sm"
                                 >
                                     {isSaving ? <Loader2 className="w-3 h-3 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-                                    강제 연동
+                                    계정 연결 확인
                                 </button>
                             )}
                         </div>
@@ -692,20 +689,20 @@ export default function MemberDetailPage({ params }: { params: Promise<{ id: str
                 <div className="lg:col-span-1 space-y-6">
                     <div className="bg-white dark:bg-[#111827]/60 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xl overflow-hidden group/profile">
                         <div className="p-10 flex flex-col items-center text-center space-y-6">
-                            <div className="w-24 h-24 rounded-2xl bg-gradient-to-br from-indigo-500 to-violet-600 flex items-center justify-center text-white text-4xl font-black shadow-2xl shadow-indigo-500/20">
+                            <div className="w-24 h-24 rounded-2xl border border-[var(--groo-seed-stroke-brand-weak)] bg-[var(--groo-seed-bg-brand-weak)] dark:bg-[var(--groo-seed-bg-brand-weak)] flex items-center justify-center text-[var(--groo-seed-fg-brand-contrast)] text-4xl font-black shadow-sm">
                                 {member.full_name?.[0]}
                             </div>
                             <div className="w-full relative">
                                 {!isEditingProfile ? (
                                     <>
                                         <h1 className="text-3xl font-black text-slate-900 dark:text-white tracking-tighter">{member.full_name}</h1>
-                                        <p className="text-indigo-600 dark:text-indigo-400 font-black text-xs uppercase tracking-widest mt-2">성도상세 프로필</p>
+                                        <p className="text-[var(--groo-seed-fg-brand-contrast)] dark:text-[var(--groo-seed-fg-brand-contrast)] font-black text-xs uppercase tracking-widest mt-2">성도상세 프로필</p>
                                         <button
                                             onClick={() => {
                                                 setEditingMember({ ...member });
                                                 setIsEditingProfile(true);
                                             }}
-                                            className="absolute -top-2 -right-2 px-3 py-1 bg-slate-50 dark:bg-slate-800 text-[10px] font-black text-slate-400 rounded-lg opacity-0 group-hover/profile:opacity-100 transition-all hover:text-indigo-600 cursor-pointer"
+                                            className="absolute -top-2 -right-2 px-3 py-1 bg-slate-50 dark:bg-slate-800 text-[10px] font-black text-slate-400 rounded-lg opacity-0 group-hover/profile:opacity-100 transition-all hover:text-groo-600 cursor-pointer"
                                         >
                                             수정
                                         </button>
@@ -716,13 +713,13 @@ export default function MemberDetailPage({ params }: { params: Promise<{ id: str
                                             type="text"
                                             value={editingMember?.full_name || ''}
                                             onChange={e => setEditingMember({ ...editingMember, full_name: e.target.value })}
-                                            className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2 font-black text-center text-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                                            className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2 font-black text-center text-xl focus:outline-none focus:ring-2 focus:ring-[var(--groo-seed-stroke-brand-weak)]"
                                             placeholder="성함"
                                         />
                                         <div className="flex gap-2">
                                             <button onClick={() => setIsEditingProfile(false)} className="flex-1 py-2 text-[10px] font-black text-slate-400 hover:bg-slate-100 rounded-lg cursor-pointer"
                                             >취소</button>
-                                            <button onClick={() => handleUpdateMember('profile')} className="flex-1 py-2 text-[10px] font-black bg-indigo-600 text-white rounded-lg cursor-pointer"
+                                            <button data-groo-variant="brandSolid" onClick={() => handleUpdateMember('profile')} className="flex-1 py-2 text-[10px] font-black rounded-lg cursor-pointer"
                                             >저장</button>
                                         </div>
                                     </div>
@@ -808,7 +805,7 @@ export default function MemberDetailPage({ params }: { params: Promise<{ id: str
                             ) : (
                                 <div className="flex gap-2">
                                     <button onClick={() => setIsEditingFamily(false)} className="px-2 py-1 text-[10px] font-black text-slate-400">취소</button>
-                                    <button onClick={() => handleUpdateMember('family')} className="px-2 py-1 text-[10px] font-black bg-indigo-600 text-white rounded-lg">저장</button>
+                                    <button data-groo-variant="brandSolid" onClick={() => handleUpdateMember('family')} className="px-2 py-1 text-[10px] font-black rounded-lg">저장</button>
                                 </div>
                             )}
                         </div>
@@ -846,7 +843,7 @@ export default function MemberDetailPage({ params }: { params: Promise<{ id: str
                     <div className="bg-white dark:bg-[#111827]/60 rounded-3xl border border-slate-200 dark:border-slate-800 p-8 space-y-6 shadow-xl shadow-slate-900/[0.03]">
                         <div className="flex items-center justify-between px-2">
                             <h3 className="text-xs font-black text-slate-400 uppercase tracking-[0.2em] flex items-center gap-3">
-                                <Layers className="w-4 h-4 text-indigo-600" /> 현재 소속
+                                <Layers className="w-4 h-4 text-[var(--groo-seed-fg-brand-contrast)]" /> 현재 소속
                             </h3>
                             <p className="text-[8px] font-black text-slate-300 uppercase tracking-widest">Active Affiliations</p>
                         </div>
@@ -860,12 +857,12 @@ export default function MemberDetailPage({ params }: { params: Promise<{ id: str
                                         >
                                             <div
                                                 className="absolute inset-y-0 left-0 w-1.5"
-                                                style={{ backgroundColor: membership.groups?.color_hex || membership.departments?.color_hex || '#4f46e5' }}
+                                                style={{ backgroundColor: displayBrandColor(membership.groups?.color_hex || membership.departments?.color_hex || '#16877A') }}
                                             />
                                             <div className="flex items-start justify-between gap-3">
                                                 <div className="flex items-start gap-3 min-w-0">
-                                                    <div className="w-9 h-9 rounded-xl bg-indigo-50 dark:bg-indigo-500/10 flex items-center justify-center shrink-0">
-                                                        <UserCheck className="w-4 h-4 text-indigo-600 dark:text-indigo-300" />
+                                                    <div className="w-9 h-9 rounded-xl bg-[var(--groo-seed-bg-positive-weak)] dark:bg-[var(--groo-seed-bg-positive-weak)] flex items-center justify-center shrink-0">
+                                                        <UserCheck className="w-4 h-4 text-[var(--groo-seed-fg-positive)] dark:text-[var(--groo-seed-fg-positive)]" />
                                                     </div>
                                                     <div className="min-w-0">
                                                         <p className="text-sm font-black text-slate-900 dark:text-white truncate">
@@ -901,13 +898,13 @@ export default function MemberDetailPage({ params }: { params: Promise<{ id: str
                                         className="flex items-center justify-between p-3.5 bg-white dark:bg-slate-800/40 rounded-2xl border border-slate-100 dark:border-slate-800/60 group/aff"
                                     >
                                         <div className="flex items-center gap-2">
-                                            <div className="w-1.5 h-1.5 rounded-full bg-indigo-500" />
+                                            <div className="w-1.5 h-1.5 rounded-full bg-[var(--groo-seed-bg-positive-solid)]" />
                                             <span className="text-[11px] font-black text-slate-800 dark:text-slate-200 uppercase tracking-tighter">
                                                 {aff.departments?.name}
                                             </span>
                                         </div>
                                         <div className="px-2 py-0.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg shadow-sm">
-                                            <span className="text-[10px] font-black text-indigo-600 dark:text-indigo-400">
+                                            <span className="text-[10px] font-black text-[var(--groo-seed-fg-brand-contrast)] dark:text-[var(--groo-seed-fg-brand-contrast)]">
                                                 {formatGroupLabel(aff.group_name) || '조 미배정'}
                                             </span>
                                         </div>
@@ -1030,10 +1027,10 @@ export default function MemberDetailPage({ params }: { params: Promise<{ id: str
                             ) : (
                                 <div className="flex items-center gap-2">
                                     <button onClick={() => { setNote(member.notes || ''); setIsEditingNote(false); }} className="text-xs font-bold text-slate-400 hover:text-slate-600 transition-colors">취소</button>
-                                    <button
+                                    <button data-groo-variant="brandSolid"
                                         disabled={isSaving}
                                         onClick={() => handleSaveDetail('notes', note).then(() => setIsEditingNote(false))}
-                                        className="px-5 py-2.5 bg-indigo-600 text-white text-xs font-black rounded-xl hover:bg-indigo-500 transition-all flex items-center gap-2 shadow-lg shadow-indigo-600/20"
+                                        className="px-5 py-2.5 text-xs font-black rounded-xl transition-all flex items-center gap-2 shadow-sm"
                                     >
                                         {isSaving ? <Loader2 className="w-3 h-3 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
                                         저장
@@ -1055,7 +1052,7 @@ export default function MemberDetailPage({ params }: { params: Promise<{ id: str
                     <div className="bg-white dark:bg-[#111827]/60 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xl overflow-hidden">
                         <div className="p-8 border-b border-slate-100 dark:border-slate-800/60 flex items-center justify-between">
                             <div className="flex items-center gap-4">
-                                <div className="w-10 h-10 rounded-2xl bg-indigo-50 dark:bg-indigo-500/10 flex items-center justify-center text-indigo-600">
+                                <div className="w-10 h-10 rounded-2xl bg-groo-50 dark:bg-groo-500/10 flex items-center justify-center text-groo-600">
                                     <History className="w-5 h-5" />
                                 </div>
                                 <div>
@@ -1094,7 +1091,7 @@ export default function MemberDetailPage({ params }: { params: Promise<{ id: str
                                                 <div key={prayer.id}>
                                                     {showIndicator && (
                                                         <div className="relative pl-12 mb-6 mt-8 first:mt-2">
-                                                            <div className="absolute left-[14px] top-1/2 -translate-y-1/2 w-3 h-3 rounded-full bg-white dark:bg-slate-900 border-2 border-indigo-500 z-20" />
+                                                            <div className="absolute left-[14px] top-1/2 -translate-y-1/2 w-3 h-3 rounded-full bg-white dark:bg-slate-900 border-2 border-groo-500 z-20" />
                                                             <div className="flex items-center gap-3">
                                                                 <span className="text-lg font-black text-slate-900 dark:text-white">
                                                                     {currentDate.getFullYear()}년 {currentDate.getMonth() + 1}월
@@ -1104,13 +1101,13 @@ export default function MemberDetailPage({ params }: { params: Promise<{ id: str
                                                         </div>
                                                     )}
                                                     <div className="relative pl-12 group mb-6">
-                                                        <div className="absolute left-0 top-1 w-10 h-10 rounded-2xl bg-white dark:bg-slate-900 border-2 border-slate-100 dark:border-slate-800 flex items-center justify-center z-10 transition-colors group-hover:border-indigo-500">
-                                                            <div className="w-2 h-2 rounded-full bg-indigo-500" />
+                                                        <div className="absolute left-0 top-1 w-10 h-10 rounded-2xl bg-white dark:bg-slate-900 border-2 border-slate-100 dark:border-slate-800 flex items-center justify-center z-10 transition-colors group-hover:border-groo-500">
+                                                            <div className="w-2 h-2 rounded-full bg-groo-500" />
                                                         </div>
-                                                        <div className="bg-slate-50/50 dark:bg-slate-900/40 border border-slate-100 dark:border-slate-800/40 rounded-3xl p-6 transition-all hover:border-indigo-100 dark:hover:border-indigo-500/20 hover:bg-white dark:hover:bg-slate-800 group-hover:shadow-lg group-hover:shadow-indigo-500/[0.02]">
+                                                        <div className="bg-slate-50/50 dark:bg-slate-900/40 border border-slate-100 dark:border-slate-800/40 rounded-3xl p-6 transition-all hover:border-groo-100 dark:hover:border-groo-500/20 hover:bg-white dark:hover:bg-slate-800 group-hover:shadow-lg group-hover:shadow-groo-500/[0.02]">
                                                             <div className="flex items-center justify-between mb-4">
                                                                 <div className="flex items-center gap-3">
-                                                                    <span className="text-[10px] font-black text-indigo-600 dark:text-indigo-400 uppercase tracking-widest bg-indigo-50 dark:bg-indigo-500/10 px-2 py-1 rounded-lg border border-indigo-100 dark:border-indigo-500/20">
+                                                                    <span className="text-[10px] font-black text-groo-600 dark:text-groo-400 uppercase tracking-widest bg-groo-50 dark:bg-groo-500/10 px-2 py-1 rounded-lg border border-groo-100 dark:border-groo-500/20">
                                                                         {prayer.weeks?.name || (prayer.weeks?.week_date ? new Date(prayer.weeks.week_date).toLocaleDateString() : '날짜 미상')}
                                                                     </span>
                                                                     {/** Group Origin Indicator **/}
@@ -1120,7 +1117,7 @@ export default function MemberDetailPage({ params }: { params: Promise<{ id: str
                                                                             : null;
                                                                         const groupLabel = formatGroupLabel(prayer.groups?.name || legacyGroupName);
                                                                         return groupLabel ? (
-                                                                            <span className="text-[9px] font-black text-emerald-600 dark:text-emerald-400 uppercase tracking-tighter bg-emerald-50 dark:bg-emerald-500/10 px-2 py-0.5 rounded-md border border-emerald-100 dark:border-emerald-500/20">
+                                                                            <span className="text-[9px] font-black text-[var(--groo-seed-fg-positive)] dark:text-[var(--groo-seed-fg-positive)] uppercase tracking-tighter bg-[var(--groo-seed-bg-positive-weak)] dark:bg-[var(--groo-seed-bg-positive-weak)] px-2 py-0.5 rounded-md border border-[var(--groo-seed-stroke-positive-weak)] dark:border-[var(--groo-seed-stroke-positive-weak)]">
                                                                                 {groupLabel}
                                                                             </span>
                                                                         ) : null;
@@ -1128,7 +1125,7 @@ export default function MemberDetailPage({ params }: { params: Promise<{ id: str
                                                                     <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">{prayer.updated_at ? new Date(prayer.updated_at).toLocaleDateString() : '-'}</span>
                                                                 </div>
                                                                 {prayer.ai_refined_content && (
-                                                                    <div className="flex items-center gap-1.5 text-[9px] font-black text-violet-500 uppercase tracking-widest">
+                                                                    <div className="flex items-center gap-1.5 text-[9px] font-black text-groo-500 uppercase tracking-widest">
                                                                         <Sparkles className="w-3 h-3" />
                                                                         AI Refined
                                                                     </div>
@@ -1141,8 +1138,8 @@ export default function MemberDetailPage({ params }: { params: Promise<{ id: str
                                                                 </div>
                                                                 {prayer.ai_refined_content && (
                                                                     <div className="pt-4 border-t border-slate-100 dark:border-slate-800/60 space-y-2">
-                                                                        <p className="text-[9px] font-black text-violet-400 uppercase tracking-widest">AI 정리본</p>
-                                                                        <p className="text-sm font-bold text-violet-600/80 dark:text-violet-400 leading-relaxed italic">{prayer.ai_refined_content}</p>
+                                                                        <p className="text-[9px] font-black text-groo-400 uppercase tracking-widest">AI 정리본</p>
+                                                                        <p className="text-sm font-bold text-groo-600/80 dark:text-groo-400 leading-relaxed italic">{prayer.ai_refined_content}</p>
                                                                     </div>
                                                                 )}
                                                             </div>
@@ -1158,7 +1155,7 @@ export default function MemberDetailPage({ params }: { params: Promise<{ id: str
                                             <button
                                                 disabled={isPrayersLoading}
                                                 onClick={() => setPage(prev => prev + 1)}
-                                                className="px-6 py-3 bg-slate-50 dark:bg-slate-800/60 text-slate-500 dark:text-slate-400 text-xs font-black rounded-2xl border border-slate-100 dark:border-slate-700/50 hover:bg-indigo-50 dark:hover:bg-indigo-500/10 hover:text-indigo-600 transition-all flex items-center gap-2 group"
+                                                className="px-6 py-3 bg-slate-50 dark:bg-slate-800/60 text-slate-500 dark:text-slate-400 text-xs font-black rounded-2xl border border-slate-100 dark:border-slate-700/50 hover:bg-groo-50 dark:hover:bg-groo-500/10 hover:text-groo-600 transition-all flex items-center gap-2 group"
                                             >
                                                 {isPrayersLoading ? (
                                                     <Loader2 className="w-4 h-4 animate-spin" />
@@ -1174,7 +1171,7 @@ export default function MemberDetailPage({ params }: { params: Promise<{ id: str
 
                                     {isPrayersLoading && page > 0 && (
                                         <div className="py-8 flex justify-center">
-                                            <Loader2 className="w-6 h-6 text-indigo-500 animate-spin opacity-40" />
+                                            <Loader2 className="w-6 h-6 text-groo-500 animate-spin opacity-40" />
                                         </div>
                                     )}
                                 </div>

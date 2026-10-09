@@ -1,3 +1,5 @@
+import 'package:grace_note/core/providers/membership_refresh.dart';
+import 'package:grace_note/core/repositories/account_memberships.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:grace_note/core/repositories/grace_note_repository.dart';
 import 'package:grace_note/core/models/models.dart';
@@ -11,8 +13,10 @@ final repositoryProvider = Provider((ref) => GraceNoteRepository());
 
 // Current User Profile Provider (Auth linked & Real-time Reactive)
 final userProfileProvider = StreamProvider<ProfileModel?>((ref) async* {
-  // Rebuild on auth changes (logout/login)
-  ref.watch(authStateProvider);
+  // Token refreshes must not destroy a working profile subscription.
+  // Only an actual account change rebuilds this provider.
+  ref.watch(authStateProvider
+      .select((_) => Supabase.instance.client.auth.currentUser?.id));
 
   final user = Supabase.instance.client.auth.currentUser;
   if (user == null) {
@@ -117,6 +121,14 @@ final authStateProvider = StreamProvider<AuthState>((ref) {
   });
 });
 
+/// The prayer feed cache is tied to the active auth identity. A retained
+/// provider from a prior account clears itself as soon as auth changes.
+final prayerFeedAuthenticatedAccountIdProvider = Provider<String?>((ref) {
+  ref.watch(authStateProvider
+      .select((_) => Supabase.instance.client.auth.currentUser?.id));
+  return Supabase.instance.client.auth.currentUser?.id;
+});
+
 // All churches available for selection
 final allChurchesProvider =
     FutureProvider<List<Map<String, dynamic>>>((ref) async {
@@ -192,68 +204,52 @@ final availableWeeksProvider =
 
 // User's assigned groups (Real-time Reactive)
 final userGroupsProvider = StreamProvider<List<Map<String, dynamic>>>((ref) {
-  // Rebuild on auth changes
-  ref.watch(authStateProvider);
+  // Keep the confirmed membership list across token refreshes/reconnects.
+  // Sign-out or a different account still rebuilds the provider.
+  ref.watch(authStateProvider
+      .select((_) => Supabase.instance.client.auth.currentUser?.id));
 
   final user = Supabase.instance.client.auth.currentUser;
   if (user == null) return Stream.value([]);
 
   final controller = StreamController<List<Map<String, dynamic>>>();
+  var hasConfirmedMemberships = false;
 
-  // Re-fetch logic with a small protective delay for DB triggers/sync
-  Future<void> triggerUpdate() async {
-    // 0.2s is enough for triggers and publication to sync
-    await Future.delayed(const Duration(milliseconds: 200));
-    if (controller.isClosed) return;
-
-    // [FIX] Add infinite retry logic: 네트워크 회복 시 즉각 복구되도록 멈추지 않음
-    bool success = false;
-    int attempt = 0;
-    while (!success && !controller.isClosed) {
-      try {
-        final data = await _fetchUserGroups(user.id);
-        if (!controller.isClosed) {
-          controller.add(data);
-          success = true;
-          return; // Success, exit
-        }
-      } catch (e) {
-        attempt++;
-        debugPrint(
-            'userGroupsProvider: Error refreshing user groups (attempt $attempt): $e');
-        await Future.delayed(
-            const Duration(seconds: 2)); // Wait before retrying
+  final refresh = MembershipRefresh(
+    load: () => _fetchUserGroups(user.id),
+    onError: (error) {
+      final code = error is PostgrestException ? error.code : error.runtimeType;
+      debugPrint('userGroupsProvider: membership read failed ($code)');
+      if (!hasConfirmedMemberships && !controller.isClosed) {
+        controller.addError(error);
       }
-    }
+    },
+    publish: (rows) {
+      if (!controller.isClosed) {
+        hasConfirmedMemberships = true;
+        controller.add(rows);
+      }
+    },
+  );
+
+  Future<void> triggerUpdate() async {
+    await Future.delayed(const Duration(milliseconds: 200));
+    refresh.request();
   }
 
   // Initial fetch
   triggerUpdate();
 
-  // Listen to legacy tables and Phase 2 memberships.
-  // profiles still decides account-level permission, but memberships decides
-  // active leader/member group availability.
-  final gmSub = Supabase.instance.client
-      .from('group_members')
+  // Account changes and canonical memberships refresh the role list.
+  final profileSub = Supabase.instance.client
+      .from('profiles')
       .stream(primaryKey: ['id'])
-      .eq('profile_id', user.id)
+      .eq('id', user.id)
       .listen(
         (_) => triggerUpdate(),
         onError: (e, stack) {
-          debugPrint('userGroupsProvider: group_members stream error: $e');
-          // [FIX] 실시간 업데이트 실패가 전체 앱 구동을 막지 않도록 에러를 스트림 컨트롤러에 전달하지 않음
-        },
-      );
-
-  final mdSub = Supabase.instance.client
-      .from('member_directory')
-      .stream(primaryKey: ['id'])
-      .eq('profile_id', user.id)
-      .listen(
-        (_) => triggerUpdate(),
-        onError: (e, stack) {
-          debugPrint('userGroupsProvider: member_directory stream error: $e');
-          // [FIX] 실시간 업데이트 실패가 전체 앱 구동을 막지 않도록 에러를 스트림 컨트롤러에 전달하지 않음
+          debugPrint('userGroupsProvider: profile stream error: $e');
+          refresh.request();
         },
       );
 
@@ -277,6 +273,7 @@ final userGroupsProvider = StreamProvider<List<Map<String, dynamic>>>((ref) {
           (_) => triggerUpdate(),
           onError: (e, stack) {
             debugPrint('userGroupsProvider: memberships stream error: $e');
+            refresh.request();
           },
         );
   }).catchError((e) {
@@ -284,8 +281,8 @@ final userGroupsProvider = StreamProvider<List<Map<String, dynamic>>>((ref) {
   });
 
   ref.onDispose(() {
-    gmSub.cancel();
-    mdSub.cancel();
+    refresh.dispose();
+    profileSub.cancel();
     membershipSub?.cancel();
     controller.close();
   });
@@ -293,69 +290,14 @@ final userGroupsProvider = StreamProvider<List<Map<String, dynamic>>>((ref) {
   return controller.stream;
 });
 
-// Helper for re-fetching detailed group data with joins.
-// Phase 2 memberships are preferred; legacy group_members remains a fallback
-// because attendance/prayer writes still use legacy IDs in this phase.
+// Keep seasonal display rules while reading identity only from canonical membership rows.
 Future<List<Map<String, dynamic>>> _fetchUserGroups(String profileId) async {
-  try {
-    final phase2Groups = await _fetchUserGroupsFromMemberships(profileId);
-    if (phase2Groups.isNotEmpty) return phase2Groups;
-  } catch (e) {
-    debugPrint(
-        'userGroupsProvider: memberships read failed, using legacy fallback: $e');
-  }
-
-  return _fetchUserGroupsFromGroupMembers(profileId);
-}
-
-Future<List<Map<String, dynamic>>> _fetchUserGroupsFromMemberships(
-    String profileId) async {
-  final profile = await Supabase.instance.client
-      .from('profiles')
-      .select('person_id')
-      .eq('id', profileId)
-      .maybeSingle();
-
-  final personId = profile?['person_id']?.toString();
-  if (personId == null || personId.isEmpty) return <Map<String, dynamic>>[];
-
-  final response = await Supabase.instance.client
-      .from('memberships')
-      .select(
-          'id, group_id, role, status, starts_at, ends_at, groups(name, church_id, department_id, color_hex, is_new_member_group, climbing_threshold, is_active, active_from, ended_at, departments(name, profile_mode))')
-      .eq('person_id', personId)
-      .inFilter('status', ['active', 'ended'])
-      .not('group_id', 'is', null)
-      .order('starts_at', ascending: false);
-
-  final seasonAwareRows = await _overlayAppliedSeasonGroupPeriodsForUserRows(
-    List<dynamic>.from(response as List),
-  );
-  return _normalizeUserGroupRows(
-    seasonAwareRows,
-    roleKey: 'role',
-    source: 'phase2',
-  );
-}
-
-Future<List<Map<String, dynamic>>> _fetchUserGroupsFromGroupMembers(
-    String profileId) async {
-  final response = await Supabase.instance.client
-      .from('group_members')
-      .select(
-          'group_id, role_in_group, joined_at, groups(name, church_id, department_id, color_hex, is_new_member_group, climbing_threshold, is_active, active_from, ended_at, departments(name, profile_mode))')
-      .eq('profile_id', profileId)
-      .eq('is_active', true)
-      .order('joined_at', ascending: false);
-
-  final seasonAwareRows = await _overlayAppliedSeasonGroupPeriodsForUserRows(
-    List<dynamic>.from(response as List),
-  );
-  return _normalizeUserGroupRows(
-    seasonAwareRows,
-    roleKey: 'role_in_group',
-    source: 'legacy',
-  );
+  final rows =
+      await fetchAccountMembershipRows(Supabase.instance.client, profileId);
+  final seasonAwareRows =
+      await _overlayAppliedSeasonGroupPeriodsForUserRows(rows);
+  return _normalizeUserGroupRows(seasonAwareRows,
+      roleKey: 'role', source: 'phase2');
 }
 
 String _dateText(DateTime date) =>
@@ -643,6 +585,108 @@ final weekIdProvider =
       .getOrCreateWeek(churchId, date, createIfMissing: isAuthorized);
 });
 
+/// 주차 화면이 다른 날짜로 이동해도 이전 주차 조회 결과를 잠시 보관합니다.
+/// 선택 주차 provider를 직접 구독하면 날짜를 되돌릴 때 같은 주차를 다시
+/// 요청하므로, 교회와 날짜를 키로 분리해 조회 결과를 캐시합니다.
+final weekIdForDateProvider =
+    FutureProvider.autoDispose.family<String?, String>((ref, key) async {
+  _retainPrayerWeekCache(ref);
+  final parts = key.split(':');
+  if (parts.length != 2) return null;
+  final churchId = parts[0];
+  final weekDate = DateTime.tryParse(parts[1]);
+  if (churchId.isEmpty || weekDate == null) return null;
+
+  final groupsAsync = ref.watch(userGroupsProvider);
+  final groups = groupsAsync.value ?? const <Map<String, dynamic>>[];
+  final isAuthorized = groups.any((group) =>
+      group['church_id'] == churchId &&
+      (group['role_in_group'] == 'leader' ||
+          group['role_in_group'] == 'admin'));
+  return ref.watch(repositoryProvider).getOrCreateWeek(
+        churchId,
+        weekDate,
+        createIfMissing: isAuthorized,
+      );
+});
+
+String prayerWeekCacheKey(DateTime date) {
+  final sunday = DateTime(date.year, date.month, date.day)
+      .subtract(Duration(days: date.weekday % 7));
+  final month = sunday.month.toString().padLeft(2, '0');
+  final day = sunday.day.toString().padLeft(2, '0');
+  return '${sunday.year}-$month-$day';
+}
+
+/// In-memory feed keys include account and active workspace to prevent a
+/// retained week from being reused after an account or role-space change.
+String prayerFeedCacheKey({
+  required String accountId,
+  required String workspaceKey,
+  required String resourceId,
+  required String churchId,
+  required DateTime date,
+}) =>
+    '$accountId:$workspaceKey:$resourceId:$churchId:${prayerWeekCacheKey(date)}';
+
+void _retainPrayerWeekCache(Ref ref) {
+  final link = ref.keepAlive();
+  final timer = Timer(const Duration(minutes: 5), link.close);
+  ref.onDispose(timer.cancel);
+}
+
+/// 기도소식 화면용 조별 데이터. 날짜별로 캐시하고 화면을 벗어난 뒤에도
+/// 5분간 유지해 주차를 오갈 때 같은 서버 조회를 반복하지 않습니다.
+final weeklyPrayerFeedDataProvider = FutureProvider.autoDispose
+    .family<Map<String, dynamic>, String>((ref, key) async {
+  _retainPrayerWeekCache(ref);
+  final parts = key.split(':');
+  if (parts.length != 5) return {'prayers': [], 'record_submission': null};
+  final accountId = parts[0];
+  final groupId = parts[2];
+  final churchId = parts[3];
+  final weekDate = parts[4];
+  final activeAccountId = ref.watch(prayerFeedAuthenticatedAccountIdProvider);
+  if (accountId.isEmpty ||
+      groupId.isEmpty ||
+      churchId.isEmpty ||
+      activeAccountId != accountId) {
+    return {'prayers': [], 'record_submission': null};
+  }
+  final weekId = await ref.watch(
+    weekIdForDateProvider('$churchId:$weekDate').future,
+  );
+  if (weekId == null) return {'prayers': [], 'record_submission': null};
+  return ref.watch(repositoryProvider).getPrayerWeeklyFeed(groupId, weekId);
+});
+
+/// 기도소식 화면용 부서 전체 데이터. 기존 provider와 같은 서버 조회를
+/// 날짜별 family cache로 보관합니다.
+final departmentPrayerFeedDataProvider = FutureProvider.autoDispose
+    .family<Map<String, dynamic>, String>((ref, key) async {
+  _retainPrayerWeekCache(ref);
+  final parts = key.split(':');
+  if (parts.length != 5) return {'groups': [], 'prayers': []};
+  final accountId = parts[0];
+  final departmentId = parts[2];
+  final churchId = parts[3];
+  final weekDate = parts[4];
+  final activeAccountId = ref.watch(prayerFeedAuthenticatedAccountIdProvider);
+  if (accountId.isEmpty ||
+      departmentId.isEmpty ||
+      churchId.isEmpty ||
+      activeAccountId != accountId) {
+    return {'groups': [], 'prayers': []};
+  }
+  final weekId = await ref.watch(
+    weekIdForDateProvider('$churchId:$weekDate').future,
+  );
+  if (weekId == null) return {'groups': [], 'prayers': []};
+  return ref
+      .watch(repositoryProvider)
+      .getDepartmentWeeklyData(departmentId, weekId);
+});
+
 // Departments Provider
 final departmentsProvider =
     FutureProvider.family<List<DepartmentModel>, String>((ref, churchId) async {
@@ -683,27 +727,117 @@ final groupMembersProvider =
 // [NEW] Member Climbing Progress Provider (Params: "directoryMemberId:groupId")
 // [FIX] Member Climbing Progress Provider (Real-time Stream)
 // Params: "directoryMemberId:groupId"
+String groupAttendanceStreamScopeKey(
+  String accountId,
+  String groupId,
+  Iterable<Map<String, dynamic>> memberships,
+) {
+  final membershipScope = memberships
+      .where((row) => row['group_id']?.toString() == groupId)
+      .map((row) => [
+            row['phase2_membership_id'],
+            row['role_in_group'],
+            row['membership_status'],
+            row['membership_starts_at'],
+            row['membership_ends_at'],
+          ].map((value) => value?.toString() ?? '').join(':'))
+      .toList()
+    ..sort();
+  return '$accountId|$groupId|${membershipScope.join(';')}';
+}
+
+/// One attendance stream per authenticated account, group, and membership
+/// scope. Supabase's stream builder supports one filter, so group_id is the
+/// server-side filter and member-specific consumers project locally.
+final groupAttendanceRowsProvider = StreamProvider.autoDispose
+    .family<List<Map<String, dynamic>>, String>((ref, scopeKey) {
+  final parts = scopeKey.split('|');
+  if (parts.length != 3 || parts[0].isEmpty || parts[1].isEmpty) {
+    return Stream.value(const <Map<String, dynamic>>[]);
+  }
+  final accountId = parts[0];
+  final groupId = parts[1];
+  if (ref.watch(prayerFeedAuthenticatedAccountIdProvider) != accountId) {
+    return Stream.value(const <Map<String, dynamic>>[]);
+  }
+
+  return Supabase.instance.client
+      .from('attendance')
+      .stream(primaryKey: ['id'])
+      .eq('group_id', groupId)
+      .handleError((e) {
+        debugPrint('groupAttendanceRowsProvider stream error: $e');
+      });
+});
+
 final memberClimbingProgressProvider =
     StreamProvider.family<int, String>((ref, params) {
   final parts = params.split(':');
   if (parts.length < 2) return Stream.value(0);
-  final String directoryMemberId = parts[0];
-  final String groupId = parts[1];
+  final directoryMemberId = parts[0];
+  final groupId = parts[1];
+  final accountId = ref.watch(prayerFeedAuthenticatedAccountIdProvider);
+  final groupsAsync = ref.watch(userGroupsProvider);
+  if (accountId == null || groupId.isEmpty || groupsAsync.isLoading) {
+    return Stream.value(0);
+  }
 
-  return Supabase.instance.client
-      .from('attendance')
-      .stream(primaryKey: ['id']).handleError((e) {
-    debugPrint('memberClimbingProgressProvider stream error: $e');
-    // Swallow error to prevent UI crash
-  }).map((data) {
-    return data
-        .where((a) =>
-            a['directory_member_id'] == directoryMemberId &&
-            a['group_id'] == groupId &&
-            a['status'] == 'present')
-        .length;
-  });
+  final scopeKey = groupAttendanceStreamScopeKey(
+    accountId,
+    groupId,
+    groupsAsync.valueOrNull ?? const <Map<String, dynamic>>[],
+  );
+  return ref.watch(groupAttendanceRowsProvider(scopeKey).stream).map(
+      (rows) => countPresentAttendanceByMember(rows)[directoryMemberId] ?? 0);
 });
+
+/// Counts present attendance for every member in one group from a single
+/// server-filtered realtime subscription.
+final groupClimbingProgressProvider =
+    StreamProvider.family<Map<String, int>, String>((ref, groupId) {
+  final accountId = ref.watch(prayerFeedAuthenticatedAccountIdProvider);
+  final groupsAsync = ref.watch(userGroupsProvider);
+  if (accountId == null ||
+      groupId.isEmpty ||
+      groupsAsync.isLoading ||
+      !_hasGroupClimbingProgressAccess(
+        groupsAsync.valueOrNull ?? const [],
+        groupId,
+      )) {
+    return Stream.value(const <String, int>{});
+  }
+
+  final scopeKey = groupAttendanceStreamScopeKey(
+    accountId,
+    groupId,
+    groupsAsync.valueOrNull ?? const <Map<String, dynamic>>[],
+  );
+  return ref
+      .watch(groupAttendanceRowsProvider(scopeKey).stream)
+      .map(countPresentAttendanceByMember)
+      .distinct(mapEquals);
+});
+
+Map<String, int> countPresentAttendanceByMember(
+    Iterable<Map<String, dynamic>> attendanceRows) {
+  final counts = <String, int>{};
+  for (final row in attendanceRows) {
+    if (row['status'] != 'present') continue;
+    final memberId = row['directory_member_id']?.toString();
+    if (memberId == null || memberId.isEmpty) continue;
+    counts.update(memberId, (count) => count + 1, ifAbsent: () => 1);
+  }
+  return counts;
+}
+
+bool _hasGroupClimbingProgressAccess(
+  Iterable<Map<String, dynamic>> groups,
+  String groupId,
+) =>
+    groups.any((group) =>
+        group['group_id'] == groupId &&
+        (group['role_in_group'] == 'leader' ||
+            group['role_in_group'] == 'admin'));
 
 // Weekly Data Provider (Attendance + Prayers)
 // Params: "groupId:churchId" or "groupId:churchId:weekId"
@@ -820,6 +954,16 @@ final savedPrayersProvider =
     FutureProvider.family<List<Map<String, dynamic>>, String>(
         (ref, profileId) async {
   return ref.watch(repositoryProvider).getSavedPrayers(profileId);
+});
+
+// Own history follows the account, including periods without a current group/directory.
+final ownPrayerHistoryProvider =
+    FutureProvider.autoDispose<List<Map<String, dynamic>>>((ref) async {
+  ref.watch(authStateProvider);
+  final repository = ref.watch(repositoryProvider);
+  final profile = await ref.watch(userProfileProvider.future);
+  if (profile == null) return [];
+  return repository.getOwnPrayerHistory();
 });
 
 // Member's Prayer History (Timeline) Provider
@@ -950,8 +1094,9 @@ final hasNewNoticesProvider = StreamProvider<bool>((ref) {
   );
 });
 
-/// 현재 사용자의 FCM 토큰 등록 여부 — 웹 알림 유도 배너 표시 조건
-/// true = 토큰 있음(배너 숨김), false = 토큰 없음(배너 표시)
+/// 현재 사용자의 FCM 토큰 등록 여부.
+/// 웹에서는 Supabase 등록 상태를 조회하고, native에서는 Firebase SDK가
+/// 토큰 발급 상태를 관리하므로 별도 조회 없이 true를 반환한다.
 final hasFcmTokenProvider = FutureProvider.autoDispose<bool>((ref) async {
   if (!kIsWeb) return true;
   final user = Supabase.instance.client.auth.currentUser;

@@ -1,0 +1,11 @@
+Package: language-subtag-registry@0.3.23
+Registry package: https://registry.npmjs.org/language-subtag-registry/0.3.23
+Tarball integrity (package-lock.json): sha512-0K65Lea881pHotoGEa5gDlMxt3pctLi2RplBb7Ezh4rRdLEOtgi7n4EwK9lamnUCkKBqaeKRVebTq6BAxSkpXQ==
+Exact-version source commit: https://github.com/mattcg/language-subtag-registry/tree/1e7d67e7f9646f47f0766a04b08522f7df59e932
+Exact-version README SHA-256: 98daea92387ea6066cff42edf7a3bd4c1a2d2b148082eaca91c85afdc1c3392f
+The package.json declares `CC0-1.0`. The exact-version README says the JSON
+database is released under Creative Commons Zero 1.0 Universal and links to
+the legal code. CC0 waives the affirmer's copyright and related rights to the
+extent permitted by law and does not impose an attribution condition; this
+record retains the source and legal-code link for audit purposes.
+Official legal code: https://creativecommons.org/publicdomain/zero/1.0/legalcode.en

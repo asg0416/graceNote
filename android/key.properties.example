@@ -1,0 +1,7 @@
+# Copy to android/key.properties (ignored by Git). Never commit real credentials.
+# storeFile is an absolute path, or a path relative to the android directory.
+# Reuse the existing upload key if this package is already registered in Play Console.
+storeFile=/absolute/path/to/groo-upload.jks
+storePassword=
+keyAlias=
+keyPassword=

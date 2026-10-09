@@ -21,9 +21,30 @@ import {
 } from 'lucide-react';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
+import { resolveInquiryImageUrls } from '@/lib/inquiryMedia';
+import { dialog } from '@/components/DialogProvider';
 
 function cn(...inputs: ClassValue[]) {
     return twMerge(clsx(inputs));
+}
+
+type InquiryMediaRow = {
+    user_id?: unknown;
+    images?: unknown;
+};
+
+async function resolveInquiryForDisplay<T extends InquiryMediaRow>(inquiry: T) {
+    const resolvedImages = await resolveInquiryImageUrls(
+        supabase,
+        String(inquiry.user_id ?? ''),
+        inquiry.images,
+    );
+    return { ...inquiry, resolvedImages };
+}
+
+async function showInquiryImage(inquiry: InquiryMediaRow, reference: string, setPreviewImage: (url: string) => void) {
+    const [url] = await resolveInquiryImageUrls(supabase, String(inquiry.user_id ?? ''), [reference]);
+    if (url) setPreviewImage(url);
 }
 
 export default function InquiriesPage() {
@@ -151,7 +172,9 @@ export default function InquiriesPage() {
                 table: 'inquiries',
                 filter: `id=eq.${selectedInquiry.id}`
             }, (payload) => {
-                setSelectedInquiry(payload.new);
+                void resolveInquiryForDisplay(payload.new)
+                    .then(setSelectedInquiry)
+                    .catch(() => setSelectedInquiry({ ...payload.new, resolvedImages: [] }));
             })
             .subscribe();
 
@@ -179,7 +202,7 @@ export default function InquiriesPage() {
                         full_name, 
                         church_id,
                         church:churches(name),
-                        department:departments!department_id (name)
+                        department:departments!profiles_department_id_fkey (name)
                     )
                 `);
 
@@ -217,7 +240,7 @@ export default function InquiriesPage() {
     };
 
     const handleSelectInquiry = async (inquiry: any) => {
-        setSelectedInquiry(inquiry);
+        setSelectedInquiry(await resolveInquiryForDisplay(inquiry));
     };
 
     const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -292,14 +315,14 @@ export default function InquiriesPage() {
             await fetchInquiries();
         } catch (err) {
             console.error('Reply Error:', err);
-            alert('답변 전송에 실패했습니다.');
+            await dialog.alert('답변 전송에 실패했습니다.');
         } finally {
             setIsSubmitting(false);
         }
     };
 
     const handleCompleteInquiry = async () => {
-        if (!selectedInquiry || !confirm('상담을 종료하시겠습니까? 종료 후에는 추가 메시지를 보낼 수 없습니다.')) return;
+        if (!selectedInquiry || !(await dialog.confirm('상담을 종료하시겠습니까? 종료 후에는 추가 메시지를 보낼 수 없습니다.', { destructive: true }))) return;
 
         setIsSubmitting(true);
         try {
@@ -318,7 +341,7 @@ export default function InquiriesPage() {
             setSelectedInquiry({ ...selectedInquiry, status: 'completed' });
         } catch (err) {
             console.error('Complete Inquiry Error:', err);
-            alert('상담 종료 처리 중 오류가 발생했습니다.');
+            await dialog.alert('상담 종료 처리 중 오류가 발생했습니다.');
         } finally {
             setIsSubmitting(false);
         }
@@ -327,7 +350,7 @@ export default function InquiriesPage() {
     if (loading) {
         return (
             <div className="h-[80vh] flex flex-col items-center justify-center gap-4">
-                <Loader2 className="w-10 h-10 text-indigo-600 animate-spin" />
+                <Loader2 className="w-10 h-10 text-groo-600 animate-spin" />
                 <p className="text-slate-400 font-bold text-xs uppercase tracking-widest">문의 내역 로딩 중...</p>
             </div>
         );
@@ -372,7 +395,7 @@ export default function InquiriesPage() {
                                             className={cn(
                                                 "px-2.5 py-1.5 rounded-xl text-[9px] font-black uppercase tracking-widest transition-all whitespace-nowrap",
                                                 filterStatus === s
-                                                    ? "bg-indigo-600 text-white shadow-lg shadow-indigo-500/20"
+                                                    ? "bg-groo-600 text-white shadow-lg shadow-groo-500/20"
                                                     : "bg-slate-50 dark:bg-slate-800 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
                                             )}
                                         >
@@ -417,7 +440,7 @@ export default function InquiriesPage() {
                                             onClick={() => handleSelectInquiry(inquiry)}
                                             className={cn(
                                                 "p-6 cursor-pointer transition-all hover:bg-slate-50/50 dark:hover:bg-slate-800/30 flex items-center justify-between group relative",
-                                                selectedInquiry?.id === inquiry.id && "bg-indigo-50/50 dark:bg-indigo-500/10 border-l-4 border-l-indigo-600"
+                                                selectedInquiry?.id === inquiry.id && "bg-groo-50/50 dark:bg-groo-500/10 border-l-4 border-l-teal-600"
                                             )}
                                         >
                                             <div className="space-y-2 flex-1 min-w-0 pr-4">
@@ -425,7 +448,7 @@ export default function InquiriesPage() {
                                                     <span className={cn(
                                                         "px-2 py-0.5 rounded-lg text-[9px] font-black uppercase tracking-widest",
                                                         inquiry.status === 'pending' ? "bg-amber-100 dark:bg-amber-500/20 text-amber-600 dark:text-amber-400" :
-                                                            inquiry.status === 'in_progress' ? "bg-indigo-100 dark:bg-indigo-500/20 text-indigo-600 dark:text-indigo-400" :
+                                                            inquiry.status === 'in_progress' ? "bg-groo-100 dark:bg-groo-500/20 text-groo-600 dark:text-groo-400" :
                                                                 "bg-emerald-100 dark:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400"
                                                     )}>
                                                         {inquiry.status === 'pending' ? '답변 대기' : inquiry.status === 'in_progress' ? '상담 진행 중' : '답변 완료'}
@@ -455,7 +478,7 @@ export default function InquiriesPage() {
                                             </div>
                                             <ChevronRight className={cn(
                                                 "w-5 h-5 text-slate-300 transition-all group-hover:translate-x-1",
-                                                selectedInquiry?.id === inquiry.id && "text-indigo-500"
+                                                selectedInquiry?.id === inquiry.id && "text-groo-500"
                                             )} />
                                         </div>
                                     );
@@ -491,9 +514,9 @@ export default function InquiriesPage() {
                                     <div>
                                         <div className="flex items-center gap-2">
                                             <h4 className="text-lg font-black text-slate-900 dark:text-white tracking-tight">{selectedInquiry.title}</h4>
-                                            <div className="flex items-center gap-1.5 px-2 py-0.5 bg-indigo-50 dark:bg-indigo-500/10 border border-indigo-100 dark:border-indigo-500/20 rounded-lg shrink-0">
-                                                <Church className="w-3 h-3 text-indigo-600 dark:text-indigo-400" />
-                                                <span className="text-[10px] font-black text-indigo-600 dark:text-indigo-400 uppercase tracking-tight">
+                                            <div className="flex items-center gap-1.5 px-2 py-0.5 bg-groo-50 dark:bg-groo-500/10 border border-groo-100 dark:border-groo-500/20 rounded-lg shrink-0">
+                                                <Church className="w-3 h-3 text-groo-600 dark:text-groo-400" />
+                                                <span className="text-[10px] font-black text-groo-600 dark:text-groo-400 uppercase tracking-tight">
                                                     {selectedInquiry.user?.church?.name || '소속 없음'} {selectedInquiry.user?.department?.name ? `· ${selectedInquiry.user.department.name}` : ''}
                                                 </span>
                                             </div>
@@ -538,10 +561,16 @@ export default function InquiriesPage() {
                                                     <div
                                                         key={idx}
                                                         className="relative w-24 h-24 shrink-0 rounded-xl overflow-hidden border border-slate-100 cursor-pointer group"
-                                                        onClick={() => setPreviewImage(img)}
+                                                        onClick={() => void showInquiryImage(selectedInquiry, img, setPreviewImage)}
                                                     >
-                                                        <img src={img} alt={`attached-${idx}`} className="w-full h-full object-cover transition-transform group-hover:scale-110" />
-                                                        <div className="absolute inset-0 bg-black/0 group-hover:bg-black/10 transition-colors" />
+                                                        {selectedInquiry.resolvedImages?.[idx] ? (
+                                                            <img src={selectedInquiry.resolvedImages[idx]} alt={`attached-${idx}`} className="w-full h-full object-cover transition-transform group-hover:scale-110" />
+                                                        ) : (
+                                                            <div className="w-full h-full flex items-center justify-center bg-slate-100 text-slate-400" title="비공개 첨부를 불러오지 못했습니다.">
+                                                                <AlertCircle className="w-5 h-5" />
+                                                            </div>
+                                                        )}
+                                                        {selectedInquiry.resolvedImages?.[idx] && <div className="absolute inset-0 bg-black/0 group-hover:bg-black/10 transition-colors" />}
                                                     </div>
                                                 ))}
                                             </div>
@@ -570,7 +599,7 @@ export default function InquiriesPage() {
                                                         <div className={cn(
                                                             "p-5 rounded-[24px] border shadow-sm",
                                                             isAdmin
-                                                                ? "bg-indigo-600 text-white border-transparent rounded-tr-none shadow-indigo-500/20"
+                                                                ? "bg-groo-600 text-white border-transparent rounded-tr-none shadow-groo-500/20"
                                                                 : "bg-white dark:bg-slate-900 text-slate-900 dark:text-white border-slate-100 dark:border-slate-800 rounded-tl-none"
                                                         )}>
                                                             <p className="font-bold leading-relaxed whitespace-pre-wrap text-sm">{res.content}</p>
@@ -616,7 +645,7 @@ export default function InquiriesPage() {
                                         <p className="text-xs font-bold text-slate-400">대화 내용은 보관되며 추가 답변 작성이 제한됩니다.</p>
                                     </div>
                                 ) : (
-                                    <form onSubmit={handleSendReply} className="relative group p-4 bg-slate-50 dark:bg-slate-800/50 rounded-2xl border-2 border-transparent focus-within:border-indigo-500/30 focus-within:bg-white dark:focus-within:bg-slate-800 transition-all">
+                                    <form onSubmit={handleSendReply} className="relative group p-4 bg-slate-50 dark:bg-slate-800/50 rounded-2xl border-2 border-transparent focus-within:border-teal-500/30 focus-within:bg-white dark:focus-within:bg-slate-800 transition-all">
                                         {/* Image Previews */}
                                         {replyImages.length > 0 && (
                                             <div className="flex gap-2 overflow-x-auto pb-4 mb-2">
@@ -639,7 +668,7 @@ export default function InquiriesPage() {
                                             <button
                                                 type="button"
                                                 onClick={() => fileInputRef.current?.click()}
-                                                className="p-2 text-slate-400 hover:text-indigo-600 transition-colors"
+                                                className="p-2 text-slate-400 hover:text-groo-600 transition-colors"
                                             >
                                                 <ImageIcon className="w-6 h-6" />
                                             </button>
@@ -660,10 +689,10 @@ export default function InquiriesPage() {
                                                 className="flex-1 bg-transparent outline-none font-bold text-slate-900 dark:text-white"
                                             />
 
-                                            <button
+                                            <button data-groo-variant="neutralSolid"
                                                 type="submit"
                                                 disabled={isSubmitting || (!replyContent && replyImages.length === 0)}
-                                                className="px-4 py-2 bg-indigo-600 text-white rounded-xl font-black hover:bg-indigo-700 hover:scale-105 transition-all active:scale-95 disabled:opacity-50 disabled:grayscale disabled:scale-100 flex items-center justify-center shadow-lg shadow-indigo-600/20"
+                                                className="px-4 py-2 bg-groo-600 text-white rounded-xl font-black hover:bg-groo-700 hover:scale-105 transition-all active:scale-95 disabled:opacity-50 disabled:grayscale disabled:scale-100 flex items-center justify-center shadow-lg shadow-groo-600/20"
                                             >
                                                 {isSubmitting ? <Loader2 className="w-5 h-5 animate-spin" /> : <Send className="w-5 h-5" />}
                                             </button>
@@ -705,4 +734,3 @@ export default function InquiriesPage() {
         </div>
     );
 }
-
