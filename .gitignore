@@ -52,7 +52,7 @@ admin-web/.env.local
 
 # Firebase config files (contain API keys - use .example files as template)
 lib/firebase_options.dart
-web/firebase-messaging-sw.js
+# web/firebase-messaging-sw.js is now a credential-free retirement worker tracked in Git.
 
 # Firebase Admin SDK service account keys
 *-firebase-adminsdk-*.json
