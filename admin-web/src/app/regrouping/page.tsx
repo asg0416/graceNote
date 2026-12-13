@@ -1180,6 +1180,7 @@ function RegroupingPageInner() {
                 .select(PERSON_DEPARTMENT_DIRECTORY_DETAIL_SELECT)
                 .eq('church_id', churchId)
                 .eq('department_id', deptId)
+                .eq('status', 'active')
                 .eq('membership_state', 'ended')
                 .gte('ends_at', `${latestApplied.end_week_date}T00:00:00+00:00`)
                 .order('ends_at', { ascending: false });
@@ -1194,7 +1195,10 @@ function RegroupingPageInner() {
                     const dedupKey = `${row.person_id}:${row.group_id || ''}`;
                     if (seenEndedKeys.has(dedupKey)) continue;
                     seenEndedKeys.add(dedupKey);
-                    canonicalRows.push(row);
+                    canonicalRows.push({
+                        ...row,
+                        is_active: true,
+                    });
                 }
                 canonicalRows.sort((a, b) =>
                     (a.display_name || a.full_name || '').localeCompare(b.display_name || b.full_name || '', 'ko')

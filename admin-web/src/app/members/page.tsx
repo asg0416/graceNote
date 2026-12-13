@@ -1036,6 +1036,7 @@ function MembersPageInner() {
     }, [filterActive, members]);
 
     const filteredMembers = rosterDisplayMembers.filter(m => {
+        if (m.full_name === '[legacy missing member_directory]') return false;
         const matchesSearch = m.full_name?.toLowerCase().includes(searchTerm.toLowerCase());
         const matchesGroup = selectedGroupId === 'all' || m.group_name === groups.find(g => g.id === selectedGroupId)?.name;
         const matchesStatus = filterStatus === 'all'
@@ -1517,73 +1518,6 @@ function MembersPageInner() {
                     </div>
                 </div>
 
-                {phase2ListCheck.status !== 'ok' && (
-                <div className={cn(
-                    "rounded-[24px] border p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm",
-                    phase2ListCheck.status === 'warning'
-                        ? "bg-rose-50/80 dark:bg-rose-500/10 border-rose-100 dark:border-rose-500/20"
-                        : phase2ListCheck.status === 'unavailable'
-                            ? "bg-amber-50/80 dark:bg-amber-500/10 border-amber-100 dark:border-amber-500/20"
-                            : "bg-emerald-50/80 dark:bg-emerald-500/10 border-emerald-100 dark:border-emerald-500/20"
-                )}>
-                    <div className="flex items-start gap-3">
-                        <div className={cn(
-                            "w-10 h-10 rounded-2xl flex items-center justify-center shrink-0",
-                            phase2ListCheck.status === 'warning'
-                                ? "bg-rose-100 text-rose-600 dark:bg-rose-500/20 dark:text-rose-300"
-                                : phase2ListCheck.status === 'unavailable'
-                                    ? "bg-amber-100 text-amber-600 dark:bg-amber-500/20 dark:text-amber-300"
-                                    : "bg-emerald-100 text-emerald-600 dark:bg-emerald-500/20 dark:text-emerald-300"
-                        )}>
-                            {phase2ListCheck.status === 'warning' ? <ShieldCheck className="w-5 h-5" /> : <CheckCircle2 className="w-5 h-5" />}
-                        </div>
-                        <div className="space-y-1">
-                            <div className="flex items-center gap-2">
-                                <p className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-500 dark:text-slate-300">
-                                    Phase 2 목록 진단
-                                </p>
-                                <span className="px-2 py-0.5 rounded-lg bg-white/70 dark:bg-slate-900/50 text-[8px] font-black text-slate-400 uppercase tracking-widest">
-                                    Read Only
-                                </span>
-                            </div>
-                            <p className={cn(
-                                "text-xs sm:text-sm font-black",
-                                phase2ListCheck.status === 'warning'
-                                    ? "text-rose-700 dark:text-rose-300"
-                                    : phase2ListCheck.status === 'unavailable'
-                                        ? "text-amber-700 dark:text-amber-300"
-                                        : "text-emerald-700 dark:text-emerald-300"
-                            )}>
-                                {phase2ListCheck.message}
-                            </p>
-                            <p className="text-[10px] font-bold text-slate-500 dark:text-slate-400">
-                                현재 교회/부서 로드 범위에서 성도명부와 현재 시즌 조편성 기준을 함께 비교합니다. 기존 명부 기능에는 영향을 주지 않습니다.
-                            </p>
-                        </div>
-                    </div>
-                    <div className="grid grid-cols-3 gap-2 sm:min-w-[280px]">
-                        <div className="p-3 rounded-2xl bg-white/70 dark:bg-slate-900/40 border border-white/80 dark:border-slate-800">
-                            <p className="text-[8px] font-black text-slate-400 uppercase tracking-widest">legacy people</p>
-                            <p className="text-lg font-black text-slate-900 dark:text-white">{phase2ListCheck.legacyActivePersonCount}</p>
-                            <p className="text-[8px] font-bold text-slate-400">{phase2ListCheck.legacyActiveCount} rows</p>
-                        </div>
-                        <div className="p-3 rounded-2xl bg-white/70 dark:bg-slate-900/40 border border-white/80 dark:border-slate-800">
-                            <p className="text-[8px] font-black text-slate-400 uppercase tracking-widest">phase2 people</p>
-                            <p className="text-lg font-black text-slate-900 dark:text-white">{phase2ListCheck.phase2ActivePersonCount}</p>
-                            <p className="text-[8px] font-bold text-slate-400">{phase2ListCheck.phase2ActiveCount} rows</p>
-                        </div>
-                        <div className="p-3 rounded-2xl bg-white/70 dark:bg-slate-900/40 border border-white/80 dark:border-slate-800">
-                            <p className="text-[8px] font-black text-slate-400 uppercase tracking-widest">issues</p>
-                            <p className={cn(
-                                "text-lg font-black",
-                                phase2ListCheck.issueCount > 0 ? "text-rose-600 dark:text-rose-300" : "text-slate-900 dark:text-white"
-                            )}>
-                                {phase2ListCheck.issueCount}
-                            </p>
-                        </div>
-                    </div>
-                </div>
-                )}
             </div>
 
             {/* Group Tabs (Only visible when a department is selected) */}
