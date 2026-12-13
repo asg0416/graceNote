@@ -2435,10 +2435,13 @@ function RegroupingPageInner() {
                     effectiveWeekDate: seasonEffectiveWeekDate,
                     endWeekDate: seasonEndWeekDate,
                 });
-                await fetchRegroupingSeasons(selectedChurch.id, selectedDepartment.id);
+                await Promise.all([
+                    fetchRegroupingSeasons(selectedChurch.id, selectedDepartment.id),
+                    fetchMembers(selectedChurch.id, selectedDepartment.id),
+                ]);
                 setSeasonTitle(title);
                 setHasChanges(false);
-                await dialog.alert('시즌 기간을 저장했습니다. 조/성도 편성 내용은 변경하지 않았습니다.');
+                await dialog.alert('시즌 기간을 저장하고 적용된 소속 기간에 반영했습니다.');
                 return;
             }
 
