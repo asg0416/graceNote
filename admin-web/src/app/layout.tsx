@@ -15,7 +15,7 @@ export const metadata: Metadata = {
     siteName: "그루 Admin",
     images: [
       {
-        url: "/ogImg.png?v=2",
+        url: "/ogImg.png?v=groo3",
         width: 1200,
         height: 630,
       },
@@ -27,7 +27,7 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     title: "그루 Admin",
     description: "그루 교회 관리 시스템 - 효율적인 성도 관리를 위해",
-    images: ["/ogImg.png?v=2"],
+    images: ["/ogImg.png?v=groo3"],
   },
 };
 
