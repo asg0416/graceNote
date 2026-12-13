@@ -171,6 +171,34 @@ class _ConsentFormState extends ConsumerState<_ConsentForm> {
                     onPressed: () => context.push('/account-deletion'),
                     child: const Text('계정 삭제 요청')),
               ]),
+              Container(
+                margin: const EdgeInsets.only(top: 8, bottom: 4),
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: CheckboxListTile(
+                  controlAffinity: ListTileControlAffinity.leading,
+                  title: const Text(
+                    '전체 동의하기 (필수·선택 항목 모두 포함)',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                  ),
+                  value: _age && _terms && _privacy && _sensitive && _ai,
+                  onChanged: _busy
+                      ? null
+                      : (v) {
+                          final checked = v ?? false;
+                          setState(() {
+                            _age = checked;
+                            _terms = checked;
+                            _privacy = checked;
+                            _sensitive = checked;
+                            _ai = checked;
+                          });
+                        },
+                ),
+              ),
+              const Divider(height: 16),
               _choice('[필수] 만 14세 이상입니다.', _age, (v) => _age = v),
               _choice('[필수] 이용약관에 동의합니다.', _terms, (v) => _terms = v),
               _choice('[필수] 계정·인증·서비스 제공을 위한 개인정보 수집·이용에 동의합니다.', _privacy,

@@ -1158,7 +1158,50 @@ function RegroupingPageInner() {
 
         if (error) throw error;
 
-        const canonicalRows = (data || []) as CanonicalDirectoryRow[];
+        let canonicalRows = (data || []) as CanonicalDirectoryRow[];
+
+        // If the department's latest applied season has already ended (no active season today),
+        // also include members whose memberships ended with that latest season so the admin
+        // can build the next season without losing the previous roster.
+        const currentWeek = getCurrentSundayInputValue();
+        const { data: latestAppliedRows } = await supabase
+            .from('regrouping_seasons')
+            .select('effective_week_date, end_week_date')
+            .eq('church_id', churchId)
+            .eq('department_id', deptId)
+            .eq('status', 'applied')
+            .order('effective_week_date', { ascending: false })
+            .limit(1);
+
+        const latestApplied = latestAppliedRows?.[0];
+        if (latestApplied?.end_week_date && latestApplied.end_week_date < currentWeek) {
+            const { data: endedRows, error: endedError } = await supabase
+                .from('person_department_directory_read')
+                .select(PERSON_DEPARTMENT_DIRECTORY_DETAIL_SELECT)
+                .eq('church_id', churchId)
+                .eq('department_id', deptId)
+                .eq('membership_state', 'ended')
+                .gte('ends_at', `${latestApplied.end_week_date}T00:00:00+00:00`)
+                .order('ends_at', { ascending: false });
+
+            if (!endedError && endedRows && endedRows.length > 0) {
+                const existingPersonIds = new Set(
+                    canonicalRows.map(row => row.person_id).filter(Boolean)
+                );
+                const seenEndedKeys = new Set<string>();
+                for (const row of endedRows as CanonicalDirectoryRow[]) {
+                    if (!row.person_id || existingPersonIds.has(row.person_id)) continue;
+                    const dedupKey = `${row.person_id}:${row.group_id || ''}`;
+                    if (seenEndedKeys.has(dedupKey)) continue;
+                    seenEndedKeys.add(dedupKey);
+                    canonicalRows.push(row);
+                }
+                canonicalRows.sort((a, b) =>
+                    (a.display_name || a.full_name || '').localeCompare(b.display_name || b.full_name || '', 'ko')
+                );
+            }
+        }
+
         const membersWithGroupId = applyCanonicalFamilyInfo(canonicalRows
             .map(row => mapCanonicalRegroupingMember(row, {
                 id: `membership-${row.membership_id}`,

@@ -58,6 +58,22 @@ export default function PolicyConsentGate({ children, review = false }: { childr
             finally { setBusy(false); }
         }}>
             <fieldset disabled={busy} className="space-y-4">
+                <label className="flex gap-3 rounded-xl border-2 border-groo-200 bg-groo-50/70 p-4 text-sm font-semibold leading-6 dark:border-groo-800 dark:bg-slate-800/80">
+                    <input
+                        type="checkbox"
+                        checked={age && terms && privacy && sensitive && ai}
+                        onChange={e => {
+                            const checked = e.target.checked;
+                            setAge(checked);
+                            setTerms(checked);
+                            setPrivacy(checked);
+                            setSensitive(checked);
+                            setAi(checked);
+                        }}
+                        className="mt-1 h-4 w-4 shrink-0 accent-groo-600"
+                    />
+                    <span>전체 동의하기 (필수 및 선택 항목 모두 포함)</span>
+                </label>
                 {[
                     { label: '[필수] 만 14세 이상입니다.', value: age, set: setAge },
                     { label: '[필수] 이용약관에 동의합니다.', value: terms, set: setTerms },
