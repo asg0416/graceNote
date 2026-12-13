@@ -2532,6 +2532,7 @@ function RegroupingPageInner() {
                     ])
                 );
 
+                const liveEffectiveWeekDate = getCurrentSundayInputValue();
                 await saveCanonicalRegroupingMemberships(supabase, {
                     churchId: selectedChurch.id,
                     departmentId: selectedDepartment.id,
@@ -2557,32 +2558,40 @@ function RegroupingPageInner() {
                             ends_week_date: group.ends_week_date || seasonEndWeekDate || null,
                         })),
                     ],
-                    assignments: liveMembersToSave.map(member => ({
-                        id: member.plan_change_type === 'added' && String(member.id || '').startsWith('temp-copy-')
-                            ? member.id
-                            : member.source_member_directory_id || null,
-                        full_name: member.full_name,
-                        phone: member.phone || '',
-                        group_id: member.group_id
-                            ? liveGroupIdByBoardGroupId.get(member.group_id) || member.group_id
-                            : null,
-                        role_in_group: member.role_in_group || 'member',
-                        family_name: member.family_name || null,
-                        spouse_name: member.spouse_name || null,
-                        children_info: member.children_info || null,
-                        birth_date: member.birth_date || null,
-                        wedding_anniversary: member.wedding_anniversary || null,
-                        notes: member.notes || null,
-                        avatar_url: member.avatar_url || null,
-                        person_id: member.person_id || null,
-                        phase2_person_id: member.phase2_person_id || null,
-                        source_membership_id: member.phase2_membership_id || member.membership_id || null,
-                        phase2_membership_id: member.phase2_membership_id || member.membership_id || null,
-                        profile_id: member.profile_id || null,
-                        starts_week_date: member.starts_week_date || seasonEffectiveWeekDate,
-                        ends_week_date: member.ends_week_date || seasonEndWeekDate || null,
-                    })),
-                    effectiveWeekDate: getCurrentSundayInputValue(),
+                    assignments: liveMembersToSave.map(member => {
+                        const memberStart = member.starts_week_date || seasonEffectiveWeekDate;
+                        const rawEnd = member.ends_week_date || seasonEndWeekDate || null;
+                        const minAllowedEnd = memberStart > liveEffectiveWeekDate ? memberStart : liveEffectiveWeekDate;
+                        const resolvedEnd = rawEnd && rawEnd < minAllowedEnd
+                            ? (seasonEndWeekDate && seasonEndWeekDate >= minAllowedEnd ? seasonEndWeekDate : minAllowedEnd)
+                            : rawEnd;
+                        return {
+                            id: member.plan_change_type === 'added' && String(member.id || '').startsWith('temp-copy-')
+                                ? member.id
+                                : member.source_member_directory_id || null,
+                            full_name: member.full_name,
+                            phone: member.phone || '',
+                            group_id: member.group_id
+                                ? liveGroupIdByBoardGroupId.get(member.group_id) || member.group_id
+                                : null,
+                            role_in_group: member.role_in_group || 'member',
+                            family_name: member.family_name || null,
+                            spouse_name: member.spouse_name || null,
+                            children_info: member.children_info || null,
+                            birth_date: member.birth_date || null,
+                            wedding_anniversary: member.wedding_anniversary || null,
+                            notes: member.notes || null,
+                            avatar_url: member.avatar_url || null,
+                            person_id: member.person_id || null,
+                            phase2_person_id: member.phase2_person_id || null,
+                            source_membership_id: member.phase2_membership_id || member.membership_id || null,
+                            phase2_membership_id: member.phase2_membership_id || member.membership_id || null,
+                            profile_id: member.profile_id || null,
+                            starts_week_date: memberStart,
+                            ends_week_date: resolvedEnd,
+                        };
+                    }),
+                    effectiveWeekDate: liveEffectiveWeekDate,
                 });
 
                 const { data: savedLiveGroups, error: savedLiveGroupsError } = await supabase
