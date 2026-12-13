@@ -14,12 +14,13 @@ class PolicyTestBundle extends CachingAssetBundle {
 }
 
 void main() {
-  testWidgets('Shared policy asset renders draft and missing contact honestly', (tester) async {
+  testWidgets('Shared policy asset renders published operator and support email', (tester) async {
     await tester.pumpWidget(DefaultAssetBundle(bundle: PolicyTestBundle(), child: const MaterialApp(home: LegalDocumentScreen(document: 'privacy'))));
     await tester.pumpAndSettle();
     expect(find.text('개인정보처리방침'), findsOneWidget);
-    expect(find.textContaining('개발 검증용 초안'), findsOneWidget);
-    expect(find.textContaining('문의 이메일 준비 중'), findsOneWidget);
+    expect(find.textContaining('Make Groo'), findsAtLeastNWidgets(1));
+    expect(find.textContaining('makegroo@gmail.com'), findsAtLeastNWidgets(1));
+    expect(find.textContaining('문의 이메일 준비 중'), findsNothing);
     expect(tester.takeException(), isNull);
   });
   testWidgets('Unknown public policy route gives a controlled empty state', (tester) async {

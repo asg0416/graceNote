@@ -13,19 +13,23 @@ part 'iam_provider.g.dart';
 // 날짜 포맷 — 매 호출마다 재생성 방지
 final _dateFmt = DateFormat('yyyy-MM-dd');
 
-// ── 1. 서버에서 활성 메시지 스트림 ──────────────────────────────────
+// ── 1. 서버에서 활성 메시지 조회 (Realtime 상시 구독 대신 1회 조회) ───────
 
 @riverpod
 Stream<List<InAppMessage>> inAppMessages(InAppMessagesRef ref) {
-  return Supabase.instance.client
-      .from('in_app_messages')
-      .stream(primaryKey: ['id'])
-      .order('priority', ascending: false)
-      .limit(20)
-      .map((rows) => rows
-          .map((r) => InAppMessage.fromJson(r))
-          .where((m) => m.isCurrentlyActive)
-          .toList());
+  return Stream.fromFuture(() async {
+    final rows = await Supabase.instance.client
+        .from('in_app_messages')
+        .select()
+        .eq('is_active', true)
+        .eq('is_deleted', false)
+        .order('priority', ascending: false)
+        .limit(20);
+    return (rows as List)
+        .map((r) => InAppMessage.fromJson(Map<String, dynamic>.from(r)))
+        .where((m) => m.isCurrentlyActive)
+        .toList();
+  }());
 }
 
 // ── 2. 세션 내 임시 닫기 (앱 재진입 시 재표시됨) ─────────────────────

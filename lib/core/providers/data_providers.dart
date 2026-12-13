@@ -25,6 +25,8 @@ final userProfileProvider = StreamProvider<ProfileModel?>((ref) async* {
   }
 
   ProfileModel? lastKnownProfile;
+  var isDisposed = false;
+  ref.onDispose(() => isDisposed = true);
 
   try {
     final initialProfile = await Supabase.instance.client
@@ -42,14 +44,17 @@ final userProfileProvider = StreamProvider<ProfileModel?>((ref) async* {
         'userProfileProvider: Initial profile fetch failed, falling back to realtime stream: $e');
   }
 
-  // [FIX] 웹소켓 끊김/초기 네트워크 에러 시 무한 재시도로 강력하게 복구
-  while (true) {
+  // Exponential backoff (2s -> 4s -> 8s -> 16s -> max 30s) to prevent reconnect
+  // storms against Supabase when the database is under load or offline.
+  var retryDelaySeconds = 2;
+  while (!isDisposed) {
     try {
       final stream = Supabase.instance.client
           .from('profiles')
           .stream(primaryKey: ['id'])
           .eq('id', user.id)
           .map((data) {
+            retryDelaySeconds = 2;
             if (data.isEmpty) return lastKnownProfile;
             lastKnownProfile = ProfileModel.fromJson(data.first);
             return lastKnownProfile;
@@ -64,11 +69,15 @@ final userProfileProvider = StreamProvider<ProfileModel?>((ref) async* {
 
       yield* stream;
 
-      // 스트림이 예기치 않게 종료된 경우 2초 대기 후 다시 열기 시도
-      await Future.delayed(const Duration(seconds: 2));
+      if (isDisposed) break;
+      await Future.delayed(Duration(seconds: retryDelaySeconds));
+      retryDelaySeconds = (retryDelaySeconds * 2).clamp(2, 30);
     } catch (e) {
-      debugPrint('userProfileProvider: Unexpected error, retrying in 2s: $e');
-      await Future.delayed(const Duration(seconds: 2));
+      if (isDisposed) break;
+      debugPrint(
+          'userProfileProvider: Unexpected error, retrying in ${retryDelaySeconds}s: $e');
+      await Future.delayed(Duration(seconds: retryDelaySeconds));
+      retryDelaySeconds = (retryDelaySeconds * 2).clamp(2, 30);
     }
   }
 });
@@ -184,22 +193,24 @@ final churchGroupsProvider =
 });
 
 // [NEW] Get all existing week dates for navigation restriction
+// Weeks change at most once a week; use a one-shot query instead of a permanent Realtime stream.
 final availableWeeksProvider =
-    StreamProvider.family<List<DateTime>, String>((ref, churchId) {
-  return Supabase.instance.client
-      .from('weeks')
-      .stream(primaryKey: ['id'])
-      .eq('church_id', churchId)
-      .order('week_date', ascending: false) // 최신순 정렬
-      .map((data) {
-        return data.where((e) => e['is_active'] != false).map<DateTime>((e) {
-          return DateTime.parse(e['week_date'] as String);
-        }).toList();
-      })
-      .handleError((e) {
-        debugPrint('availableWeeksProvider error: $e');
-        return <DateTime>[];
-      });
+    StreamProvider.family<List<DateTime>, String>((ref, churchId) async* {
+  try {
+    final data = await Supabase.instance.client
+        .from('weeks')
+        .select('week_date, is_active')
+        .eq('church_id', churchId)
+        .order('week_date', ascending: false);
+
+    yield (data as List)
+        .where((e) => e['is_active'] != false)
+        .map<DateTime>((e) => DateTime.parse(e['week_date'] as String))
+        .toList();
+  } catch (e) {
+    debugPrint('availableWeeksProvider error: $e');
+    yield <DateTime>[];
+  }
 });
 
 // User's assigned groups (Real-time Reactive)
@@ -240,18 +251,12 @@ final userGroupsProvider = StreamProvider<List<Map<String, dynamic>>>((ref) {
   // Initial fetch
   triggerUpdate();
 
-  // Account changes and canonical memberships refresh the role list.
-  final profileSub = Supabase.instance.client
-      .from('profiles')
-      .stream(primaryKey: ['id'])
-      .eq('id', user.id)
-      .listen(
-        (_) => triggerUpdate(),
-        onError: (e, stack) {
-          debugPrint('userGroupsProvider: profile stream error: $e');
-          refresh.request();
-        },
-      );
+  // Reuse userProfileProvider updates instead of opening a duplicate profiles Realtime stream.
+  ref.listen<AsyncValue<ProfileModel?>>(userProfileProvider, (prev, next) {
+    if (prev?.valueOrNull != next.valueOrNull) {
+      triggerUpdate();
+    }
+  });
 
   StreamSubscription<List<Map<String, dynamic>>>? membershipSub;
   Supabase.instance.client
@@ -273,7 +278,6 @@ final userGroupsProvider = StreamProvider<List<Map<String, dynamic>>>((ref) {
           (_) => triggerUpdate(),
           onError: (e, stack) {
             debugPrint('userGroupsProvider: memberships stream error: $e');
-            refresh.request();
           },
         );
   }).catchError((e) {
@@ -282,7 +286,6 @@ final userGroupsProvider = StreamProvider<List<Map<String, dynamic>>>((ref) {
 
   ref.onDispose(() {
     refresh.dispose();
-    profileSub.cancel();
     membershipSub?.cancel();
     controller.close();
   });
@@ -975,123 +978,97 @@ final memberPrayerHistoryProvider =
       .getMemberPrayerHistory(directoryMemberId);
 });
 
-// Real-time Unread Inquiry Count Provider
-final unreadInquiryCountProvider = StreamProvider<int>((ref) {
-  // Rebuild on auth changes
-  ref.watch(authStateProvider);
+// Unread Inquiry Count Provider (server-filtered query; invalidated on screen focus/submit)
+final unreadInquiryCountProvider = StreamProvider<int>((ref) async* {
+  ref.watch(authStateProvider
+      .select((_) => Supabase.instance.client.auth.currentUser?.id));
 
   final user = Supabase.instance.client.auth.currentUser;
-  if (user == null) return Stream.value(0);
-
-  return Supabase.instance.client
-      .from('inquiries')
-      .stream(primaryKey: ['id']).handleError((e) {
-    debugPrint('unreadInquiryCountProvider stream error: $e');
-    // Swallow error
-  }).map((data) {
-    // Filter by user_id and unread status in memory
-    return data
-        .where(
-            (inq) => inq['user_id'] == user.id && inq['is_user_unread'] == true)
-        .length;
-  });
-});
-
-// All Notices Provider (Cached & Stable)
-// All Notices Provider (Real-time with Joins)
-final allNoticesProvider = StreamProvider<List<Map<String, dynamic>>>((ref) {
-  // Rebuild on auth changes
-  ref.watch(authStateProvider);
-
-  final user = Supabase.instance.client.auth.currentUser;
-  if (user == null) return Stream.value([]);
-
-  final controller = StreamController<List<Map<String, dynamic>>>();
-
-  // Fetch Logic
-  Future<void> fetchNotices() async {
-    try {
-      final response = await Supabase.instance.client
-          .from('notices')
-          .select('*, profiles!created_by(full_name), departments(name)')
-          .order('is_pinned', ascending: false)
-          .order('created_at', ascending: false);
-
-      if (!controller.isClosed) {
-        controller.add(List<Map<String, dynamic>>.from(response));
-      }
-    } catch (e) {
-      debugPrint('Error fetching notices: $e');
-    }
+  if (user == null) {
+    yield 0;
+    return;
   }
 
-  // Initial Fetch
-  fetchNotices();
-
-  // Listen to table changes
-  final subscription = Supabase.instance.client
-      .from('notices')
-      .stream(primaryKey: ['id']).listen(
-    (_) => fetchNotices(),
-    onError: (e) => debugPrint('allNoticesProvider: stream error: $e'),
-  );
-
-  ref.onDispose(() {
-    subscription.cancel();
-    controller.close();
-  });
-
-  return controller.stream;
+  try {
+    final data = await Supabase.instance.client
+        .from('inquiries')
+        .select('id')
+        .eq('user_id', user.id)
+        .eq('is_user_unread', true);
+    yield (data as List).length;
+  } catch (e) {
+    debugPrint('unreadInquiryCountProvider fetch error: $e');
+    yield 0;
+  }
 });
 
-// User's read notice IDs (Real-time)
-final userReadNoticeIdsProvider = StreamProvider<Set<String>>((ref) {
-  // Rebuild on auth changes
-  ref.watch(authStateProvider);
+// All Notices Provider (one-shot join query; avoids unfiltered Realtime WAL polling)
+final allNoticesProvider =
+    StreamProvider<List<Map<String, dynamic>>>((ref) async* {
+  ref.watch(authStateProvider
+      .select((_) => Supabase.instance.client.auth.currentUser?.id));
 
   final user = Supabase.instance.client.auth.currentUser;
-  if (user == null) return Stream.value({});
+  if (user == null) {
+    yield [];
+    return;
+  }
 
-  return Supabase.instance.client
-      .from('notice_reads')
-      .stream(primaryKey: ['notice_id', 'user_id']).map((data) {
-    return data
-        .where((row) => row['user_id'] == user.id)
-        .map((row) => row['notice_id'].toString())
-        .toSet();
-  }).handleError((e) {
+  try {
+    final response = await Supabase.instance.client
+        .from('notices')
+        .select('*, profiles!created_by(full_name), departments(name)')
+        .order('is_pinned', ascending: false)
+        .order('created_at', ascending: false);
+    yield List<Map<String, dynamic>>.from(response);
+  } catch (e) {
+    debugPrint('Error fetching notices: $e');
+    yield [];
+  }
+});
+
+// User's read notice IDs (server-filtered by user_id)
+final userReadNoticeIdsProvider = StreamProvider<Set<String>>((ref) async* {
+  ref.watch(authStateProvider
+      .select((_) => Supabase.instance.client.auth.currentUser?.id));
+
+  final user = Supabase.instance.client.auth.currentUser;
+  if (user == null) {
+    yield <String>{};
+    return;
+  }
+
+  try {
+    final data = await Supabase.instance.client
+        .from('notice_reads')
+        .select('notice_id')
+        .eq('user_id', user.id);
+    yield (data as List).map((row) => row['notice_id'].toString()).toSet();
+  } catch (e) {
     debugPrint('userReadNoticeIdsProvider error: $e');
-    return <String>{};
-  });
+    yield <String>{};
+  }
 });
 
-// New Notices Provider
-final hasNewNoticesProvider = StreamProvider<bool>((ref) {
-  // Rebuild on auth changes
-  ref.watch(authStateProvider);
+// New Notices Provider (derived from allNoticesProvider + userReadNoticeIdsProvider; zero extra DB queries)
+final hasNewNoticesProvider = StreamProvider<bool>((ref) async* {
+  ref.watch(authStateProvider
+      .select((_) => Supabase.instance.client.auth.currentUser?.id));
 
   final user = Supabase.instance.client.auth.currentUser;
-  if (user == null) return Stream.value(false);
+  if (user == null) {
+    yield false;
+    return;
+  }
 
-  // Watch read IDs
-  final readIdsAsync = ref.watch(userReadNoticeIdsProvider);
+  final notices = ref.watch(allNoticesProvider).valueOrNull;
+  final readIds = ref.watch(userReadNoticeIdsProvider).valueOrNull;
+  if (notices == null || readIds == null || notices.isEmpty) {
+    yield false;
+    return;
+  }
 
-  return readIdsAsync.when(
-    data: (readIds) {
-      return Supabase.instance.client
-          .from('notices')
-          .stream(primaryKey: ['id']).handleError((e) {
-        debugPrint('hasNewNoticesProvider stream error: $e');
-        // Swallow error
-      }).map((data) {
-        if (data.isEmpty) return false;
-        // Any notice that isn't in the read set?
-        return data.any((notice) => !readIds.contains(notice['id']));
-      });
-    },
-    loading: () => Stream.value(false),
-    error: (e, _) => Stream.value(false),
-  );
+  yield notices.any((notice) => !readIds.contains(notice['id']?.toString()));
 });
 
 /// 현재 사용자의 FCM 토큰 등록 여부.

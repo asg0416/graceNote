@@ -87,7 +87,9 @@ class _NoticeListScreenState extends ConsumerState<NoticeListScreen> {
         'notice_id': noticeId,
         'user_id': user.id,
       }).then((_) {
-        // Provider will auto-refresh via stream
+        if (mounted) {
+          ref.invalidate(userReadNoticeIdsProvider);
+        }
       }).catchError((e) {
         debugPrint('Error marking notice as read: $e');
       });
